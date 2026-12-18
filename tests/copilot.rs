@@ -1,0 +1,522 @@
+// `herdr-kit hook copilot <event>`: the Copilot CLI ledger, label and parent alert, with the stub hc. Replays real
+// Copilot CLI 1.0.124 payloads (tests/fixtures/copilot-*.jsonl, captured live and sanitized) and synthetic cases.
+mod common;
+use common::*;
+use serde_json::{json, Value};
+use std::cell::Cell;
+use std::fs;
+use std::path::PathBuf;
+
+const MAIN: &str = "main-session";
+
+struct Cp {
+    w: World,
+    pdata: PathBuf,
+    clock: Cell<u64>,
+}
+
+fn agent() -> Value {
+    json!({"status": {"app": "claude-code", "state": "idle"}, "name": "parent"})
+}
+fn me() -> Value {
+    json!({"parent": "t2k", "name": "cp-child"})
+}
+
+impl Cp {
+    fn new() -> Cp {
+        let w = World::new("cp");
+        let pdata = w.root.join("pdata");
+        w.conf(json!({"get": {"t9": me(), "*": agent()}}));
+        Cp { w, pdata, clock: Cell::new(1_000_000) }
+    }
+    fn base(&self) -> EnvMap {
+        self.w.env_with(&[("COPILOT_PLUGIN_DATA", &self.pdata.display().to_string()), ("HERDR_CHILD_DONE_SYNC", "1")])
+    }
+    fn ev(&self, event: &str, payload: &Value, extra: &[(&str, &str)]) -> Out {
+        self.clock.set(self.clock.get() + 1000);
+        let mut e = self.base();
+        e.insert("HERDR_BG_NOW_MS".into(), self.clock.get().to_string());
+        for (k, v) in extra {
+            e.insert(k.to_string(), v.to_string());
+        }
+        self.w.run_env(&["hook", "copilot", event], &payload.to_string(), &e)
+    }
+    fn labels(&self) -> Vec<String> {
+        self.w.of("label").into_iter().map(|a| a[1].strip_prefix("bg=").unwrap_or(&a[1]).to_string()).collect()
+    }
+    fn sends(&self) -> Vec<Vec<String>> {
+        self.w.of("send")
+    }
+    fn ledger(&self) -> Value {
+        read_json(self.pdata.join("ledger-t9.json"))
+    }
+    fn main(&self, extra: Value) -> Value {
+        let mut o = json!({"sessionId": MAIN, "timestamp": self.clock.get(), "cwd": "/p"});
+        for (k, v) in extra.as_object().unwrap() {
+            o[k] = v.clone();
+        }
+        o
+    }
+    fn async_shell(&self, id: &str, args: Value) -> Value {
+        let mut a = json!({"command": "sleep 99", "mode": "async", "detach": false});
+        for (k, v) in args.as_object().unwrap() {
+            a[k] = v.clone();
+        }
+        let result = json!({"resultType": "success", "textResultForLlm": format!("<command started in background with shellId: {id}>")});
+        self.main(json!({"toolName": "bash", "toolArgs": a, "toolResult": result.to_string()}))
+    }
+    fn done(&self, id: &str) -> Value {
+        self.main(json!({"message": format!("Shell command \"x\" (shellId: {id}) has completed successfully."), "notification_type": "shell_completed"}))
+    }
+}
+
+fn keys(v: &Value) -> Vec<String> {
+    v.as_object().unwrap().keys().cloned().collect()
+}
+
+fn fixture(name: &str) -> Vec<Value> {
+    fs::read_to_string(repo(&format!("tests/fixtures/{name}")))
+        .unwrap()
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(parse)
+        .collect()
+}
+
+// real Copilot CLI 1.0.124 sessions
+
+#[test]
+fn real_bg_shell_plus_a_subagent_label_while_the_shell_runs_cleared_after_one_alert_at_the_real_end() {
+    let c = Cp::new();
+    struct Step {
+        event: String,
+        sub: bool,
+        labels: Vec<String>,
+        sends: Vec<Vec<String>>,
+    }
+    let mut log = Vec::new();
+    for s in fixture("copilot-1.0.124-bg-shell-and-subagent.jsonl") {
+        c.w.clear_log();
+        let event = s["event"].as_str().unwrap().to_string();
+        c.ev(&event, &s["payload"], &[]);
+        log.push(Step { event, sub: s["payload"].get("agentId").is_some(), labels: c.labels(), sends: c.sends() });
+    }
+    let stops: Vec<&Step> = log.iter().filter(|x| x.event == "agentStop" && !x.sub).collect();
+    assert_eq!(stops.len(), 2);
+    let first = parse(&stops[0].labels[0]);
+    let t = &first["tasks"].as_array().unwrap();
+    assert_eq!(t.len(), 1);
+    assert_eq!(
+        (t[0]["id"].as_str(), t[0]["type"].as_str(), t[0]["desc"].as_str()),
+        (Some("shell-0"), Some("shell"), Some("Run sleep for 20 seconds in background"))
+    );
+    assert!(stops[0].sends.is_empty(), "no alert while the shell runs");
+    assert_eq!(stops[1].labels, vec![String::new()], "label removed once the shell finished");
+    assert_eq!(stops[1].sends.len(), 1, "one alert after the real end");
+    assert_eq!(stops[1].sends[0][1], "finished with nothing left running. Result: hc read t9 (name: cp-child)");
+    let sub_stop = log.iter().find(|x| x.event == "agentStop" && x.sub).unwrap();
+    assert!(sub_stop.labels.is_empty(), "a subagent's own agentStop is ignored");
+    assert!(sub_stop.sends.is_empty());
+    let end = log.last().unwrap();
+    assert_eq!(end.event, "sessionEnd");
+    assert_eq!(end.labels, vec![String::new()]);
+    assert!(!c.pdata.join("ledger-t9.json").exists(), "ledger removed at sessionEnd");
+}
+
+#[test]
+fn real_a_turn_that_ran_hc_send_parent_itself_no_alert_rc2() {
+    let c = Cp::new();
+    for s in fixture("copilot-1.0.124-reports-to-parent.jsonl") {
+        c.ev(s["event"].as_str().unwrap(), &s["payload"], &[]);
+    }
+    assert!(c.sends().is_empty());
+}
+
+// ledger
+
+#[test]
+fn async_shell_then_agentstop_shell_in_the_label_completion_while_idle_rewrites_it() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("4", json!({"description": "watch CI"})), &[]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    assert_eq!(parse(c.labels().last().unwrap())["tasks"][0]["desc"], "watch CI");
+    c.w.clear_log();
+    c.ev("notification", &c.done("4"), &[]);
+    assert_eq!(c.labels(), vec![String::new()], "removed without waiting for another agentStop");
+}
+
+#[test]
+fn subagent_start_stop_tracked_failed_subagent_is_dropped() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev(
+        "subagentStart",
+        &c.main(json!({"agentId": "a1", "agentType": "explore", "agentName": "explore", "parentAgentId": MAIN})),
+        &[],
+    );
+    assert_eq!(keys(&c.ledger()["agents"]), vec!["a1"]);
+    c.ev(
+        "postToolUseFailure",
+        &c.main(json!({"toolName": "task", "toolArgs": {"description": "x"}, "error": "boom"})),
+        &[],
+    );
+    assert_eq!(c.ledger()["agents"], json!({}));
+}
+
+#[test]
+fn subagent_shown_with_its_type_while_it_runs_past_the_turn_end() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("subagentStart", &c.main(json!({"agentId": "a2", "agentType": "general-purpose", "agentName": "general-purpose", "parentAgentId": MAIN})), &[]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    let t = parse(c.labels().last().unwrap())["tasks"][0].clone();
+    assert_eq!(
+        (t["id"].as_str(), t["type"].as_str(), t["agent_type"].as_str()),
+        (Some("a2"), Some("subagent"), Some("general-purpose"))
+    );
+    assert!(c.sends().is_empty(), "no alert while a subagent runs");
+    c.ev("subagentStop", &c.main(json!({"agentId": "a2", "agentType": "general-purpose", "parentAgentId": MAIN})), &[]);
+    assert_eq!(c.labels().last().unwrap(), "");
+}
+
+#[test]
+fn a_subagents_own_async_shell_goes_with_the_subagent() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev(
+        "subagentStart",
+        &c.main(json!({"agentId": "a5", "agentType": "general-purpose", "parentAgentId": MAIN})),
+        &[],
+    );
+    let mut s = c.async_shell("9", json!({}));
+    s["sessionId"] = json!("a5");
+    s["agentId"] = json!("a5");
+    s["parentAgentId"] = json!(MAIN);
+    c.ev("postToolUse", &s, &[]);
+    assert_eq!(keys(&c.ledger()["shells"]), vec!["9"]);
+    c.ev("subagentStop", &c.main(json!({"agentId": "a5", "parentAgentId": MAIN})), &[]);
+    assert_eq!(c.ledger()["shells"], json!({}));
+}
+
+#[test]
+fn stop_bash_and_stop_agent_remove_their_entries() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("7", json!({})), &[]);
+    c.ev("subagentStart", &c.main(json!({"agentId": "a3", "agentType": "explore", "parentAgentId": MAIN})), &[]);
+    c.ev(
+        "postToolUse",
+        &c.main(json!({"toolName": "stop_bash", "toolArgs": {"shellId": "7"}, "toolResult": "{}"})),
+        &[],
+    );
+    c.ev(
+        "postToolUse",
+        &c.main(json!({"toolName": "stop_agent", "toolArgs": {"agent_id": "a3"}, "toolResult": "{}"})),
+        &[],
+    );
+    assert_eq!((c.ledger()["shells"].clone(), c.ledger()["agents"].clone()), (json!({}), json!({})));
+}
+
+#[test]
+fn stop_powershell_with_a_numeric_shell_id_removes_it() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("3", json!({})), &[]);
+    c.ev(
+        "postToolUse",
+        &c.main(json!({"toolName": "stop_powershell", "toolArgs": {"shell_id": 3}, "toolResult": "{}"})),
+        &[],
+    );
+    assert_eq!(c.ledger()["shells"], json!({}));
+}
+
+#[test]
+fn powershell_async_shells_count_too() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev(
+        "postToolUse",
+        &c.main(json!({"toolName": "powershell", "toolArgs": {"command": "Start-Sleep 99", "mode": "async"},
+            "toolResult": {"resultType": "success", "textResultForLlm": "<command started in background with shellId: 2>"}})),
+        &[],
+    );
+    assert_eq!(keys(&c.ledger()["shells"]), vec!["2"]);
+}
+
+#[test]
+fn entries_older_than_the_ttl_are_dropped() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("1", json!({})), &[]);
+    c.clock.set(c.clock.get() + 7 * 3_600_000);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    assert_eq!(c.labels().last().unwrap(), "");
+    assert_eq!(c.sends().len(), 1);
+}
+
+#[test]
+fn the_ttl_can_be_changed() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("1", json!({})), &[]);
+    c.clock.set(c.clock.get() + 2 * 3_600_000);
+    c.ev("agentStop", &c.main(json!({})), &[("HERDR_COPILOT_TTL_H", "1")]);
+    assert_eq!(c.labels().last().unwrap(), "");
+}
+
+#[test]
+fn a_subagents_own_sessionstart_and_userpromptsubmitted_do_not_reset_the_main_ledger() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("3", json!({})), &[]);
+    c.ev("sessionStart", &json!({"sessionId": "sub-1", "agentId": "sub-1", "parentAgentId": MAIN}), &[]);
+    c.ev(
+        "userPromptSubmitted",
+        &json!({"sessionId": "sub-1", "agentId": "sub-1", "parentAgentId": MAIN, "prompt": "x"}),
+        &[],
+    );
+    assert_eq!(keys(&c.ledger()["shells"]), vec!["3"]);
+    assert_eq!(c.ledger()["turn"], 1);
+}
+
+#[test]
+fn a_new_main_session_starts_a_clean_ledger_and_clears_the_label() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("3", json!({})), &[]);
+    c.w.clear_log();
+    c.ev("sessionStart", &json!({"sessionId": "other", "source": "new"}), &[]);
+    assert_eq!(c.ledger()["shells"], json!({}));
+    assert_eq!(c.labels(), vec![String::new()]);
+}
+
+#[test]
+fn no_shell_id_in_an_async_result_a_drift_marker_nothing_tracked() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.main(json!({"toolName": "bash", "toolArgs": {"command": "x", "mode": "async"}, "toolResult": "{\"textResultForLlm\":\"started\"}"})), &[]);
+    assert_eq!(c.ledger()["shells"], json!({}));
+    let d = read_json(c.w.dir("state").join("herdr-kit").join("drift.json"));
+    assert!(d.get("copilot").is_some());
+}
+
+#[test]
+fn a_completion_notification_without_a_shell_id_records_drift() {
+    let c = Cp::new();
+    c.ev("notification", &c.main(json!({"message": "done", "notification_type": "shell_completed"})), &[]);
+    let d = read_json(c.w.dir("state").join("herdr-kit").join("drift.json"));
+    assert_eq!(d["copilot"]["missing"], json!(["shellId in message"]));
+}
+
+#[test]
+fn tool_args_as_a_json_string_are_read() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    let args = json!({"command": "sleep 9", "mode": "async", "description": "str args"}).to_string();
+    c.ev("postToolUse", &c.main(json!({"toolName": "bash", "toolArgs": args, "toolResult": "<command started in background with shellId: 6>"})), &[]);
+    assert_eq!(c.ledger()["shells"]["6"]["desc"], "str args");
+}
+
+// label text
+
+#[test]
+fn no_description_generic_text_the_command_never_shown_rb6() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("1", json!({"command": "curl -H \"Authorization: Bearer x\" https://h"})), &[]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    let l = c.labels().last().unwrap().clone();
+    assert!(!l.contains("Bearer") && !l.contains("curl"));
+    assert_eq!(parse(&l)["tasks"][0]["desc"], "background shell");
+}
+
+#[test]
+fn show_command_shows_the_command_when_there_is_no_description() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("1", json!({"command": "make watch"})), &[("HERDR_BG_SHOW_COMMAND", "1")]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    assert_eq!(parse(c.labels().last().unwrap())["tasks"][0]["desc"], "make watch");
+}
+
+#[test]
+fn a_description_with_quotes_percent_caret_and_spaces_arrives_byte_identical_r0() {
+    let c = Cp::new();
+    let d = r#"say "hi" 100% ^c & 'q' $HOME %PATH%"#;
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("1", json!({"description": d})), &[]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    assert_eq!(parse(c.labels().last().unwrap())["tasks"][0]["desc"], d);
+}
+
+#[test]
+fn three_hundred_shells_the_label_stays_under_3500_bytes() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    let mut shells = serde_json::Map::new();
+    for i in 0..300u64 {
+        shells.insert(i.to_string(), json!({"since": c.clock.get() + i, "detach": false, "desc": "x".repeat(50)}));
+    }
+    let l = json!({"v": 1, "main": MAIN, "turn": 1, "idle": false, "at": 0, "sends": [], "subs": [], "agents": {}, "shells": shells});
+    fs::write(c.pdata.join("ledger-t9.json"), l.to_string()).unwrap();
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    let v = c.labels().last().unwrap().clone();
+    assert!(v.len() <= 3500);
+    assert_eq!(parse(&v)["truncated"], true);
+}
+
+// parent alert
+
+fn finish(c: &Cp, extra: &[(&str, &str)]) {
+    c.ev("userPromptSubmitted", &c.main(json!({})), extra);
+    c.ev("agentStop", &c.main(json!({})), extra);
+}
+
+#[test]
+fn own_child_terminal_still_working_no_alert_rc1() {
+    let c = Cp::new();
+    c.w.conf(json!({"get": {"t9": me(), "*": agent()}, "ls": {"terminals": [{"address": "t3", "parent": "t9", "state": "live", "status": "working"}]}}));
+    finish(&c, &[]);
+    assert!(c.sends().is_empty());
+}
+
+#[test]
+fn parent_is_a_plain_shell_no_alert() {
+    let c = Cp::new();
+    c.w.conf(json!({"get": {"t9": me(), "*": {"status": null}}}));
+    finish(&c, &[]);
+    assert!(c.sends().is_empty());
+}
+
+#[test]
+fn no_child_alert_set_no_alert() {
+    let c = Cp::new();
+    finish(&c, &[("HERDR_NO_CHILD_ALERT", "1")]);
+    assert!(c.sends().is_empty());
+}
+
+#[test]
+fn a_second_agentstop_in_the_same_turn_still_one_alert() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    assert_eq!(c.sends().len(), 1);
+}
+
+#[test]
+fn hc_send_to_a_sibling_t2kx_does_not_count_as_reporting() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev(
+        "postToolUse",
+        &c.main(json!({"toolName": "bash", "toolArgs": {"command": "hc send t2kx hi"}, "toolResult": "{}"})),
+        &[],
+    );
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    assert_eq!(c.sends().len(), 1);
+}
+
+#[test]
+fn a_send_to_the_parent_in_an_earlier_turn_does_not_silence_this_turns_alert() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev(
+        "postToolUse",
+        &c.main(json!({"toolName": "bash", "toolArgs": {"command": "hc send t2k 'started'"}, "toolResult": "{}"})),
+        &[],
+    );
+    c.ev("postToolUse", &c.async_shell("5", json!({})), &[]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    c.ev("userPromptSubmitted", &c.main(json!({"prompt": "<system_notification>"})), &[]);
+    c.ev("notification", &c.done("5"), &[]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    assert_eq!(c.sends().len(), 1);
+}
+
+#[test]
+fn hc_send_wait_parent_counts_as_reporting() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev(
+        "postToolUse",
+        &c.main(json!({"toolName": "bash", "toolArgs": {"command": "hc send --wait t2k 'done'"}, "toolResult": "{}"})),
+        &[],
+    );
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    assert!(c.sends().is_empty());
+}
+
+#[test]
+fn detached_the_hook_returns_at_once_the_alert_still_arrives_rc4() {
+    let c = Cp::new();
+    c.w.conf(json!({"get": {"t9": me(), "*": agent()}, "delay": [{"cmd": "send", "match": "finished", "ms": 1500}]}));
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[("HERDR_CHILD_DONE_SYNC", "")]);
+    let t0 = std::time::Instant::now();
+    c.ev("agentStop", &c.main(json!({})), &[("HERDR_CHILD_DONE_SYNC", "")]);
+    assert!(t0.elapsed().as_millis() < 1400, "agentStop hook returned before the slow send");
+    for _ in 0..80 {
+        if !c.sends().is_empty() {
+            break;
+        }
+        sleep_ms(100);
+    }
+    assert_eq!(c.sends().len(), 1);
+    sleep_ms(1600); // let the detached worker finish before the world is removed
+}
+
+// alert worker
+
+#[test]
+fn the_detached_worker_rechecks_work_started_since_or_a_newer_turn_means_no_alert() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("postToolUse", &c.async_shell("8", json!({})), &[]);
+    c.w.run_env(&["hook", "copilot", "alert", &format!("{MAIN}:1")], "", &c.base());
+    assert!(c.sends().is_empty(), "work in the ledger");
+    c.ev("notification", &c.done("8"), &[]);
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    c.w.clear_log();
+    c.w.run_env(&["hook", "copilot", "alert", &format!("{MAIN}:0")], "", &c.base());
+    assert!(c.sends().is_empty(), "stale turn key");
+}
+
+// inert
+
+#[test]
+fn no_hc_terminal_id_or_an_unsafe_one_no_hc_call_no_ledger_r0c() {
+    let c = Cp::new();
+    let mut e = c.base();
+    e.remove("HC_TERMINAL_ID");
+    c.w.run_env(&["hook", "copilot", "agentStop"], &c.main(json!({})).to_string(), &e);
+    c.ev("agentStop", &c.main(json!({})), &[("HC_TERMINAL_ID", "-x")]);
+    assert!(c.w.calls().is_empty());
+    assert!(!c.pdata.exists());
+}
+
+#[test]
+fn bad_stdin_and_unknown_events_exit_0_silent() {
+    let c = Cp::new();
+    for (e, input) in [("agentStop", "garbage{"), ("somethingNew", "{}"), ("", "{}")] {
+        let r = c.w.run_env(&["hook", "copilot", e], input, &c.base());
+        assert_eq!(r.status, 0);
+        assert_eq!(r.stdout + &r.stderr, "");
+    }
+}
+
+#[test]
+fn capture_appends_every_payload_owner_only() {
+    let c = Cp::new();
+    let cap = c.w.root.join("cap.jsonl");
+    c.ev("agentStop", &c.main(json!({})), &[("HERDR_COPILOT_CAPTURE", &cap.display().to_string())]);
+    let line = parse(fs::read_to_string(&cap).unwrap().lines().next().unwrap());
+    assert_eq!(line["event"], "agentStop");
+    assert_eq!(line["info"]["tid"], "t9");
+    assert_eq!(line["payload"]["sessionId"], MAIN);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&cap).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+}

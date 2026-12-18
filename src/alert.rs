@@ -1,0 +1,323 @@
+// alert.rs: the parent alert ("this child has finished with nothing left running"), shared by the Claude and
+// Copilot hooks, and the drift markers the doctor reports.
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+use crate::env::Env;
+use crate::fsx::{read_json, with_lock, write_json_atomic};
+use crate::paths::kit_paths;
+use crate::proc::{hc, hc_json, hc_program, spawn_detached};
+use crate::util::{clean_addr, clean_name, obj, real_now_ms, safe_addr, Obj};
+
+/// Child statuses (hc ls) that mean work is still going on below a terminal.
+pub const BUSY: [&str; 2] = ["working", "blocked"];
+
+pub fn alert_message(addr: &str, name: &str, parent: &str) -> String {
+    let named = if name.is_empty() { String::new() } else { format!(" (name: {name})") };
+    // A parent on another machine: our own address names a different terminal there.
+    if parent.contains('/') {
+        format!(
+            "finished with nothing left running. Result: hc read <machine>/{addr}{named}, <machine> as hc ls shows it"
+        )
+    } else {
+        format!("finished with nothing left running. Result: hc read {addr}{named}")
+    }
+}
+
+fn is_word(c: u8) -> bool {
+    c.is_ascii_alphanumeric() || c == b'_'
+}
+
+/// JavaScript's \s, for ASCII and the Unicode spaces it covers.
+fn space_len(s: &str, i: usize) -> usize {
+    match s[i..].chars().next() {
+        Some(c) if c.is_whitespace() || c == '\u{feff}' => c.len_utf8(),
+        _ => 0,
+    }
+}
+
+fn spaces(s: &str, mut i: usize) -> usize {
+    while i < s.len() {
+        let n = space_len(s, i);
+        if n == 0 {
+            break;
+        }
+        i += n;
+    }
+    i
+}
+
+/// Positions just after `\bhc(?:\.exe)?\s+send`, each the start of what follows the `send`.
+fn hc_sends(s: &str) -> Vec<usize> {
+    let b = s.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while let Some(off) = s[i..].find("hc") {
+        let p = i + off;
+        i = p + 1;
+        if p > 0 && is_word(b[p - 1]) {
+            continue;
+        }
+        let mut q = p + 2;
+        if s[q..].starts_with(".exe") {
+            q += 4;
+        }
+        let r = spaces(s, q);
+        if r == q || !s[r..].starts_with("send") {
+            continue;
+        }
+        out.push(r + 4);
+    }
+    out
+}
+
+/// Did any of these shell commands run `hc send` at all?
+pub fn mentions_hc_send(c: &str) -> bool {
+    let b = c.as_bytes();
+    hc_sends(c).into_iter().any(|e| e >= b.len() || !is_word(b[e]))
+}
+
+// After `send`: \s+ (?:--?[A-Za-z-]+(?:[ =]\d+)?\s+)* ['"]? <who> (?![\w/.-]); every way the options can match.
+fn target_after(s: &str, i: usize, who: &str, memo: &mut HashMap<usize, bool>) -> bool {
+    if let Some(&r) = memo.get(&i) {
+        return r;
+    }
+    let b = s.as_bytes();
+    let end_ok = |e: usize| e >= b.len() || !(is_word(b[e]) || matches!(b[e], b'/' | b'.' | b'-'));
+    let mut hit = false;
+    for q in [i, i + 1] {
+        if q == i + 1 && !(i < b.len() && (b[i] == b'\'' || b[i] == b'"')) {
+            continue;
+        }
+        if s[q..].starts_with(who) && end_ok(q + who.len()) {
+            hit = true;
+        }
+    }
+    if !hit && i < b.len() && b[i] == b'-' {
+        // An option: one or two dashes, letters and dashes, an optional [ =]digits, then spaces.
+        for dash in [2usize, 1] {
+            if dash == 2 && !(i + 1 < b.len() && b[i + 1] == b'-') {
+                continue;
+            }
+            let st = i + dash;
+            let mut ends = Vec::new();
+            let mut j = st;
+            while j < b.len() && (b[j].is_ascii_alphabetic() || b[j] == b'-') {
+                j += 1;
+                ends.push(j);
+            }
+            for &e in ends.iter().rev() {
+                let mut cands = vec![e];
+                if e < b.len() && (b[e] == b' ' || b[e] == b'=') {
+                    let mut k = e + 1;
+                    while k < b.len() && b[k].is_ascii_digit() {
+                        k += 1;
+                        cands.push(k);
+                    }
+                }
+                for c in cands {
+                    let sp = spaces(s, c);
+                    if sp == c {
+                        continue;
+                    }
+                    // \s+ may stop early; each stop is another try.
+                    let mut k = c;
+                    while k < sp {
+                        k += space_len(s, k);
+                        if target_after(s, k, who, memo) {
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if hit {
+                        break;
+                    }
+                }
+                if hit {
+                    break;
+                }
+            }
+            if hit {
+                break;
+            }
+        }
+    }
+    memo.insert(i, hit);
+    hit
+}
+
+/// Did one of these shell commands `hc send` to one of `who` (address or name)? `hc send t2kx` is not t2k; options
+/// before the target (--wait, --timeout 30) are skipped.
+pub fn sent_to(commands: &[String], who: &[&str]) -> bool {
+    let names: Vec<&str> = who.iter().copied().filter(|w| !w.is_empty()).collect();
+    commands.iter().any(|c| {
+        hc_sends(c).into_iter().any(|after| {
+            let sp = spaces(c, after);
+            if sp == after {
+                return false;
+            }
+            names.iter().any(|w| {
+                let mut memo = HashMap::new();
+                let mut k = after;
+                while k < sp {
+                    k += space_len(c, k);
+                    if target_after(c, k, w, &mut memo) {
+                        return true;
+                    }
+                }
+                false
+            })
+        })
+    })
+}
+
+pub struct Target {
+    pub parent: String,
+    pub msg: String,
+}
+
+/// Who to alert, and with what, or None when nothing should be sent. `reported(who)` says whether this turn already
+/// sent to the parent itself. Rules: a valid parent address that is an agent (it reports a status: text typed into a
+/// plain shell would run), not already told, and no child terminal of ours still working or blocked (if `hc ls`
+/// fails, alert anyway: a missed alert is worse than an early one).
+pub fn alert_target(env: &Env, tid: &str, reported: &dyn Fn(&[&str]) -> bool) -> Option<Target> {
+    let me = hc_json(env, &["get", tid, "--json"], 5000)?;
+    let me = me.as_object()?;
+    let parent = me.get("parent").and_then(Value::as_str).unwrap_or("").to_string();
+    if parent.is_empty() || !safe_addr(&parent) {
+        return None;
+    }
+    let p = hc_json(env, &["get", &parent, "--json"], 5000)?;
+    let p = p.as_object()?;
+    let status = obj(p.get("status"))?;
+    if !crate::util::truthy(status.get("app")) {
+        return None;
+    }
+    let pname = p.get("name").and_then(Value::as_str).unwrap_or("");
+    if reported(&[&parent, pname]) {
+        return None;
+    }
+    if let Some(ls) = hc_json(env, &["ls", "--json"], 8000) {
+        if let Some(terms) = ls.get("terminals").and_then(Value::as_array) {
+            let busy = terms.iter().filter_map(Value::as_object).any(|t| {
+                t.get("parent").and_then(Value::as_str) == Some(tid)
+                    && t.get("state").and_then(Value::as_str) == Some("live")
+                    && BUSY.contains(&crate::util::js_string(t.get("status").unwrap_or(&Value::Null)).as_str())
+            });
+            if busy {
+                return None;
+            }
+        }
+    }
+    let addr = clean_addr(tid);
+    if addr.is_empty() {
+        return None;
+    }
+    let name = match me.get("name") {
+        None | Some(Value::Null) => String::new(),
+        Some(v) => clean_name(&crate::util::js_string(v)),
+    };
+    Some(Target { msg: alert_message(&addr, &name, &parent), parent })
+}
+
+/// At most one alert per (terminal, turn id): true the first time `id` is claimed for `key`.
+pub fn claim_once(env: &Env, key: &str, id: &str) -> bool {
+    let file = kit_paths(env).alerts;
+    with_lock(env, "child-alert", 10000, 15000, || {
+        let mut map: Obj = read_json(&file).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+        if map.get(key).and_then(Value::as_object).and_then(|o| o.get("id")) == Some(&json!(id)) {
+            return false;
+        }
+        let now = real_now_ms();
+        map.retain(|_, v| {
+            v.as_object().is_some_and(|o| now - crate::util::js_number(o.get("at")) < 30.0 * 86_400_000.0)
+        });
+        map.insert(key.into(), json!({"id": id, "at": now as i64}));
+        let _ = write_json_atomic(&file, &Value::Object(map));
+        true
+    })
+}
+
+/// Send the alert: detached (hc send waits up to 60 s for the parent's unfinished draft), or awaited when
+/// HERDR_CHILD_DONE_SYNC is set (tests) or the caller is already a detached worker.
+pub fn deliver(env: &Env, parent: &str, msg: &str, wait: bool) -> bool {
+    if wait || env.get("HERDR_CHILD_DONE_SYNC").is_some() {
+        return hc(env, &["send", parent, msg], 90000).code == 0;
+    }
+    match hc_program(env) {
+        Some(f) => spawn_detached(&f, &["send".into(), parent.into(), msg.into()]),
+        None => false,
+    }
+}
+
+/// Drift markers: an agent's hook payload stopped carrying a field the kit needs. `herdr-kit doctor` reads them.
+/// `info` None removes the key.
+pub fn set_drift(env: &Env, key: &str, info: Option<Value>) {
+    let file = kit_paths(env).drift;
+    if info.is_none() && !std::path::Path::new(&file).exists() {
+        return;
+    }
+    with_lock(env, "drift", 10000, 15000, || {
+        let mut map: Obj = read_json(&file).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+        match info {
+            None => {
+                if map.shift_remove(key).is_none() {
+                    return;
+                }
+            }
+            Some(v) => {
+                map.insert(key.into(), v);
+            }
+        }
+        if map.is_empty() {
+            let _ = std::fs::remove_file(&file);
+        } else {
+            let _ = write_json_atomic(&file, &Value::Object(map));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(s: &str) -> Vec<String> {
+        vec![s.to_string()]
+    }
+
+    #[test]
+    fn sent_to_rules() {
+        assert!(sent_to(&c("hc send t2k \"done: see /tmp/x\""), &["t2k"]));
+        assert!(sent_to(&c("hc send --wait t2k 'all done'"), &["t2k"]));
+        assert!(sent_to(&c("hc send --timeout 30 t2k x"), &["t2k"]));
+        assert!(sent_to(&c("hc send --timeout=30 -w 't2k' x"), &["t2k"]));
+        assert!(sent_to(&c("cd x && hc.exe send lead hi"), &["t2k", "lead"]));
+        assert!(!sent_to(&c("hc send t2kx hi; hc read t2k"), &["t2k"]));
+        assert!(!sent_to(&c("hc send t2k/x hi"), &["t2k"]));
+        assert!(!sent_to(&c("xhc send t2k hi"), &["t2k"]));
+        assert!(!sent_to(&c("hc sendx t2k"), &["t2k"]));
+        assert!(!sent_to(&c("hc send t2k"), &[""]));
+        assert!(sent_to(&c("echo; hc  send\tt2k"), &["t2k"]));
+    }
+
+    #[test]
+    fn mentions() {
+        assert!(mentions_hc_send("hc send t2k x"));
+        assert!(mentions_hc_send("hc.exe send"));
+        assert!(!mentions_hc_send("hc sendx"));
+        assert!(!mentions_hc_send("ahc send"));
+        assert!(!mentions_hc_send("hc read t2k"));
+    }
+
+    #[test]
+    fn messages() {
+        assert_eq!(
+            alert_message("t9", "cb", "t2k"),
+            "finished with nothing left running. Result: hc read t9 (name: cb)"
+        );
+        assert_eq!(
+            alert_message("t9", "", "vps/t7"),
+            "finished with nothing left running. Result: hc read <machine>/t9, <machine> as hc ls shows it"
+        );
+    }
+}

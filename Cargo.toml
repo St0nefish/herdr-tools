@@ -1,0 +1,26 @@
+[package]
+name = "herdr-kit"
+version = "0.6.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Herdr tooling for coding agents: hook handlers for Claude Code and Copilot CLI, a stuck-session watcher, an installer and a doctor."
+publish = false
+build = "build.rs"
+repository = "https://github.com/St0nefish/herdr-kit"
+
+[[bin]]
+name = "herdr-kit"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

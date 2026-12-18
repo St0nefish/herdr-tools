@@ -3,3 +3,6 @@ gpui-kit.d.ts
 herdr.d.ts
 jsconfig.json
 *.error
+
+# cargo
+/target

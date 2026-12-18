@@ -1,0 +1,99 @@
+// herdr-kit: Herdr tooling for coding agents in one program. The Claude Code and Copilot CLI plugins call its `hook`
+// subcommands from PATH; `watch` is the stuck-session watcher; `install`, `doctor` and `check-upstream` set up and
+// check a machine. No runtime (Node, Python, bash, jq) is needed.
+mod alert;
+mod doctor;
+mod env;
+mod fsx;
+mod hooks;
+mod install;
+mod kit;
+mod label;
+mod paths;
+mod proc;
+mod upstream;
+mod util;
+mod watch;
+
+use std::io::Read;
+
+use env::Env;
+
+const USAGE: &str = "usage: herdr-kit <command>
+  hook bg-report | hook child-done      Claude Code hooks (payload on stdin; silent, always exit 0)
+  hook copilot <event>                  Copilot CLI hooks (agentStop, subagentStart, subagentStop, notification,
+                                        postToolUse, postToolUseFailure, sessionStart, sessionEnd, userPromptSubmitted)
+  watch run|once|start|stop|restart|status|config
+                                        the stuck-session watcher
+  install [install|uninstall|list] [options]
+                                        install the plugins, mods and pi extension (--help for the options)
+  uninstall [options], list             the same as install uninstall / install list
+  doctor [--json]                       read-only health check
+  check-upstream [--source <clone>]     has a shipped Herdr mod our clones were cut from changed?
+  version                               print the version";
+
+fn read_stdin() -> String {
+    let mut b = Vec::new();
+    let _ = std::io::stdin().read_to_end(&mut b);
+    String::from_utf8_lossy(&b).into_owned()
+}
+
+/// Hooks never fail the session: no output, exit 0, even on a panic.
+fn hook(args: &[String], env: &Env) -> i32 {
+    std::panic::set_hook(Box::new(|_| {}));
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match args.first().map(String::as_str) {
+        Some("bg-report") => hooks::claude::bg_report(env, &read_stdin()),
+        Some("child-done") => hooks::claude::child_done(env, &read_stdin()),
+        Some("copilot") => {
+            let event = args.get(1).map(String::as_str).unwrap_or("");
+            hooks::copilot::run(env, event, args.get(2).map(String::as_str), read_stdin);
+        }
+        _ => {}
+    }));
+    0
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let env = Env::from_process();
+    let cmd = args.first().map(String::as_str).unwrap_or("");
+    let rest = args.get(1..).unwrap_or(&[]).to_vec();
+    let code = match cmd {
+        "hook" => hook(&rest, &env),
+        "watch" => watch::main(rest.first().map(String::as_str).unwrap_or(""), &env, &mut watch::Stdout),
+        "install" => install::main(&rest, env),
+        "uninstall" | "list" => {
+            let mut a = vec![cmd.to_string()];
+            a.extend(rest);
+            install::main(&a, env)
+        }
+        "doctor" => doctor::main(&rest, env),
+        "check-upstream" => {
+            let source = match rest.as_slice() {
+                [] => kit::Source::Embedded,
+                [flag, p] if flag == "--source" => {
+                    kit::Source::Dir(std::path::absolute(p).unwrap_or_else(|_| std::path::PathBuf::from(p)))
+                }
+                _ => {
+                    eprintln!("usage: herdr-kit check-upstream [--source <path to a herdr-kit clone>]");
+                    std::process::exit(2);
+                }
+            };
+            let ctx = kit::Ctx::new(env, source);
+            upstream::check(&ctx, &mut watch::Stdout)
+        }
+        "version" | "--version" | "-V" => {
+            println!("herdr-kit {}", kit::VERSION);
+            0
+        }
+        "help" | "--help" | "-h" => {
+            println!("{USAGE}");
+            0
+        }
+        _ => {
+            eprintln!("{USAGE}");
+            2
+        }
+    };
+    std::process::exit(code);
+}
