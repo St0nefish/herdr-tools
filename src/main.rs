@@ -11,6 +11,7 @@ mod kit;
 mod label;
 mod paths;
 mod proc;
+mod selfupdate;
 mod upstream;
 mod util;
 mod watch;
@@ -28,11 +29,14 @@ const USAGE: &str = "usage: herdr-kit <command>
   install [install|uninstall|list] [options]
                                         install the plugins, mods and pi extension (--help for the options)
   uninstall [options], list             the same as install uninstall / install list
-  doctor [--json]                       read-only health check
+  doctor [--json] [--online]            read-only health check (--online: is a newer release out?)
+  self-update [--check] [--to <v>] [--dry-run] [--yes] [--and-install]
+                                        replace this binary with the latest GitHub release
   check-upstream [--source <clone>]     has a shipped Herdr mod our clones were cut from changed?
   version                               print the version
 Each command takes --help. Exit codes: 0 ok; 2 usage error; doctor 1 warnings, 2 failures; install 1 an error or
-conflict; watch status 1 not running; check-upstream 3 a shipped mod changed; hooks always 0.";
+conflict; watch status 1 not running; check-upstream 3 a shipped mod changed; self-update 1 an error, 10 (--check)
+a newer release exists; hooks always 0.";
 
 fn read_stdin() -> String {
     let mut b = Vec::new();
@@ -63,7 +67,15 @@ fn main() {
     let code = match cmd {
         "hook" => hook(&rest, &env),
         "watch" => watch::main(rest.first().map(String::as_str).unwrap_or(""), &env, &mut watch::Stdout),
-        "install" => install::main(&rest, env),
+        "install" => {
+            if cfg!(windows) {
+                if let Ok(exe) = std::env::current_exe() {
+                    selfupdate::cleanup_old(&exe);
+                }
+            }
+            install::main(&rest, env)
+        }
+        "self-update" => selfupdate::main(&rest, env),
         "uninstall" | "list" => {
             let mut a = vec![cmd.to_string()];
             a.extend(rest);

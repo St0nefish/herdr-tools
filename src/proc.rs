@@ -272,8 +272,23 @@ fn reader<R: Read + Send + 'static>(r: Option<R>, tx: mpsc::Sender<(u8, Vec<u8>)
 
 /// Run a program and collect its output; never panics. `extra` is added to the inherited environment.
 pub fn run(file: &str, args: &[String], verbatim: bool, timeout_ms: u64, extra: &[(String, String)]) -> RunResult {
+    run_input(file, args, None, timeout_ms, extra, verbatim)
+}
+
+/// `run`, with `input` written to the child's stdin (then closed): a secret goes there, never into the arguments,
+/// which other users can read.
+pub fn run_input(
+    file: &str,
+    args: &[String],
+    input: Option<&[u8]>,
+    timeout_ms: u64,
+    extra: &[(String, String)],
+    verbatim: bool,
+) -> RunResult {
     let mut cmd = command(file, args, verbatim);
-    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     for (k, v) in extra {
         cmd.env(k, v);
     }
@@ -281,6 +296,13 @@ pub fn run(file: &str, args: &[String], verbatim: bool, timeout_ms: u64, extra: 
         Ok(c) => c,
         Err(e) => return RunResult::failed(&format!("{file}: {e}")),
     };
+    if let (Some(data), Some(mut si)) = (input, child.stdin.take()) {
+        let data = data.to_vec();
+        std::thread::spawn(move || {
+            use std::io::Write;
+            let _ = si.write_all(&data);
+        });
+    }
     let (tx, rx) = mpsc::channel();
     reader(child.stdout.take(), tx.clone(), 1);
     reader(child.stderr.take(), tx, 2);
@@ -315,6 +337,30 @@ pub fn run(file: &str, args: &[String], verbatim: bool, timeout_ms: u64, extra: 
         }
     }
     out
+}
+
+/// The one exception to "stdin is never shared": run a program in the foreground on this terminal (stdin, stdout and
+/// stderr inherited), for a step the user asked to see and answer (`self-update --and-install`). Killed after
+/// `timeout_ms`; returns its exit code (-1 when it could not start, was killed or died from a signal).
+pub fn run_attached(file: &str, args: &[String], timeout_ms: u64) -> i32 {
+    let mut cmd = Command::new(file);
+    cmd.args(args).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(_) => return -1,
+    };
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => return s.code().unwrap_or(-1),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(50)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return -1;
+            }
+        }
+    }
 }
 
 /// Run an installer/doctor tool (resolved by `invocation`).

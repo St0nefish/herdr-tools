@@ -1,5 +1,6 @@
 // doctor.rs: read-only health check of a herdr-kit install. Writes nothing, changes nothing.
-//   herdr-kit doctor [--json] [--source <path to a clone>]
+//   herdr-kit doctor [--json] [--online] [--source <path to a clone>]
+// --online adds the one check that uses the network: is a newer herdr-kit release out (selfupdate::latest_tag)?
 // One line per check: pass | warn | fail | skip, what was found, and how to fix it. Exit 0 all pass/skip, 1 any warn,
 // 2 any fail.
 use serde_json::{json, Value};
@@ -625,6 +626,18 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
     checks
 }
 
+/// `doctor --online`: this binary against the latest release. Never fails the doctor: no answer is a skip.
+pub fn version_check(env: &Env) -> Check {
+    let (status, message, fix) = match crate::selfupdate::latest_tag(env) {
+        Ok(tag) => match cmp_version(tag.trim_start_matches('v'), VERSION) {
+            Some(1) => ("warn", format!("herdr-kit {VERSION}; release {tag} is out"), "herdr-kit self-update"),
+            _ => ("pass", format!("herdr-kit {VERSION} (latest release {tag})"), ""),
+        },
+        Err(e) => ("skip", format!("could not check for a newer release: {e}"), ""),
+    };
+    Check { id: "version".into(), status, message, fix: fix.into() }
+}
+
 pub fn exit_code(checks: &[Check]) -> i32 {
     if checks.iter().any(|c| c.status == "fail") {
         2
@@ -637,13 +650,15 @@ pub fn exit_code(checks: &[Check]) -> i32 {
 
 pub fn main(argv: &[String], env: Env) -> i32 {
     let mut json_out = false;
+    let mut online = false;
     let mut source = Source::Embedded;
     let mut i = 0;
     while i < argv.len() {
         match argv[i].as_str() {
             "--json" => json_out = true,
+            "--online" => online = true,
             "--help" | "-h" => {
-                crate::util::out("usage: herdr-kit doctor [--json] [--source <path to a herdr-kit clone>]\n  read-only health check; exit 0 all pass, 1 a warning, 2 a failure (or a usage error)");
+                crate::util::out("usage: herdr-kit doctor [--json] [--online] [--source <path to a herdr-kit clone>]\n  read-only health check; exit 0 all pass, 1 a warning, 2 a failure (or a usage error)\n  --online  also ask GitHub whether a newer herdr-kit release is out (the only check that uses the network)");
                 return 0;
             }
             "--source" if i + 1 < argv.len() => {
@@ -651,14 +666,16 @@ pub fn main(argv: &[String], env: Env) -> i32 {
                 source = Source::Dir(std::path::absolute(&argv[i]).unwrap_or_else(|_| PathBuf::from(&argv[i])));
             }
             _ => {
-                crate::util::err("usage: herdr-kit doctor [--json] [--source <path to a herdr-kit clone>]");
+                crate::util::err("usage: herdr-kit doctor [--json] [--online] [--source <path to a herdr-kit clone>]");
                 return 2;
             }
         }
         i += 1;
     }
+    let version = online.then(|| version_check(&env));
     let ctx = Ctx::new(env, source);
-    let checks = run_doctor(&ctx);
+    let mut checks = run_doctor(&ctx);
+    checks.extend(version);
     let mut out = String::new();
     if json_out {
         let v: Vec<Value> = checks
