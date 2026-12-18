@@ -9,10 +9,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const TID = process.env.HC_TERMINAL_ID ?? "";
-const LONG_MS = Math.max(0, Number(process.env.HERDR_PI_LONG_MIN ?? 10)) * 60_000;
-const SAFE_ADDR = /^[A-Za-z0-9/_-]+$/;
-// Text typed into another terminal's prompt: plain characters only, bounded.
-const clean = (s: string, n: number) => s.replace(/[^A-Za-z0-9 ._:/@+=,()-]/g, "?").slice(0, n);
+const LONG_MIN = Number(process.env.HERDR_PI_LONG_MIN ?? 10);
+const LONG_MS = (Number.isFinite(LONG_MIN) && LONG_MIN >= 0 ? LONG_MIN : 10) * 60_000;
+// A terminal address (t7, machine/t7, 10.0.0.5/t7) that cannot be read as an option.
+const SAFE_ADDR = /^[A-Za-z0-9_][A-Za-z0-9/_.-]*$/;
+// Text typed into another terminal's prompt: the hc name charset only (1-32 of a-z 0-9 - _), as herdr-child-done.sh.
+const cleanName = (s: string) => s.replace(/[^a-z0-9_-]/g, "").slice(0, 32);
 
 export default function (pi: ExtensionAPI) {
   if (!TID || !SAFE_ADDR.test(TID)) return;
@@ -25,6 +27,9 @@ export default function (pi: ExtensionAPI) {
 
   const hc = (args: string[], timeout = 8000) =>
     pi.exec("hc", args, { timeout }).catch(() => undefined);
+  // Label writes go one at a time, so a write and the clear that follows it cannot land in the wrong order.
+  let labelQueue: Promise<unknown> = Promise.resolve();
+  const label = (value: string) => (labelQueue = labelQueue.then(() => hc(["label", TID, `bg=${value}`])));
 
   async function writeLabel() {
     labelled = true;
@@ -34,13 +39,13 @@ export default function (pi: ExtensionAPI) {
       tasks: [{ id: `run-${runId}`, type: "turn", desc: "pi run in progress", since: startMs }],
       crons: [],
     };
-    await hc(["label", TID, `bg=${JSON.stringify(bg)}`]);
+    await label(JSON.stringify(bg));
   }
 
   async function clearLabel() {
     if (!labelled) return;
     labelled = false;
-    await hc(["label", TID, "bg="]);
+    await label("");
   }
 
   async function alertParent() {
@@ -55,8 +60,19 @@ export default function (pi: ExtensionAPI) {
     }
     const parent = info.parent ?? "";
     if (!parent || !SAFE_ADDR.test(parent)) return;
-    const name = clean(info.name ?? "", 32);
-    const msg = `finished with nothing left running. Result: hc read ${TID}${name ? ` (name: ${name})` : ""}`;
+    // Only an agent parent (it reports a status): text typed into a plain shell would run as a command.
+    const p = await hc(["get", parent, "--json"]);
+    try {
+      if (!p || p.code !== 0 || !JSON.parse(p.stdout)?.status?.app) return;
+    } catch {
+      return;
+    }
+    const name = cleanName(String(info.name ?? ""));
+    const named = name ? ` (name: ${name})` : "";
+    // A parent on another machine: our own address means a different terminal there.
+    const msg = parent.includes("/")
+      ? `finished with nothing left running. Result: hc read <machine>/${TID}${named}, <machine> as hc ls shows it`
+      : `finished with nothing left running. Result: hc read ${TID}${named}`;
     // hc send waits for the parent's unfinished draft (up to 60s): do not hold pi on it.
     void hc(["send", parent, msg], 90_000);
   }
