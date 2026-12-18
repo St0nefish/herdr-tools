@@ -7,3 +7,4 @@ Never switch the user's active layout or touch their settings.json/keys.json.
 
 Also holds the `herdr` Claude Code plugin (`plugins/herdr`, marketplace `herdr-kit`). Run `./test.sh` before committing.
 The `bg` label schema in `plugins/herdr/README.md` is a contract with `agents-bg`: change both together.
+Clones keep their shipped base in `<folder>/upstream/` (`origin.json`); `node tools/check-upstream.mjs` says when to re-merge. Never reformat a clone: keep its diff against the base minimal.
