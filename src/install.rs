@@ -1463,7 +1463,7 @@ pub fn main(argv: &[String], env: Env) -> i32 {
         return 0;
     }
     if !o.errors.is_empty() {
-        eprintln!("{}\n{}", o.errors.join("\n"), usage());
+        crate::util::err(&format!("{}\n{}", o.errors.join("\n"), usage()));
         return 2;
     }
     if o.command == "doctor" {
@@ -1472,7 +1472,7 @@ pub fn main(argv: &[String], env: Env) -> i32 {
     let (source, files) = match pick_source(&o, &env) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("{e}");
+            crate::util::err(&e.to_string());
             return 2;
         }
     };

@@ -65,7 +65,7 @@ impl Out for Stdout {
         let _ = writeln!(std::io::stdout(), "{s}");
     }
     fn err(&mut self, s: &str) {
-        eprintln!("{s}");
+        crate::util::err(s);
     }
 }
 

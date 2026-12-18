@@ -74,14 +74,14 @@ fn main() {
             let source = match rest.as_slice() {
                 [] => kit::Source::Embedded,
                 [h] if h == "--help" || h == "-h" => {
-                    println!("usage: herdr-kit check-upstream [--source <path to a herdr-kit clone>]\n  exit 0: the shipped Herdr mods our clones were cut from are unchanged (or Herdr is not here); 3: one changed");
+                    crate::util::out("usage: herdr-kit check-upstream [--source <path to a herdr-kit clone>]\n  exit 0: the shipped Herdr mods our clones were cut from are unchanged (or Herdr is not here); 3: one changed");
                     std::process::exit(0);
                 }
                 [flag, p] if flag == "--source" => {
                     kit::Source::Dir(std::path::absolute(p).unwrap_or_else(|_| std::path::PathBuf::from(p)))
                 }
                 _ => {
-                    eprintln!("usage: herdr-kit check-upstream [--source <path to a herdr-kit clone>]");
+                    crate::util::err("usage: herdr-kit check-upstream [--source <path to a herdr-kit clone>]");
                     std::process::exit(2);
                 }
             };
@@ -89,15 +89,15 @@ fn main() {
             upstream::check(&ctx, &mut watch::Stdout)
         }
         "version" | "--version" | "-V" => {
-            println!("herdr-kit {}", kit::VERSION);
+            crate::util::out(&format!("herdr-kit {}", kit::VERSION));
             0
         }
         "help" | "--help" | "-h" => {
-            println!("{USAGE}");
+            crate::util::out(USAGE);
             0
         }
         _ => {
-            eprintln!("{USAGE}");
+            crate::util::err(USAGE);
             2
         }
     };

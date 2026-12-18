@@ -182,6 +182,17 @@ pub fn clean_name(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-')).take(32).collect()
 }
 
+/// println!/eprintln! without their panic when the stream is closed (`herdr-kit version | head -c0`).
+pub fn out(s: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "{s}");
+}
+
+pub fn err(s: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{s}");
+}
+
 pub fn real_now_ms() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0)
 }
