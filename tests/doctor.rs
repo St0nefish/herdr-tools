@@ -54,6 +54,29 @@ fn msg(c: &Value) -> &str {
     c["message"].as_str().unwrap()
 }
 
+// help
+
+#[test]
+fn every_command_answers_help_on_stdout_with_exit_0_and_a_bad_argument_with_exit_2() {
+    let w = World::new("help");
+    for args in [
+        &["--help"][..],
+        &["doctor", "--help"],
+        &["watch", "--help"],
+        &["check-upstream", "-h"],
+        &["install", "--help"],
+    ] {
+        let r = w.run(args, "", &[]);
+        assert_eq!(r.status, 0, "{args:?}: {}", r.stderr);
+        assert!(r.stdout.starts_with("usage: herdr-kit"), "{args:?}: {}", r.stdout);
+    }
+    for args in [&["doctor", "--bogus"][..], &["watch", "bogus"], &["check-upstream", "x"], &["bogus"]] {
+        let r = w.run(args, "", &[]);
+        assert_eq!(r.status, 2, "{args:?}");
+        assert!(r.stderr.contains("usage: herdr-kit"), "{args:?}: {}", r.stderr);
+    }
+}
+
 // exit codes
 
 #[test]

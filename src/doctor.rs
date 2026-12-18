@@ -642,6 +642,10 @@ pub fn main(argv: &[String], env: Env) -> i32 {
     while i < argv.len() {
         match argv[i].as_str() {
             "--json" => json_out = true,
+            "--help" | "-h" => {
+                println!("usage: herdr-kit doctor [--json] [--source <path to a herdr-kit clone>]\n  read-only health check; exit 0 all pass, 1 a warning, 2 a failure (or a usage error)");
+                return 0;
+            }
             "--source" if i + 1 < argv.len() => {
                 i += 1;
                 source = Source::Dir(std::path::absolute(&argv[i]).unwrap_or_else(|_| PathBuf::from(&argv[i])));

@@ -30,6 +30,11 @@ use crate::proc::{hc, hc_json, resolve_program, run, self_exe, which};
 use crate::util::{as_num, clock_hms, js_number, now_ms, num_str, parse_json, safe_addr, to_json, truthy, Obj};
 
 pub const NAME: &str = "stuck-watch";
+const USAGE: &str = "usage: herdr-kit watch run|once|start|stop|restart|status|config
+  start    run the watcher in a hidden hc terminal named stuck-watch    stop     kill and remove it
+  restart  stop, then start (after replacing the binary)                status   exit 0 running, 1 not
+  once     one pass, then exit      run   loop (what start runs)        config   the effective settings as JSON
+Settings: HERDR_STUCK_* in the environment or the stuck.env file that `config` names (plugins/herdr/README.md).";
 const KEYS: [&str; 10] = [
     "HERDR_STUCK_AFTER_MIN",
     "HERDR_STUCK_EVERY_MIN",
@@ -604,8 +609,12 @@ pub fn main(cmd: &str, env: &Env, out: &mut dyn Out) -> i32 {
             out.line(&serde_json::to_string_pretty(&s.to_json()).unwrap_or_default());
             0
         }
+        "--help" | "-h" | "help" => {
+            out.line(USAGE);
+            0
+        }
         _ => {
-            out.err("usage: herdr-kit watch run|once|start|stop|restart|status|config");
+            out.err(USAGE);
             2
         }
     }

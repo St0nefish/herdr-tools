@@ -30,7 +30,9 @@ const USAGE: &str = "usage: herdr-kit <command>
   uninstall [options], list             the same as install uninstall / install list
   doctor [--json]                       read-only health check
   check-upstream [--source <clone>]     has a shipped Herdr mod our clones were cut from changed?
-  version                               print the version";
+  version                               print the version
+Each command takes --help. Exit codes: 0 ok; 2 usage error; doctor 1 warnings, 2 failures; install 1 an error or
+conflict; watch status 1 not running; check-upstream 3 a shipped mod changed; hooks always 0.";
 
 fn read_stdin() -> String {
     let mut b = Vec::new();
@@ -71,6 +73,10 @@ fn main() {
         "check-upstream" => {
             let source = match rest.as_slice() {
                 [] => kit::Source::Embedded,
+                [h] if h == "--help" || h == "-h" => {
+                    println!("usage: herdr-kit check-upstream [--source <path to a herdr-kit clone>]\n  exit 0: the shipped Herdr mods our clones were cut from are unchanged (or Herdr is not here); 3: one changed");
+                    std::process::exit(0);
+                }
                 [flag, p] if flag == "--source" => {
                     kit::Source::Dir(std::path::absolute(p).unwrap_or_else(|_| std::path::PathBuf::from(p)))
                 }
