@@ -1,7 +1,7 @@
 # agents-bg: Agents sidebar with background work
 
 A clone of Herdr's shipped `agents` mod. It reads the hc label `bg` that the `herdr` Claude Code plugin
-(agent-toolkit) puts on each terminal, and shows shells, monitors, subagents and crons under their agent.
+(plugins/herdr in this repo) puts on each terminal, and shows shells, monitors, subagents and crons under their agent.
 See `RECIPE.md` for the full behavior.
 
 ## Install

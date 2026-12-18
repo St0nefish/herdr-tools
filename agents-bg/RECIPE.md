@@ -39,7 +39,7 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - `herdr`: `agents`, `terminals` (labels), `panes`, `spaces`, `focused`, `run`, `theme`, `shared`, `setShared`, `setAgentOrder`, `openOverlay`.
 - Animation natively: `.spin(2600)` on the orbit svg, `.loop("opacity", ...)` on the waiting ring; no timers added.
 - Reuses `mods/workspace-chrome/*.svg` (spinner, chevrons, pin) from the shipped app.
-- Needs the `bg` label producer (the `herdr` Claude Code plugin in agent-toolkit); without it the mod looks like the shipped Agents.
+- Needs the `bg` label producer (the `herdr` Claude Code plugin, `plugins/herdr` in this repo); without it the mod looks like the shipped Agents.
 
 ## Watch out
 
