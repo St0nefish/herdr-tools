@@ -12,7 +12,7 @@
 # The release workflow's roll job runs `patch`; a minor or major bump is made by hand in the PR that needs it.
 # Needs: bash, awk, jq. Run from anywhere inside the repo.
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"

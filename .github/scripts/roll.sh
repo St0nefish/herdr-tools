@@ -17,7 +17,7 @@
 #
 # Usage: roll.sh <released x.y.z>   Env: GH_TOKEN, APP_SLUG, GITHUB_REPOSITORY.
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 released=${1:?usage: roll.sh <released x.y.z>}
 : "${GH_TOKEN:?}" "${APP_SLUG:?}" "${GITHUB_REPOSITORY:?}"

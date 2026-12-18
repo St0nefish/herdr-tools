@@ -43,7 +43,7 @@ scripts/set-version.sh --check || fail "scripts/set-version.sh --check"
 
 echo "== bash 3.2 portability (macOS runners and /bin/bash)"
 # shellcheck disable=SC2016  # the patterns are literal text for grep
-if grep -n -E '\$\{[A-Za-z_]+(,,|\^\^|,|\^)\}|declare -A|mapfile|readarray|\$\{![A-Za-z_]+\[|&>>|\|&|coproc|wait -n' \
+if grep -n -E '\$\{[A-Za-z_]+(,,|\^\^|,|\^)\}|declare -A|mapfile|readarray|\$\{![A-Za-z_]+\[|&>>|\|&|coproc|wait -n|^shopt -s inherit_errexit$' \
   scripts/*.sh .github/scripts/*.sh install.sh; then
   fail "bash-4-only syntax in a script that runs on macOS (bash 3.2)"
 fi

@@ -4,7 +4,7 @@
 # archives and matches every one of them.
 # Usage: check-dist.sh <dir> <version>   Env: TARGETS (default: the six release targets).
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 dir=${1:?usage: check-dist.sh <dir> <version>}
 version=${2:?usage: check-dist.sh <dir> <version>}

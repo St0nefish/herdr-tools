@@ -18,7 +18,7 @@
 #
 # Env: GH_TOKEN (actions: read), GITHUB_REPOSITORY. Needs gh, jq, unzip, sha256sum.
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 : "${GITHUB_REPOSITORY:?}"
 allowed=${ARTIFACT_WORKFLOWS:-.github/workflows/slow.yml .github/workflows/master.yml}

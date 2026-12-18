@@ -8,7 +8,7 @@
 # Usage: release-notes.sh <tag>   (in a checkout of the tagged commit with its tags)
 # Env: GH_TOKEN (contents: write), GITHUB_REPOSITORY.
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 tag=${1:?usage: release-notes.sh <tag>}
 here=$(dirname "$0")

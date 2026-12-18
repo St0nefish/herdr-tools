@@ -19,7 +19,7 @@
 #
 # Usage: code-paths.sh <from> <to>   (commit-ishes present in the local clone)
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 from=${1:?usage: code-paths.sh <from> <to>}
 to=${2:?usage: code-paths.sh <from> <to>}

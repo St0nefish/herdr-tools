@@ -4,7 +4,7 @@
 #   {id, status, message, fix} with a known status; `self-update --help` exits 0.
 # Runs in a scratch HOME so it reads no real config. Usage: smoke-binary.sh <binary> <version>
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 bin=${1:?usage: smoke-binary.sh <binary> <version>}
 version=${2:?usage: smoke-binary.sh <binary> <version>}

@@ -14,7 +14,7 @@
 # other non-zero exit is an error. DESTRUCTIVE to the working copy (hard reset, clean):
 # run it in a CI checkout, never in a working copy you care about.
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 # All in main(), called on the last line: the merge can rewrite this very file when the
 # PR edits it, and bash reads a script as it runs it.

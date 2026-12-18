@@ -13,7 +13,7 @@
 #   <bins dir>/<target>/herdr-kit[.exe] for every target in TARGETS (default: the six release targets)
 # Run from the repo root (README.md, LICENSE). Needs: tar, gzip, zip (or bsdtar), od, sha256sum or shasum.
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 bins=${1:?usage: package.sh <bins dir> <version> <out dir>}
 version=${2:?usage: package.sh <bins dir> <version> <out dir>}

@@ -12,7 +12,7 @@
 #   git ls-remote --tags --refs origin 'refs/tags/v*' | highest-release-tag.sh
 #   git for-each-ref --format='%(refname)' 'refs/tags/v*' | highest-release-tag.sh --below v1.2.3
 set -euo pipefail
-shopt -s inherit_errexit
+shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 below=""
 if (($# > 0)); then
