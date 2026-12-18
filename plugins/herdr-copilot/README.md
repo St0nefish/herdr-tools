@@ -27,7 +27,7 @@ work, and write the label from it:
 | `postToolUse` `bash`/`powershell` with `mode: async` | Add the shell (id from `shellId: N` in the tool result) |
 | `notification` `shell_completed`/`shell_detached_completed` | Remove that shell (`(shellId: N)` in the message) |
 | `postToolUse` `stop_bash`/`stop_powershell`/`stop_agent` | Remove the shell or agent it stopped |
-| `subagentStart` / `subagentStop` | Add / remove the subagent (`agentId`, `agentType`) |
+| `subagentStart` / `subagentStop` | Add / remove the subagent (`agentId`, `agentType`); a stop also drops that subagent's own async shells |
 | `postToolUseFailure` `task` | A failed subagent sends no `subagentStop`: remove the newest one |
 | `agentStop` (main agent only) | Write the label; with nothing left, alert the parent (detached) |
 | `userPromptSubmitted` | A new turn: forget this turn's `hc send` commands |

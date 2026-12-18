@@ -94,6 +94,14 @@ describe("ledger", () => {
     ev("subagentStop", main({ agentId: "a2", agentType: "general-purpose", parentAgentId: MAIN }));
     assert.equal(labels().at(-1), "");
   });
+  test("a subagent's own async shell goes with the subagent", () => {
+    ev("userPromptSubmitted", main());
+    ev("subagentStart", main({ agentId: "a5", agentType: "general-purpose", parentAgentId: MAIN }));
+    ev("postToolUse", { ...asyncShell("9"), sessionId: "a5", agentId: "a5", parentAgentId: MAIN });
+    assert.deepEqual(Object.keys(ledger().shells), ["9"]);
+    ev("subagentStop", main({ agentId: "a5", parentAgentId: MAIN }));
+    assert.deepEqual(ledger().shells, {});
+  });
   test("stop_bash and stop_agent remove their entries", () => {
     ev("userPromptSubmitted", main());
     ev("postToolUse", asyncShell("7"));

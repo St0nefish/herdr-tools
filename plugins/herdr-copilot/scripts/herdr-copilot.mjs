@@ -6,7 +6,7 @@
 //   postToolUse bash|powershell, toolArgs.mode "async"   -> add shell <shellId> (id read from the tool result)
 //   notification shell_completed|shell_detached_completed -> remove that shell ("(shellId: N)" in the message)
 //   postToolUse stop_bash|stop_powershell|stop_agent      -> remove toolArgs.shellId / the agent id
-//   subagentStart / subagentStop                          -> add / remove agent <agentId>
+//   subagentStart / subagentStop                          -> add / remove agent <agentId> (and its own shells)
 //   postToolUseFailure task                               -> a failed subagent sends no stop: remove the newest one
 //   agentStop (main agent only)                           -> write the label; if nothing is left, alert the parent
 //   sessionStart / sessionEnd                             -> reset / remove label and ledger
@@ -119,7 +119,8 @@ async function handle(event, p, tid) {
           if (event === "postToolUse" && args.mode === "async") {
             const id = shellIdIn(resultText(p.toolResult));
             if (id) {
-              l.shells[id] = { since: now, detach: Boolean(args.detach), desc: descOf(args, args.detach ? "detached shell" : "background shell") };
+              const owner = typeof (p.agentId ?? p.agent_id) === "string" ? (p.agentId ?? p.agent_id) : null;
+              l.shells[id] = { since: now, detach: Boolean(args.detach), owner, desc: descOf(args, args.detach ? "detached shell" : "background shell") };
               if (l.idle) label = true;
             } else drift = { at: Date.now(), event, missing: ["shellId in toolResult"], note: "Copilot async shell result has no shellId" };
           }
@@ -170,6 +171,14 @@ async function handle(event, p, tid) {
         if (typeof id === "string" && id in l.agents) {
           delete l.agents[id];
           if (l.idle) label = true;
+        }
+        // A finished subagent's own async shells: no completion notification is promised for them. Drop them
+        // rather than hold the parent alert until the TTL.
+        for (const [sh, e] of Object.entries(l.shells)) {
+          if (typeof id === "string" && e?.owner === id) {
+            delete l.shells[sh];
+            if (l.idle) label = true;
+          }
         }
         break;
       }
