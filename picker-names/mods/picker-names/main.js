@@ -78,7 +78,7 @@ function tabLabel(tab, ps) {
     ps.find((p) => p.tab === tab.id && p.program?.agent) ??
     ps.find((p) => p.tab === tab.id);
   const prog = lead?.program?.name;
-  const base = tab.named ? tab.name : (prog ?? tab.name);
+  const base = tab.named ? tab.name : (prog ?? "Terminal");
   if (!lead?.program?.agent) return base;
   const live = clean(lead.title);
   const path = /^[~/]|^[A-Za-z]:\\/.test(

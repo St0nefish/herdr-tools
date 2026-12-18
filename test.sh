@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run shellcheck and every tests/test-*.sh. Exit nonzero on any failure.
+# Run shellcheck, every tests/test-*.sh (hooks, watcher, pi extension) and JSON validation. Exit nonzero on any failure.
 set -u
 cd "$(dirname "$0")" || exit 1
 rc=0

@@ -1,6 +1,6 @@
 # herdr-kit
 
-Personal [Herdr](https://herdr.dev) tooling: mods, the Claude Code plugin that feeds them, and (later) session watchers and `hc` templates.
+Personal [Herdr](https://herdr.dev) tooling: mods, the Claude Code plugin that feeds them, a stuck-session watcher and a `pi` extension.
 One folder per mod, each laid out like the app home
 (`~/.config/herdr-app`), so a folder's `mods/<name>/` copies straight into it.
 
@@ -8,6 +8,8 @@ One folder per mod, each laid out like the app home
 | ------ | ---------- |
 | `picker-names/` | The ctrl-p "go to a tab" popup, with rows named like the tab bar (a clone of the shipped `picker`). |
 | `agents-bg/` | The Agents sidebar plus background work (shells, monitors, subagents, crons) shown under their agent. Needs the `herdr` plugin (`plugins/herdr`, in this repo) to fill the `bg` label. |
+| `plugins/herdr/` | The Claude Code plugin (below) and the stuck-session watcher. |
+| `pi/` | Extension for the `pi` coding agent: parent alert and a long-run `bg` label. |
 
 ## Conventions
 
@@ -31,4 +33,4 @@ Then `/reload-plugins` in running sessions.
 
 ## Checks
 
-`./test.sh` runs shellcheck, the hook tests and JSON validation. `herdr-app check <mod folder>` for mods.
+`./test.sh` runs shellcheck, the hook, watcher and pi extension tests and JSON validation. `herdr-app check <mod folder>` for mods.

@@ -7,10 +7,12 @@ subagents, so there is no `bg` inventory to mirror.
 
 - **Parent alert.** When pi has really stopped (`agent_settled`, not aborted) and the terminal has a parent hc terminal, it
   sends the parent one line: `finished with nothing left running. Result: hc read <t> (name: <n>)`. Same message and the
-  same sanitizing as `plugins/herdr/scripts/herdr-child-done.sh`. `HERDR_NO_CHILD_ALERT=1` silences it.
+  same sanitizing and the same rules as `plugins/herdr/scripts/herdr-child-done.sh` (only an agent parent; a parent on
+  another machine is told `hc read <machine>/<t>`). `HERDR_NO_CHILD_ALERT=1` silences it.
 - **Long-run label.** A run that lasts longer than `HERDR_PI_LONG_MIN` minutes (default 10) is mirrored into the `bg` label
   (one task, type `turn`, `since` = when the run began). The `agents-bg` sidebar shows it and
-  `plugins/herdr/scripts/herdr-stuck-watch.sh` can poke it. The label is removed when the run ends.
+  `plugins/herdr/scripts/herdr-stuck-watch.sh` can poke it. The label is removed when the run ends (label writes are
+  queued, so a write and the clear after it cannot land out of order). A non-numeric `HERDR_PI_LONG_MIN` means 10.
 
 Both do nothing outside an hc terminal. `pi-worker` clears the environment and hides `hc`, so they are inert there.
 
@@ -35,4 +37,7 @@ pi -e /data/workspace/herdr-kit/pi/herdr-kit.ts "task"                          
   "Command aborted", pi goes idle). The stuck watcher tells the parent this at escalation, and with
   `HERDR_STUCK_INTERRUPT=1` does it itself; see plugins/herdr/README.md.
 - pi settles (and alerts) after every run, so a parent that answers a child's alert gets a second one, as with Claude.
-- Not tested: pi inside `pi-worker` (inert by design), remote machines, `session_shutdown` while a label is set.
+- Unit tests: `tests/test-pi-herdr-kit.sh` drives the extension with a fake pi API (node `--experimental-strip-types`).
+- Not tested live: pi inside `pi-worker` (inert by design), remote machines, `session_shutdown` while a label is set.
+- The `agents-bg` sidebar treats a `turn` item like background work, so a long pi run shows the orbit and sits in
+  Waiting while it is really in its foreground run (fix proposed for the mod, not applied).

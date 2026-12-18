@@ -19,7 +19,7 @@ this computer, and one new space per connected machine.
 - The "new" rows run `tab.new`, or `space.new {machine}` (empty string for this computer).
 - ctrl+d closes the selected tab (`tab.close {id}`). Esc closes the popup.
 - Row text is `tabLabel(tab)`, copied from the tabs mod: the tab's own name if the person named it, else
-  the lead pane's program name, but when the tab is unnamed (or named after its program) and the lead pane is an agent
+  the lead pane's program name (or "Terminal"), but when the tab is unnamed (or named after its program) and the lead pane is an agent
   whose title says something (not a path, not `user@host`, not the program name) the title wins.
   Status glyphs, emoji and separators before the title are stripped.
 - Each space gets a stable color picked from a palette, kept in shared `space.colors`.
@@ -29,7 +29,7 @@ this computer, and one new space per connected machine.
 - `mods/picker-names/main.js`, `mod.json` (`place: none`, overlay popup `at: top`, offset 40, width 640, height 0.8).
 - `keys.json`: `{"global":{"ctrl-p":"mod.open:picker-names"}}`. Merge it into the person's `keys.json`; ask before replacing a key they use.
 - `herdr` functions: `agents`, `spaces`, `terminals`, `panes`, `run`, `hc` (machine list via `hc machine ls --json`),
-  `theme`, `settings`, `props`, `openOverlay`, `closeOverlay`, `shared`, `setShared`. `gpui-base` `InputState`/`Input`.
+  `theme`, `settings`, `props`, `closeOverlay`, `shared`, `setShared`. `gpui-base` `InputState`/`Input`.
 - Start from `herdr-app do mod.clone '{"name":"picker","as":"picker-names"}'`, then replace the row label with `tabLabel`.
 
 ## Watch out
