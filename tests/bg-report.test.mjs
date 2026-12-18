@@ -226,6 +226,24 @@ describe("ordering", () => {
   });
 });
 
+describe("lock", () => {
+  test("a lock left by a crashed writer is taken over at once, not waited out", () => {
+    const who = typeof process.getuid === "function" ? String(process.getuid()) : null;
+    const dir = who ? path.join(w.dirs.run, `herdr-kit-${who}`) : null;
+    if (!dir) return; // Windows: the lock dir is under the user's temp folder; covered by the code path on POSIX
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const lock = path.join(dir, "bg-t9.lock");
+    fs.writeFileSync(lock, "dead");
+    const old = new Date(Date.now() - 60000);
+    fs.utimesSync(lock, old, old);
+    const t0 = Date.now();
+    hook(PAYLOAD);
+    assert.ok(Date.now() - t0 < 5000, `took ${Date.now() - t0} ms`);
+    assert.match(lastValue(), /^\{/);
+    assert.ok(!fs.existsSync(lock), "released");
+  });
+});
+
 describe("drift (R-B4)", () => {
   const drift = () => path.join(w.dirs.state, "herdr-kit", "drift.json");
   test("a payload without the arrays: no label at all, a drift marker recorded", () => {

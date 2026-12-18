@@ -7,14 +7,14 @@ subagents, so there is no `bg` inventory to mirror.
 
 - **Parent alert.** When pi has really stopped (`agent_settled`, not aborted) and the terminal has a parent hc terminal, it
   sends the parent one line: `finished with nothing left running. Result: hc read <t> (name: <n>)`. Same message and the
-  same sanitizing as `plugins/herdr/scripts/herdr-child-done.sh`, and its rules (only an agent parent; a parent on
+  same sanitizing as `plugins/herdr/scripts/herdr-child-done.mjs`, and its rules (only an agent parent; a parent on
   another machine is told `hc read <machine>/<t>`). `HERDR_NO_CHILD_ALERT=1` silences it. Two cases send nothing, because
   the parent would hear twice or be told something false: the run already reported itself (a bash tool call
   `hc send <parent address or name> ...`, the way `hc` asks children to report), or a child terminal of this pi is still
   `working` or `blocked` (`hc ls --json`; when that child ends and pi settles again, the alert comes then).
 - **Long-run label.** A run that lasts longer than `HERDR_PI_LONG_MIN` minutes (default 10) is mirrored into the `bg` label
   (one task, type `turn`, `since` = when the run began). The `agents-bg` sidebar shows it and
-  `plugins/herdr/scripts/herdr-stuck-watch.sh` can poke it. The label is removed when the run ends (label writes are
+  `plugins/herdr/scripts/herdr-stuck-watch.mjs` can poke it. The label is removed when the run ends (label writes are
   queued, so a write and the clear after it cannot land out of order). A non-numeric `HERDR_PI_LONG_MIN` means 10.
 - **Drift warning.** Both features hang on pi's `agent_start` and `agent_settled` events. If a pi update stops sending
   either (a turn starts outside any activity, or new input arrives while an ended activity never settled), the extension
@@ -24,14 +24,20 @@ Both do nothing outside an hc terminal. `pi-worker` clears the environment and h
 
 ## Install
 
+Any of these, from a clone of the repo (each loads the extension once; do not combine them):
+
 ```bash
-ln -s "$PWD/pi/herdr-kit.ts" ~/.pi/agent/extensions/herdr-kit.ts   # from the repo clone; auto-loaded; /reload in a running pi
-pi -e "$PWD/pi/herdr-kit.ts" "task"                                 # one run only
+node tools/install.mjs --only pi-extension          # copies the file into <pi agent dir>/extensions (any OS)
+pi install "$PWD"                                   # registers the clone as a pi package (package.json pi.extensions)
+pi -e "$PWD/pi/herdr-kit.ts" "task"                 # one run only
 ```
 
-A symlink follows `git pull`; on Windows (no symlink without developer mode) copy the file instead and copy it again
-after an update. Do not combine `-e` with the installed copy: pi then loads both and the parent gets two alerts
-(`pi -ne -e <file>` loads only the given one). Uninstall: remove the link and `/reload`.
+The pi agent dir is `~/.pi/agent` (`PI_CODING_AGENT_DIR` overrides). The copy does not follow `git pull`: run the
+installer again with `--update`. `pi install <path>` loads the file from the clone, so it follows `git pull`
+(verified with pi 1.10.0 from a local path; `pi install git:github.com/St0nefish/herdr-kit` is the same package from
+GitHub, not tried: the repo is private). Two of them at once (or `-e` with an installed copy) load the extension twice
+and the parent gets two alerts; `pi -ne -e <file>` loads only the given one. Uninstall: `node tools/install.mjs
+uninstall --only pi-extension` or `pi remove <path>`, then `/reload`.
 
 ## Verified (real pi 1.10.0 children under herdr, parent = a Claude session)
 
@@ -47,7 +53,7 @@ after an update. Do not combine `-e` with the installed copy: pi then loads both
   "Command aborted", pi goes idle). The stuck watcher tells the parent this at escalation, and with
   `HERDR_STUCK_INTERRUPT=1` does it itself; see plugins/herdr/README.md.
 - pi settles (and alerts) after every run, so a parent that answers a child's alert gets a second one, as with Claude.
-- Unit tests: `tests/test-pi-herdr-kit.sh` drives the extension with a fake pi API (node `--experimental-strip-types`).
+- Unit tests: `tests/pi-herdr-kit.test.mjs` drives the extension with a fake pi API (node `--experimental-strip-types`).
 - Live (pi 1.10.0, `pi -ne -e`): the label appeared 3 s into a run with `w`, was removed at the end, and two runs showed
   no drift warning. The alert dedupe (own `hc send`, busy children) is unit-tested only.
 - Not tested live: pi inside `pi-worker` (inert by design), remote machines, `session_shutdown` while a label is set.

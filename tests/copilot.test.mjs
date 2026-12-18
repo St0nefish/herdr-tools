@@ -198,6 +198,16 @@ describe("parent alert", () => {
     ev("agentStop", main());
     assert.equal(sends().length, 1);
   });
+  test("a send to the parent in an earlier turn does not silence this turn's alert", () => {
+    ev("userPromptSubmitted", main());
+    ev("postToolUse", main({ toolName: "bash", toolArgs: { command: "hc send t2k 'started'" }, toolResult: "{}" }));
+    ev("postToolUse", asyncShell("5"));
+    ev("agentStop", main());
+    ev("userPromptSubmitted", main({ prompt: "<system_notification>" }));
+    ev("notification", done("5"));
+    ev("agentStop", main());
+    assert.equal(sends().length, 1);
+  });
   test("hc send --wait <parent> counts as reporting", () => {
     ev("userPromptSubmitted", main());
     ev("postToolUse", main({ toolName: "bash", toolArgs: { command: "hc send --wait t2k 'done'" }, toolResult: "{}" }));
@@ -212,6 +222,20 @@ describe("parent alert", () => {
     assert.ok(Date.now() - t0 < 1400, "agentStop hook returned before the slow send");
     for (let i = 0; i < 80 && !sends().length; i++) await sleep(100);
     assert.equal(sends().length, 1);
+  });
+});
+
+describe("alert worker", () => {
+  test("the detached worker re-checks: work started since, or a newer turn, means no alert", () => {
+    ev("userPromptSubmitted", main());
+    ev("postToolUse", asyncShell("8"));
+    run(HOOK, { args: ["alert", `${MAIN}:1`], env: BASE });
+    assert.deepEqual(sends(), [], "work in the ledger");
+    ev("notification", done("8"));
+    ev("agentStop", main());
+    w.clearLog();
+    run(HOOK, { args: ["alert", `${MAIN}:0`], env: BASE });
+    assert.deepEqual(sends(), [], "stale turn key");
   });
 });
 

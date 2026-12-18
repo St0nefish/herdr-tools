@@ -326,7 +326,7 @@ describe("hung and failing hc (R-W1, R-W4)", () => {
     mk("t2k", T0);
     patch((c) => (c.hang = { send: true }));
     const t0 = Date.now();
-    const r = passAt(40, { HERDR_TEST_TIMEOUT_MS: "1500" });
+    const r = passAt(40, { HERDR_TEST_TIME_DIV: "40" }); // hc send killed after 75 s / 40
     assert.equal(r.status, 0);
     assert.ok(Date.now() - t0 < 15000, "returned");
     assert.match(r.stdout, /not delivered \(hc timed out\)/);

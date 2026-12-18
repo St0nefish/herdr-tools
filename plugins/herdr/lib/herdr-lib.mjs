@@ -137,10 +137,10 @@ export function resolveProgram(name, { platform = process.platform, env = proces
 
 export const hcProgram = (env = process.env) => resolveProgram(env.HERDR_BG_HC || "hc", { env });
 
-// HERDR_TEST_TIMEOUT_MS caps every program timeout (tests of hung programs).
+// HERDR_TEST_TIME_DIV=n divides every program timeout by n (tests of hung programs, without waiting 75 s).
 function capTimeout(ms, env) {
-  const t = env.HERDR_TEST_TIMEOUT_MS;
-  return t && /^\d+$/.test(t) ? Math.min(ms, Number(t)) : ms;
+  const d = env.HERDR_TEST_TIME_DIV;
+  return d && /^[1-9]\d{0,3}$/.test(d) ? Math.ceil(ms / Number(d)) : ms;
 }
 
 // Run a resolved program; never throws. stdin is closed at once (the caller's stdin is never shared).

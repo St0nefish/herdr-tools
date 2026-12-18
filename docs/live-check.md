@@ -1,70 +1,96 @@
 # Live check before a release
 
-The unit tests run against a stub `hc` and a fake pi; this is the cheap end-to-end pass against the real programs.
-About 10 minutes. Run it from an agent or shell inside Herdr (`$HC_TERMINAL_ID` set), in a folder Claude already trusts.
-Start children only with names prefixed `lc-`, and remove them at the end. Do not take screenshots: look at the sidebar
-yourself. Nothing here changes your installed plugin or mods.
+The unit tests run against a stub `hc` and fake agents; this is the cheap end-to-end pass against the real programs.
+About 15 minutes. Run it from an agent or shell inside Herdr (`$HC_TERMINAL_ID` set), in a folder the agents already
+trust. Start children only with names prefixed `lc-`, and remove them at the end. Do not take screenshots: look at the
+sidebar yourself. Nothing here changes your installed plugins or mods: the children load this checkout with
+`--plugin-dir` (Copilot: `COPILOT_PLUGIN_DIR_ONLY=true` so installed plugins stay out; Claude: the installed `herdr`
+plugin switched off for that session with `--settings`).
 
 ## 1. Static
 
 ```bash
 ./test.sh                                   # all pass; note any upstream DRIFT line
+rumdl check .
 claude plugin validate .
 herdr-app check agents-bg/mods/agents-bg && herdr-app check picker-names/mods/picker-names
+node tools/install.mjs --dry-run            # plan names the right folders, changes nothing
+node tools/doctor.mjs
 ```
 
-## 2. Field probes (what the kit assumes of hc and Claude Code)
+## 2. A stand-in parent
+
+Alerts go to the parent terminal. Use a stand-in agent that logs what it is sent instead of a real session:
 
 ```bash
-hc --version; claude --version; pi --version
-hc get "$HC_TERMINAL_ID" --json | jq -e 'has("status_ms") and has("labels") and has("parent") and has("turn") and (.status|type=="object")'
-hc ls --json | jq -e '.terminals[0] | has("address") and has("state")'      # no labels here: that is expected
+cat > /tmp/lc-parent.mjs <<'EOF'
+import fs from "node:fs";
+const log = process.argv[2];
+const status = () => process.stdout.write("\x1b]7501;state=idle:app=lc-parent\x07");
+status(); setInterval(status, 20000);
+let buf = "";
+process.stdin.on("data", (d) => { buf += d; let i; while ((i = buf.search(/[\r\n]/)) >= 0) {
+  const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l) fs.appendFileSync(log, `${Date.now()} ${l}\n`); } });
+EOF
+hc run --bg --no-notify --name lc-parent -- node /tmp/lc-parent.mjs /tmp/lc-parent.log
 ```
 
-Claude Code's Stop payload: run a capture with a throwaway settings file (never the installed plugin):
+## 3. Copilot CLI
 
 ```bash
-d=$(mktemp -d); printf '#!/usr/bin/env bash\njq -c . >>%s/p.jsonl\n' "$d" >"$d/cap.sh"; chmod +x "$d/cap.sh"
-jq -n --arg c "$d/cap.sh" '{hooks: ({Stop: [{hooks: [{type: "command", command: $c}]}]} | .SubagentStop = .Stop | .SessionEnd = .Stop)}' >"$d/s.json"
-hc run --bg --name lc-cap -- env HERDR_NO_CHILD_ALERT=1 claude --model haiku --settings "$d/s.json" \
-  "Start 'sleep 40' as a background Bash command, then end your turn. Do nothing else."
-hc wait lc-cap; jq -c 'select(.hook_event_name=="Stop") | [has("background_tasks"), has("session_crons"), (.background_tasks[0] | keys)]' "$d/p.jsonl"
+hc run --bg --no-notify --name lc-cp --parent lc-parent -- env COPILOT_PLUGIN_DIR_ONLY=true \
+  copilot --allow-tool 'shell(sleep:*)' --plugin-dir "$PWD/plugins/herdr-copilot"
+hc keys lc-cp / e n v enter                  # "Hooks" lists 9 events from herdr-copilot
+hc send lc-cp 'Run `sleep 20` in async (background) mode, then reply "done". Do nothing else.'
+hc get lc-cp --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0)).labels.bg)'   # one shell task
 ```
 
-Expect `[true,true,["command","description","id","status","type"]]`. Compare a full line with
-`tests/fixtures/claude-code-*-stop-tasks.json`; a renamed or missing field is drift (the label would silently go empty).
+About 25 s later the label is gone and `/tmp/lc-parent.log` has exactly one `finished with nothing left running` line
+from `lc-cp`, none earlier. Pick a model your account has (`--model`, or `/model` typed with `hc keys`); a slash command
+sent with `hc send` arrives wrapped in `<hc from=...>` and is not a command.
 
-## 3. Label and sidebar (Claude)
-
-With the plugin installed and `agents-bg` in your layout, `lc-cap` from step 2 (or a new one) is idle with a background
-sleep: `hc get lc-cap --json | jq '.labels.bg | fromjson'` shows one `shell` task; the sidebar shows the waiting ring and a
-`sleep` row under the child. After the sleep ends and the session wakes and stops, the label is gone and the row with it.
-Without `HERDR_NO_CHILD_ALERT`, the parent receives exactly one "finished with nothing left running" line.
-
-## 4. pi
+## 4. Claude Code
 
 ```bash
-hc run --bg --name lc-pi -- env HERDR_NO_CHILD_ALERT=1 HERDR_PI_LONG_MIN=0.05 pi -ne -e "$PWD/pi/herdr-kit.ts" \
+hc run --bg --no-notify --name lc-cl --parent lc-parent -- claude --model haiku \
+  --settings '{"enabledPlugins":{"herdr@herdr-kit":false}}' --plugin-dir "$PWD/plugins/herdr" \
+  --allowedTools 'Bash(sleep:*)' -- 'Start `sleep 20` as a background Bash command, then end your turn. Do nothing else.'
+hc get lc-cl --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0)).labels.bg)'   # one shell task
+```
+
+The label shows the sleep while it runs and is gone after the session wakes and stops; `/tmp/lc-parent.log` gets one
+alert from `lc-cl`. With `agents-bg` in your layout the sidebar shows the waiting ring and a `sleep` row meanwhile.
+Compare a Stop payload with `tests/fixtures/claude-code-*-stop-tasks.json` if anything looks off; a renamed or missing
+`background_tasks`/`session_crons` field shows up in `node tools/doctor.mjs` as drift.
+
+## 5. pi
+
+```bash
+hc run --bg --no-notify --name lc-pi --parent lc-parent -- env HERDR_PI_LONG_MIN=0.05 pi -ne -e "$PWD/pi/herdr-kit.ts" \
   "Without using any tools, write a 500-word story about a lighthouse."
-sleep 5; hc get lc-pi --json | jq -c '.labels.bg'     # one "turn" task with since and w
-hc wait lc-pi; hc get lc-pi --json | jq -c '.labels.bg'   # null
-hc read lc-pi | grep -c 'herdr-kit:'                  # 0: no drift warning
+hc get lc-pi --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0)).labels.bg)'   # one "turn" task
 ```
 
-## 5. Stuck watcher (one pass, private state)
+After it finishes: no `bg` label, one alert in `/tmp/lc-parent.log`, and `hc read lc-pi` shows no `herdr-kit:` warning.
+
+## 6. Stuck watcher (one pass, private state, a stand-in child)
 
 ```bash
-export HERDR_STUCK_STATE=$(mktemp -d)/s.json HERDR_STUCK_AFTER_MIN=0 HERDR_STUCK_ONLY=lc-cap-address
-bash plugins/herdr/scripts/herdr-stuck-watch.sh once   # while lc-cap has its background sleep: one stuck-check 1/3 typed into it
+hc run --bg --no-notify --name lc-child --parent lc-parent -- node /tmp/lc-parent.mjs /tmp/lc-child.log
+now=$(node -e 'console.log(Date.now())')
+hc label lc-child "bg={\"v\":1,\"at\":$now,\"tasks\":[{\"id\":\"x\",\"type\":\"shell\",\"desc\":\"lc\",\"since\":$((now-3600000))}],\"crons\":[]}"
+addr=$(hc get lc-child --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0)).address)')
+export HERDR_STUCK_STATE=/tmp/lc-stuck.json HERDR_STUCK_ONLY=$addr HERDR_STUCK_NOTIFY_CMD=none HERDR_STUCK_MAX_POKES=1 HERDR_STUCK_EVERY_MIN=0
+node plugins/herdr/scripts/herdr-stuck-watch.mjs once    # a stuck-check in /tmp/lc-child.log
+node plugins/herdr/scripts/herdr-stuck-watch.mjs once    # escalation: a line in /tmp/lc-parent.log, label stuck on lc-child
+hc label lc-child bg= && node plugins/herdr/scripts/herdr-stuck-watch.mjs once   # stuck label removed
 ```
 
-`HERDR_STUCK_ONLY` takes the address (`hc get lc-cap --json | jq -r .address`). The child should answer `ok` or stop the
-sleep. On macOS, confirm `timeout` exists first (`command -v timeout`).
-
-## 6. Clean up
+## 7. Clean up
 
 ```bash
-for t in lc-cap lc-pi; do hc kill "$t"; hc rm "$t"; done
-hc ls --json | jq -r '.terminals[] | select(.parent=="'"$HC_TERMINAL_ID"'") | .address'   # nothing of yours left
-rm -rf "$d"
+for t in lc-cp lc-cl lc-pi lc-child lc-parent; do hc kill "$t"; hc rm "$t"; done
+rm -f /tmp/lc-parent.mjs /tmp/lc-*.log /tmp/lc-stuck.json
 ```
+
+`hc ls` should show nothing of yours left.

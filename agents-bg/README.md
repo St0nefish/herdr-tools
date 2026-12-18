@@ -22,7 +22,7 @@ In `~/.config/herdr-app/layouts/main-bg.json` set the Agents block's content to 
 
 ## Verified (live window, as an overlay via `mod.open agents-bg`, fabricated labels, grouped-by-space sort)
 
-- `herdr-app check` passes. `tests/test-agents-bg.sh` covers label parsing, the status rules and the drift probes in node.
+- `herdr-app check` passes. `tests/agents-bg.test.mjs` covers label parsing, the status rules and the drift probes in node.
 - Waiting icon (idle/done agent with items), orbit icon (working, `agent.since <= bg.at`), normal spinner when `since > at`.
 - Recursion: a child terminal (working, label `bg`, `status_ms <= at`) shows the orbit and its own items nested under it, followed by the parent's own items (live window, real hc child with a real label).
 - Tree rows under the agent with connectors, type glyphs, ages, fold chevron, stale dimming; real child terminal trees unchanged.

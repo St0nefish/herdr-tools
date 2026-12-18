@@ -1,0 +1,73 @@
+# herdr-copilot
+
+The `herdr` plugin for GitHub Copilot CLI: it writes the same `bg` label on the session's hc (herdr-core) terminal, so
+the `agents-bg` sidebar shows Copilot's background shells and subagents, and it tells a parent terminal when a child
+Copilot session has really finished. The label schema, the parent alert rules and the stuck watcher are described in
+`plugins/herdr/README.md`; this file covers what differs for Copilot.
+
+```bash
+copilot plugin marketplace add St0nefish/herdr-kit     # private repo: needs your GitHub access (unverified from GitHub)
+copilot plugin install herdr-copilot@herdr-kit
+```
+
+From a clone: `copilot plugin marketplace add <path to the clone>` (verified on Copilot CLI 1.0.124). A plugin from a
+local marketplace folder is loaded live from that folder, not copied: `git pull` updates it, and deleting the clone
+breaks it. Or run `node tools/install.mjs` (README.md at the repo root). Needs `node` 20 or newer on the PATH Copilot
+sees. Copilot runs the hook's `bash` command on Linux and macOS and its `powershell` command on Windows; both start
+`node` on `scripts/herdr-copilot.mjs`, so neither bash nor PowerShell does any work.
+
+## How it works
+
+Copilot's `agentStop` payload has no list of running work (Claude Code's `Stop` has one), so the hooks keep a small
+ledger per hc terminal (`$COPILOT_PLUGIN_DATA`, else the herdr-kit state folder) from the events that start and end
+work, and write the label from it:
+
+| Event | Action |
+|-------|--------|
+| `postToolUse` `bash`/`powershell` with `mode: async` | Add the shell (id from `shellId: N` in the tool result) |
+| `notification` `shell_completed`/`shell_detached_completed` | Remove that shell (`(shellId: N)` in the message) |
+| `postToolUse` `stop_bash`/`stop_powershell`/`stop_agent` | Remove the shell or agent it stopped |
+| `subagentStart` / `subagentStop` | Add / remove the subagent (`agentId`, `agentType`) |
+| `postToolUseFailure` `task` | A failed subagent sends no `subagentStop`: remove the newest one |
+| `agentStop` (main agent only) | Write the label; with nothing left, alert the parent (detached) |
+| `userPromptSubmitted` | A new turn: forget this turn's `hc send` commands |
+| `sessionStart` / `sessionEnd` | Start a clean ledger and clear the label / remove both |
+
+A finished shell or subagent while the session is idle rewrites the label at once. Shells become tasks of type `shell`
+(id `shell-<N>`, desc from the tool call's description, else `background shell`), subagents type `subagent` with
+`agent_type`. A subagent's own turns arrive as `agentStop`/`userPromptSubmitted` with its id as `sessionId`; they are
+ignored. Copilot hooks block the session, so each hook is one `node` start, one lock and at most one `hc label`
+(about 0.1 s); the parent alert (several `hc` calls and an `hc send` that can wait a minute) runs in a detached
+process. Tool hooks are limited to the tools above by a `matcher`.
+
+The parent alert follows the Claude rules (`plugins/herdr/README.md`, "Child completion alert"): only to an agent parent,
+not while a child terminal of ours works, not when this turn already ran `hc send <parent>`, once per turn.
+
+## Not tracked
+
+- Copilot has no crons: `crons` is always empty.
+- A shell that ends without a completion notification (killed outside Copilot) stays in the ledger until
+  `HERDR_COPILOT_TTL_H` (6) hours have passed. Same for a subagent that never stops.
+- A failed subagent is matched by age, not id (the failure payload has none): with two running, the newer is removed.
+- Claude Code event names (`Stop`, `PostToolUse`) also work in Copilot but carry Claude field names; the plugin uses
+  Copilot's own names only.
+- An async shell result without a `shellId` (a Copilot change) is not tracked and records a drift marker that
+  `node tools/doctor.mjs` reports.
+
+## Settings
+
+`HERDR_NO_CHILD_ALERT=1` (no parent alert), `HERDR_BG_SHOW_COMMAND=1` (a shell with no description shows its command
+line), `HERDR_COPILOT_TTL_H` (6), `HERDR_COPILOT_CAPTURE=<file>` (append every hook payload to that file, for
+debugging; payloads hold your prompts and tool output, so leave it off).
+
+## Verified (Copilot CLI 1.0.124, model Copilot Fusion, Linux, `--plugin-dir`)
+
+- `sleep 20` started async plus one subagent: the label showed the shell while it ran and was removed when it finished;
+  the parent (an agent stand-in) got exactly one alert, after the shell ended, none while it ran.
+- A turn that ran `hc send <parent> "report: all done"`: the parent got the report and no alert.
+- `hc kill` of the session: `sessionEnd` (reason `user_exit`) removed the ledger.
+- Hook environment: `HC_TERMINAL_ID`, `COPILOT_PLUGIN_ROOT` and `COPILOT_PLUGIN_DATA` are set.
+- `sessionStart` fires lazily, with the first prompt.
+
+Not verified: macOS, Windows (the `powershell` command), a failed subagent, `stop_bash`, detached shells, background
+(async) subagents, install from GitHub.

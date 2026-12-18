@@ -1,11 +1,11 @@
 // herdr-kit for pi: the parts of the herdr plugin that make sense for pi, which has no background tasks of its own.
 //  1. When pi has really stopped (agent_settled, not aborted) and this terminal has a parent hc terminal, send the
-//     parent one line, like plugins/herdr/scripts/herdr-child-done.sh does for Claude Code. Not when the run already
+//     parent one line, like plugins/herdr/scripts/herdr-child-done.mjs does for Claude Code. Not when the run already
 //     reported to the parent itself (a bash `hc send <parent>`), and not while a child terminal of this one is still
 //     working or blocked: then "nothing left running" would be false, and the parent hears it again later anyway.
 //  2. While one run lasts longer than HERDR_PI_LONG_MIN minutes (default 10), mirror it into the same `bg` hc label
 //     the Claude plugin writes (one task of type "turn"), so the agents-bg sidebar shows it and the stuck watcher
-//     (plugins/herdr/scripts/herdr-stuck-watch.sh) can poke a run that has gone on too long.
+//     (plugins/herdr/scripts/herdr-stuck-watch.mjs) can poke a run that has gone on too long.
 // It relies on pi's agent_start / agent_settled events. If pi stops sending either, it says so once (a warning in
 // pi's UI) instead of going quiet.
 // No-op unless pi runs inside an hc terminal ($HC_TERMINAL_ID) and `hc` is on PATH (pi-worker clears both).
@@ -18,7 +18,7 @@ const LONG_MS =
   (Number.isFinite(LONG_MIN) && LONG_MIN >= 0 ? LONG_MIN : 10) * 60_000;
 // A terminal address (t7, machine/t7, 10.0.0.5/t7) that cannot be read as an option.
 const SAFE_ADDR = /^[A-Za-z0-9_][A-Za-z0-9/_.-]*$/;
-// Text typed into another terminal's prompt: the hc name charset only (1-32 of a-z 0-9 - _), as herdr-child-done.sh.
+// Text typed into another terminal's prompt: the hc name charset only (1-32 of a-z 0-9 - _), as herdr-child-done.mjs.
 const cleanName = (s: string) => s.replace(/[^a-z0-9_-]/g, "").slice(0, 32);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Child statuses that mean work is still going on below this terminal.
