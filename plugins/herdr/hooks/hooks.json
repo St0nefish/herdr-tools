@@ -6,13 +6,15 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh\"",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.mjs"],
             "async": true,
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/herdr-child-done.sh\"",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/herdr-child-done.mjs"],
             "async": true,
             "timeout": 10
           }
@@ -24,7 +26,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh\"",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.mjs"],
             "async": true,
             "timeout": 10
           }
@@ -36,9 +39,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh\"",
-            "async": true,
-            "timeout": 10
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.mjs"],
+            "timeout": 2
           }
         ]
       }
