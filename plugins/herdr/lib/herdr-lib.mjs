@@ -153,7 +153,7 @@ export function runProgram(prog, args, { timeout = 5000, env = process.env } = {
       child = execFile(
         prog.file,
         [...prog.pre, ...args],
-        { timeout: capTimeout(timeout, env), killSignal: "SIGKILL", windowsHide: true, maxBuffer: 32 << 20, encoding: "utf8" },
+        { env, timeout: capTimeout(timeout, env), killSignal: "SIGKILL", windowsHide: true, maxBuffer: 32 << 20, encoding: "utf8" },
         (err, stdout, stderr) =>
           resolve({
             code: err ? (typeof err.code === "number" ? err.code : -1) : 0,
