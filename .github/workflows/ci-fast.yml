@@ -1,0 +1,138 @@
+name: CI fast
+
+# The fast tier, on every PR open and push. Its fan-in job `ci-fast` is one of the two
+# required checks (the other, `ci-slow`, is a commit status slow.yml posts once the PR is
+# armed for auto-merge, and only after `ci-fast` passed on the same head).
+#
+#   changes  did the PR touch a code path? (.github/scripts/code-paths.sh)
+#   lint     always: actionlint and rumdl (pinned, checksum-verified), shellcheck of
+#            every tracked .sh (install.sh included), the Rust-version single-source
+#            check, every manifest naming Cargo.toml's version, `claude plugin validate`
+#   checks   checks.yml fast tier (fmt, clippy on all six targets, the test suite,
+#            cargo deny), only when a code path changed — a docs-only or version-only
+#            PR still gets `ci-fast`
+#   ci-fast  the required check; never skipped, every needed job named explicitly
+#
+# Runs the PR's own copy of this file, on GitHub-hosted runners.
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+concurrency:
+  group: ci-fast-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      # GitHub's test merge of the PR: first parent is master, so HEAD^1..HEAD is the PR.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Did the PR change a code path?
+        id: diff
+        run: |
+          if ! code=$(.github/scripts/code-paths.sh HEAD^1 HEAD); then
+            echo "::warning::could not classify the change; running every check."
+            code=true
+          fi
+          echo "code=${code}" | tee -a "$GITHUB_OUTPUT"
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          git ls-files -z '*.sh' | xargs -0 shellcheck -x
+
+      - name: actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          tmp=$(mktemp -d)
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "${tmp}/${archive}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  ${tmp}/${archive}" | sha256sum -c -
+          tar -xzf "${tmp}/${archive}" -C "${tmp}" actionlint
+          "${tmp}/actionlint" -version
+          "${tmp}/actionlint"
+
+      - name: Rust version only in rust-toolchain.toml
+        run: .github/scripts/check-rust-pin.sh
+
+      - name: Every manifest names Cargo.toml's version
+        run: scripts/set-version.sh --check
+
+      - name: rumdl
+        env:
+          RUMDL_VERSION: 0.4.0
+          RUMDL_SHA256: f88de483f2cf9c5938c4fae7193ee225f01bfa2d6e2e5d6de8ba20f04ac2b497
+        run: |
+          tmp=$(mktemp -d)
+          archive="rumdl-v${RUMDL_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl -fsSL -o "${tmp}/${archive}" \
+            "https://github.com/rvben/rumdl/releases/download/v${RUMDL_VERSION}/${archive}"
+          echo "${RUMDL_SHA256}  ${tmp}/${archive}" | sha256sum -c -
+          tar -xzf "${tmp}/${archive}" -C "${tmp}"
+          rumdl=$(find "$tmp" -type f -name rumdl | head -n1)
+          [[ -n "$rumdl" ]] || { echo "::error::no rumdl binary in ${archive}"; exit 1; }
+          "$rumdl" --version
+          "$rumdl" check .
+
+      # The native installer checks the binary's checksum against its release manifest.
+      - name: claude plugin validate
+        env:
+          CLAUDE_VERSION: 2.1.353
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION"
+          "$HOME/.local/bin/claude" --version
+          "$HOME/.local/bin/claude" plugin validate .
+
+  checks:
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    uses: ./.github/workflows/checks.yml
+    with:
+      fast: true
+      slow: false
+
+  ci-fast:
+    needs: [changes, lint, checks]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to have passed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          LINT: ${{ needs.lint.result }}
+          CHECKS: ${{ needs.checks.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          [[ "$CHANGES" == success ]] || { echo "::error::changes: ${CHANGES}"; exit 1; }
+          [[ "$LINT" == success ]] || { echo "::error::lint: ${LINT}"; exit 1; }
+          if [[ "$CODE" == true ]]; then
+            [[ "$CHECKS" == success ]] || { echo "::error::checks: ${CHECKS}"; exit 1; }
+          else
+            [[ "$CHECKS" == skipped ]] || { echo "::error::checks: ${CHECKS} with no code change"; exit 1; }
+          fi
+          echo "ci-fast passed (code paths changed: ${CODE})"

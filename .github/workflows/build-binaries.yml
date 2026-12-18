@@ -1,0 +1,231 @@
+name: Build binaries
+
+# Builds one tree's release archives, called by slow.yml (the merge of a PR onto master)
+# and master.yml (a commit whose tree has none yet). The result is the Actions artifact
+# herdr-kit-tree-<tree>: every archive the release ships plus SHA256SUMS, kept 90 days.
+# A tree that already has one is not rebuilt.
+#
+#   lookup  does herdr-kit-tree-<tree> exist? (.github/scripts/artifact.sh)
+#   build   per release target, on its OS: `cargo build --release --locked`; on the
+#           runner's own CPU (Linux x86_64, macOS arm64, Windows x86_64) the binary is
+#           smoke-tested (.github/scripts/smoke-binary.sh)
+#   bundle  .github/scripts/package.sh: archives named herdr-kit-<version>-<target>,
+#           each binary's CPU checked, SHA256SUMS; uploaded as herdr-kit-tree-<tree>
+#
+# Merge mode (base-sha + head-sha) rebuilds the merge with merge-tree.sh and refuses a
+# tree other than `tree`; ref mode checks out `ref`.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        required: false
+        default: ""
+      base-sha:
+        type: string
+        required: false
+        default: ""
+      head-sha:
+        type: string
+        required: false
+        default: ""
+      tree:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  lookup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      found: ${{ steps.find.outputs.found }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Is this tree built already?
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ inputs.tree }}
+        run: |
+          [[ "$TREE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::tree must be a full hash, got '${TREE}'"; exit 1; }
+          id=$(.github/scripts/artifact.sh find "herdr-kit-tree-${TREE}")
+          if [[ -n "$id" ]]; then
+            echo "herdr-kit-tree-${TREE} exists (artifact ${id}); not rebuilding."
+            echo "found=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "found=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: [lookup]
+    if: needs.lookup.outputs.found == 'false'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Static Linux builds linked by rust-lld: no C toolchain; aarch64 cross-builds on x86_64.
+          - {
+              target: x86_64-unknown-linux-musl,
+              os: ubuntu-latest,
+              lld: true,
+              smoke: true,
+            }
+          - {
+              target: aarch64-unknown-linux-musl,
+              os: ubuntu-latest,
+              lld: true,
+              smoke: false,
+            }
+          - {
+              target: x86_64-apple-darwin,
+              os: macos-latest,
+              lld: false,
+              smoke: false,
+            }
+          - {
+              target: aarch64-apple-darwin,
+              os: macos-latest,
+              lld: false,
+              smoke: true,
+            }
+          - {
+              target: x86_64-pc-windows-msvc,
+              os: windows-latest,
+              lld: false,
+              smoke: true,
+            }
+          - {
+              target: aarch64-pc-windows-msvc,
+              os: windows-latest,
+              lld: false,
+              smoke: false,
+            }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.base-sha || inputs.ref }}
+          fetch-depth: ${{ inputs.head-sha == '' && 1 || 0 }}
+          # merge-tree.sh may fetch the PR head, then drops the credentials.
+          persist-credentials: ${{ inputs.head-sha != '' }}
+
+      - name: Merge the PR onto the pinned master
+        if: inputs.head-sha != ''
+        env:
+          BASE_SHA: ${{ inputs.base-sha }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          TREE: ${{ inputs.tree }}
+        run: .github/scripts/merge-tree.sh "$BASE_SHA" "$HEAD_SHA" "$TREE"
+
+      - name: Refuse a different tree
+        env:
+          TREE: ${{ inputs.tree }}
+        run: |
+          got=$(git rev-parse 'HEAD^{tree}')
+          [[ "$got" == "$TREE" ]] || { echo "::error::checked out tree ${got}, expected ${TREE}"; exit 1; }
+
+      - name: Install pinned toolchain and the target
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+          LLD: ${{ matrix.lld }}
+        run: |
+          if [[ "$LLD" == true ]]; then
+            t=$(tr 'a-z-' 'A-Z_' <<<"$TARGET")
+            export "CARGO_TARGET_${t}_LINKER=rust-lld"
+          fi
+          cargo build --release --locked --target "$TARGET"
+          exe=herdr-kit
+          [[ "$TARGET" == *-windows-* ]] && exe=herdr-kit.exe
+          mkdir -p "bins/${TARGET}"
+          cp "target/${TARGET}/release/${exe}" "bins/${TARGET}/${exe}"
+
+      - name: Smoke test (the runner's own CPU)
+        if: matrix.smoke
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          exe=herdr-kit
+          [[ "$TARGET" == *-windows-* ]] && exe=herdr-kit.exe
+          version=$(.github/scripts/crate-meta.sh | sed -n 's/^version=//p')
+          .github/scripts/smoke-binary.sh "bins/${TARGET}/${exe}" "$version"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: herdr-kit-build-${{ inputs.tree }}-${{ matrix.target }}
+          path: bins/
+          retention-days: 1
+          if-no-files-found: error
+
+  bundle:
+    needs: [lookup, build]
+    if: needs.lookup.outputs.found == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.base-sha || inputs.ref }}
+          fetch-depth: ${{ inputs.head-sha == '' && 1 || 0 }}
+          persist-credentials: ${{ inputs.head-sha != '' }}
+
+      - name: Merge the PR onto the pinned master
+        if: inputs.head-sha != ''
+        env:
+          BASE_SHA: ${{ inputs.base-sha }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          TREE: ${{ inputs.tree }}
+        run: .github/scripts/merge-tree.sh "$BASE_SHA" "$HEAD_SHA" "$TREE"
+
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: herdr-kit-build-${{ inputs.tree }}-*
+          path: bins
+          merge-multiple: true
+
+      - name: Pack the archives and SHA256SUMS
+        env:
+          TREE: ${{ inputs.tree }}
+        run: |
+          got=$(git rev-parse 'HEAD^{tree}')
+          [[ "$got" == "$TREE" ]] || { echo "::error::checked out tree ${got}, expected ${TREE}"; exit 1; }
+          version=$(.github/scripts/crate-meta.sh | sed -n 's/^version=//p')
+          .github/scripts/package.sh bins "$version" dist
+          {
+            echo "### herdr-kit-tree-${TREE}"
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: herdr-kit-tree-${{ inputs.tree }}
+          path: dist/
+          retention-days: 90
+          if-no-files-found: error

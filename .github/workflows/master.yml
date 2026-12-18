@@ -1,0 +1,305 @@
+name: Master
+
+# Runs on every master commit. Attaches the commit's tested release archives and proves
+# its tree was tested; a merge ships nothing durable (no GitHub release, no tag — the
+# owner releases by hand, release.yml).
+#
+#   prepare   classify the commit:
+#     tested    a code change whose exact tree passed `ci-slow` (the PR head's ci-slow
+#               status names this commit's tree) — nothing re-runs
+#     fallback  a code change whose tree nobody tested (another PR landed between this
+#               PR's ci-slow and its merge, or a merge bypassed the gate): run both tiers
+#               on the commit first
+#     inherit   no code path changed and the version is the parent's (docs): the commit
+#               takes its first parent's archives, so master's tip stays releasable
+#     none      no code path changed but the version moved (the roll PR, a hand bump):
+#               nothing — that version names a build that does not exist yet
+#   fallback  checks.yml, both tiers, on the commit                     (fallback only)
+#   build     build-binaries.yml: herdr-kit-tree-<tree> (reused when the tree has it,
+#             which a `tested` commit does unless the artifact expired)
+#   attach    the Actions artifact herdr-kit-sha-<commit> (kept 90 days): the tree's
+#             archives (inherit: the parent's herdr-kit-sha-); release.yml promotes it
+#   verified  commit status `verified` = this tree was tested (tested, fallback passed,
+#             or inherited from a verified parent). release.yml requires it.
+#   rolls     closes roll PRs this commit made obsolete (a hand minor/major bump landed)
+#
+# Re-process one commit (a failed or cancelled run, or archives that expired before a
+# release): gh workflow run master.yml --ref master -f sha=<commit>
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Master commit to (re)process (default: master's tip)"
+        type: string
+        required: false
+        default: ""
+
+# Per commit, never cancelled: a cancelled run leaves a commit with nothing to release.
+concurrency:
+  group: master-${{ inputs.sha || github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: read
+    outputs:
+      commit: ${{ steps.plan.outputs.commit }}
+      parent: ${{ steps.plan.outputs.parent }}
+      tree: ${{ steps.plan.outputs.tree }}
+      mode: ${{ steps.plan.outputs.mode }}
+      initialised: ${{ steps.meta.outputs.initialised }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # fetch-depth: 0 fetched every branch, master included.
+      - name: Refuse a commit that is not on master
+        run: |
+          status=0
+          git merge-base --is-ancestor HEAD origin/master || status=$?
+          case "$status" in
+            0) ;;
+            1) echo "::error::$(git rev-parse HEAD) is not on master."; exit 1 ;;
+            *) echo "::error::git merge-base failed (exit ${status})."; exit 1 ;;
+          esac
+
+      - name: Read crate metadata
+        id: meta
+        run: .github/scripts/crate-meta.sh
+
+      - name: Classify the commit
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INITIALISED: ${{ steps.meta.outputs.initialised }}
+        run: |
+          # shellcheck source=/dev/null
+          . .github/scripts/status-lib.sh
+          out() { echo "$1=$2" | tee -a "$GITHUB_OUTPUT"; }
+          out commit "$(git rev-parse HEAD)"
+          tree=$(git rev-parse 'HEAD^{tree}')
+          out tree "$tree"
+          parent=$(git rev-parse --verify --quiet 'HEAD^1' || true)
+          out parent "$parent"
+          if [[ "$INITIALISED" != true ]]; then
+            echo "::warning::not St0nefish/herdr-kit (a fork or copy); nothing is built or attached."
+            out mode none
+            exit 0
+          fi
+          if [[ -z "$parent" ]]; then
+            code=true
+          elif ! code=$(.github/scripts/code-paths.sh HEAD^1 HEAD); then
+            code=true
+          fi
+
+          if [[ "$code" == true ]]; then
+            # The PR head is the merge commit's second parent; its ci-slow names the tree.
+            head=$(git rev-parse --verify --quiet 'HEAD^2' || true)
+            if [[ -n "$head" ]] && tested_tree "$head" "$tree"; then
+              echo "tree ${tree} passed ci-slow on PR head ${head}."
+              out mode tested
+            else
+              echo "::warning::tree ${tree} was not tested before the merge (master moved after ci-slow, or the gate was bypassed); running both tiers on the commit."
+              out mode fallback
+            fi
+          else
+            ver() { git show "${1}:Cargo.toml" | awk '
+              /^\[/ { in_package = ($0 == "[package]") }
+              in_package && /^version *=/ { sub(/^version *= *"/, ""); sub(/".*$/, ""); print; exit }'; }
+            if [[ "$(ver HEAD)" == "$(ver HEAD^1)" ]]; then
+              echo "no code path changed and the version is unchanged: inheriting ${parent}'s archives."
+              out mode inherit
+            else
+              echo "the version moved without a code change: no archives for this commit."
+              out mode none
+            fi
+          fi
+
+  fallback:
+    needs: [prepare]
+    if: needs.prepare.outputs.mode == 'fallback'
+    uses: ./.github/workflows/checks.yml
+    with:
+      ref: ${{ needs.prepare.outputs.commit }}
+      fast: true
+      slow: true
+
+  build:
+    needs: [prepare, fallback]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.prepare.outputs.mode == 'tested' ||
+       (needs.prepare.outputs.mode == 'fallback' && needs.fallback.result == 'success'))
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/build-binaries.yml
+    with:
+      ref: ${{ needs.prepare.outputs.commit }}
+      tree: ${{ needs.prepare.outputs.tree }}
+
+  attach:
+    needs: [prepare, build]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.prepare.outputs.mode == 'inherit' || needs.build.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      attached: ${{ steps.pick.outputs.attached }}
+    env:
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+      TREE: ${{ needs.prepare.outputs.tree }}
+      PARENT: ${{ needs.prepare.outputs.parent }}
+      MODE: ${{ needs.prepare.outputs.mode }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # An existing herdr-kit-sha-<commit> wins (a re-run changes nothing).
+      - name: Pick the tested archives
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ -n "$(.github/scripts/artifact.sh find "herdr-kit-sha-${COMMIT}")" ]]; then
+            echo "herdr-kit-sha-${COMMIT} already exists; nothing to do."
+            echo "attached=exists" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          rc=0
+          if [[ "$MODE" == inherit ]]; then
+            .github/scripts/artifact.sh wait-sha "$PARENT" dist || rc=$?
+            if ((rc == 3)); then
+              echo "::notice::the parent ${PARENT} has no herdr-kit-sha- archives; nothing to inherit."
+              echo "attached=none" >>"$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            .github/scripts/artifact.sh get "herdr-kit-tree-${TREE}" dist || rc=$?
+          fi
+          ((rc == 0)) || { echo "::error::could not fetch the archives (exit ${rc})"; exit 1; }
+          echo "attached=new" >>"$GITHUB_OUTPUT"
+          {
+            echo "### herdr-kit-sha-${COMMIT} (${MODE})"
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+      - if: steps.pick.outputs.attached == 'new'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: herdr-kit-sha-${{ needs.prepare.outputs.commit }}
+          path: dist/
+          retention-days: 90
+          if-no-files-found: error
+
+  verified:
+    needs: [prepare, fallback]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.mode != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      statuses: write
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Post the verified status
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ needs.prepare.outputs.mode }}
+          FALLBACK: ${{ needs.fallback.result }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+          PARENT: ${{ needs.prepare.outputs.parent }}
+          TREE: ${{ needs.prepare.outputs.tree }}
+        run: |
+          # shellcheck source=/dev/null
+          . .github/scripts/status-lib.sh
+          case "$MODE" in
+            tested) post_status "$COMMIT" verified success "tree ${TREE} passed ci-slow before the merge" ;;
+            fallback)
+              if [[ "$FALLBACK" == success ]]; then
+                post_status "$COMMIT" verified success "tree ${TREE} passed both tiers after the merge"
+              else
+                post_status "$COMMIT" verified failure "post-merge tests: ${FALLBACK}"
+                exit 1
+              fi
+              ;;
+            inherit)
+              # Wait (bounded) for the parent's own run to post its status.
+              deadline=$((SECONDS + 1200))
+              while :; do
+                st=$(latest_status "$PARENT" verified)
+                if [[ "$st" == success* ]]; then
+                  post_status "$COMMIT" verified success "no code change; inherits ${PARENT:0:7}"
+                  break
+                fi
+                running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow master.yml --commit "$PARENT" \
+                  --json status --jq '[.[] | select(.status != "completed")] | length')
+                if [[ "$running" == 0 || $SECONDS -ge $deadline ]]; then
+                  echo "::notice::parent ${PARENT} is not verified (${st:-no status}); ${COMMIT} has nothing to inherit."
+                  break
+                fi
+                sleep 20
+              done
+              ;;
+          esac
+
+  rolls:
+    needs: [prepare]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # --delete-branch
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+
+      # A roll PR (release/roll-v<next>) is obsolete once master's version reaches
+      # <next> some other way — typically a hand minor/major bump, which also makes the
+      # roll conflict. Close it rather than leave it red.
+      - name: Close obsolete roll PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(awk '
+            /^\[/ { in_package = ($0 == "[package]") }
+            in_package && /^version *=/ { sub(/^version *= *"/, ""); sub(/".*$/, ""); print; exit }' Cargo.toml)
+          gh pr list --repo "$GITHUB_REPOSITORY" --base master --state open --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("release/roll-v")) | "\(.number) \(.headRefName)"' |
+            while read -r num ref; do
+              target=${ref#release/roll-v}
+              if [[ "$(printf '%s\n' "$target" "$current" | sort -V | tail -n1)" == "$current" ]]; then
+                echo "closing #${num}: master is at ${current}, the roll targets ${target}"
+                gh pr close "$num" --repo "$GITHUB_REPOSITORY" --delete-branch \
+                  --comment "Closed automatically: master's version is already ${current}, so rolling to ${target} is obsolete (a version bump landed by hand)."
+              fi
+            done

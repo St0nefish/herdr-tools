@@ -1,75 +1,324 @@
-# On a v* tag: build herdr-kit for each OS and CPU, archive it with a .sha256 beside it, and attach both to the
-# GitHub release for the tag (created if missing). install.sh and install.ps1 download these names.
-# UNVERIFIED: written without a run on GitHub.
-name: release
+name: Release
+
+# A release is the owner's act, never a side effect of a merge or a version change:
+#   gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-notes --latest=false
+# X.Y.Z is Cargo.toml's version at that commit (on master, always the NEXT release). Pass
+# the full sha: `master` as a target would carry along any PR merged in the meantime.
+# --latest=false keeps the previous release as "latest" until `binaries` has attached
+# this one's archives and marks it latest, so `releases/latest` (what install.sh,
+# install.ps1 and `herdr-kit self-update` read) never names a release without them.
+#
+# Runs from the TAGGED commit's copy of this file and its scripts. It never builds: it
+# promotes the archives master.yml attached to the commit (herdr-kit-sha-<commit>).
+#
+#   check     read-only, fails closed unless: the sender is in RELEASE_SENDERS; not a
+#             draft or prerelease; the tag is vX.Y.Z == Cargo.toml's version at the
+#             tagged commit, which is this run's commit and on master; the tag is the
+#             highest stable v* tag; the commit carries master.yml's `verified` status
+#             and its herdr-kit-sha-<commit> archives (named for X.Y.Z, all six
+#             targets, SHA256SUMS matching). A docs-only commit has both by inheriting
+#             its parent's; a version-only commit (the roll PR, a hand bump) has
+#             neither, so releasing it fails — there is nothing new to release.
+#   attest    (public repo only: GitHub's Free plan has no attestations for private
+#             repos) build provenance for every archive, before any is visible
+#   binaries  re-check highest-tag, upload the archives + SHA256SUMS to the release
+#             (never creates one), then mark it latest
+#   notes     an empty release body gets GitHub's generated notes (or CHANGELOG.md's
+#             [Unreleased] section, if the repo keeps one)
+#   roll      as the App: open and arm the PR moving master's version to the next patch
+#             (scripts/set-version.sh patch), unless master's version already moved
+#
+# Recovery: a transient failure -> `gh run rerun <id> --failed`. A broken commit: as the
+# owner `gh release delete vX.Y.Z --cleanup-tag`, merge the fix (master still holds
+# X.Y.Z, since `roll` runs only after everything shipped), release again. Archives that
+# expired (90 days after master.yml attached them): `gh workflow run master.yml --ref
+# master -f sha=<commit>` rebuilds them from the tested tree, then re-run this run.
+
 on:
-  push:
-    tags: ["v*"]
+  release:
+    types: [published]
+
+# One run per tag, never cancelled.
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
+
+env:
+  # Logins whose published release may ship (space-separated). The owner only: no bot
+  # creates releases.
+  RELEASE_SENDERS: "St0nefish"
+  TARGETS: >-
+    x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin
+    aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # Static Linux builds linked by rust-lld: no C toolchain, and aarch64 cross-builds on an x86 runner.
-          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, lld: true }
-          - { target: aarch64-unknown-linux-musl, os: ubuntu-latest, lld: true }
-          - { target: x86_64-apple-darwin, os: macos-latest }
-          - { target: aarch64-apple-darwin, os: macos-latest }
-          - { target: x86_64-pc-windows-msvc, os: windows-latest }
-          - { target: aarch64-pc-windows-msvc, os: windows-latest }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - name: version matches the tag
-        shell: bash
-        run: |
-          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml version $v does not match tag $GITHUB_REF_NAME"; exit 1; }
-      - name: build
-        shell: bash
-        run: |
-          if [ "${{ matrix.lld }}" = true ]; then
-            t=$(echo "${{ matrix.target }}" | tr 'a-z-' 'A-Z_')
-            export "CARGO_TARGET_${t}_LINKER=rust-lld"
-          fi
-          cargo build --release --locked --target ${{ matrix.target }}
-      - name: package (unix)
-        if: runner.os != 'Windows'
-        shell: bash
-        run: |
-          a=herdr-kit-${{ matrix.target }}.tar.gz
-          tar -czf "$a" -C target/${{ matrix.target }}/release herdr-kit
-          if command -v sha256sum >/dev/null; then sha256sum "$a" >"$a.sha256"; else shasum -a 256 "$a" >"$a.sha256"; fi
-      - name: package (windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $a = "herdr-kit-${{ matrix.target }}.zip"
-          Compress-Archive -Path "target/${{ matrix.target }}/release/herdr-kit.exe" -DestinationPath $a
-          $h = (Get-FileHash -Algorithm SHA256 $a).Hash.ToLowerInvariant()
-          Set-Content -NoNewline -Path "$a.sha256" -Value "$h  $a`n"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.target }}
-          path: herdr-kit-${{ matrix.target }}.*
-  publish:
-    needs: build
+  check:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      statuses: read
+      actions: read
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      public: ${{ steps.vis.outputs.public }}
     steps:
-      - uses: actions/download-artifact@v4
+      - name: Require a stable, non-draft release from an allowed sender
+        env:
+          SENDER: ${{ github.event.sender.login }}
+          DRAFT: ${{ github.event.release.draft }}
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          allowed=false
+          for s in ${RELEASE_SENDERS}; do
+            if [[ -n "$SENDER" && "$SENDER" == "$s" ]]; then allowed=true; fi
+          done
+          if [[ "$allowed" != true ]]; then
+            echo "::error::this release was published by '${SENDER}', not one of: ${RELEASE_SENDERS}."
+            exit 1
+          fi
+          if [[ "$DRAFT" != false || "$PRERELEASE" != false ]]; then
+            echo "::error::draft/prerelease releases are not shipped (draft=${DRAFT}, prerelease=${PRERELEASE})."
+            exit 1
+          fi
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::release tag '${TAG}' is not vX.Y.Z."
+            exit 1
+          fi
+          if [[ "$GITHUB_REF" != "refs/tags/${TAG}" ]]; then
+            echo "::error::GITHUB_REF is ${GITHUB_REF}, expected refs/tags/${TAG}"
+            exit 1
+          fi
+
+      # Credentials persisted (read-only token): the guards below fetch and `git ls-remote`.
+      - name: Checkout the tagged commit
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
-          path: dist
-          merge-multiple: true
-      - name: release
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Read crate metadata at the tagged commit
+        id: meta
+        run: |
+          .github/scripts/crate-meta.sh
+          grep -qx 'initialised=true' "$GITHUB_OUTPUT" || { echo "::error::not St0nefish/herdr-kit (a fork or copy); nothing is released."; exit 1; }
+
+      - name: Require tag == Cargo.toml version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+          CARGO_TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if [[ "$TAG" != "$CARGO_TAG" ]]; then
+            echo "::error::release tag ${TAG} does not match Cargo.toml's version (${CARGO_TAG}) at ${GITHUB_SHA}."
+            exit 1
+          fi
+          echo "${TAG} == Cargo.toml's version at ${GITHUB_SHA}"
+          scripts/set-version.sh --check
+
+      - name: Require the tag at this run's commit, on master
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          git fetch --quiet --no-tags origin "+refs/tags/${TAG}:refs/tags/${TAG}" "+refs/heads/master:refs/remotes/origin/master"
+          tag_commit=$(git rev-parse "refs/tags/${TAG}^{commit}")
+          if [[ "$tag_commit" != "$GITHUB_SHA" || "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::tag ${TAG} is at ${tag_commit}, the checkout at $(git rev-parse HEAD), the event names ${GITHUB_SHA}."
+            exit 1
+          fi
+          status=0
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/master || status=$?
+          case "$status" in
+            0) echo "${GITHUB_SHA} is on master" ;;
+            1) echo "::error::${GITHUB_SHA} is not on master. Release only a merged commit."; exit 1 ;;
+            *) echo "::error::git merge-base failed (exit ${status})."; exit 1 ;;
+          esac
+
+      - name: Require the highest stable release tag
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: .github/scripts/require-highest-tag.sh "$TAG"
+
+      - name: Require the verified status
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
-          gh release upload "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+          # shellcheck source=/dev/null
+          . .github/scripts/status-lib.sh
+          deadline=$((SECONDS + 1200))
+          while :; do
+            st=$(latest_status "$GITHUB_SHA" verified)
+            if [[ "$st" == success* ]]; then
+              echo "verified: ${st#success }"
+              exit 0
+            fi
+            running=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow master.yml --commit "$GITHUB_SHA" \
+              --json status --jq '[.[] | select(.status != "completed")] | length')
+            if [[ "$running" == 0 || $SECONDS -ge $deadline ]]; then
+              echo "::error::${GITHUB_SHA} has no 'verified' success (${st:-no status}): its tree was never proven tested."
+              exit 1
+            fi
+            sleep 20
+          done
+
+      - name: Require the tested archives (herdr-kit-sha-<commit>)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          rc=0
+          .github/scripts/artifact.sh wait-sha "$GITHUB_SHA" dist || rc=$?
+          if ((rc == 3)); then
+            echo "::error::no herdr-kit-sha-${GITHUB_SHA}: nothing tested to promote. A version-only commit (the roll PR, a hand bump) has none; release a commit with a build. Archives expire after 90 days: gh workflow run master.yml --ref master -f sha=${GITHUB_SHA}, then re-run this run."
+            exit 1
+          fi
+          ((rc == 0)) || exit "$rc"
+          .github/scripts/check-dist.sh dist "$VERSION"
+
+      - name: Is the repo public? (attestations need it on the Free plan)
+        id: vis
+        env:
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [[ "$PRIVATE" == false ]]; then echo "public=true"; else echo "public=false"; fi | tee -a "$GITHUB_OUTPUT"
+
+  attest:
+    needs: [check]
+    if: needs.check.outputs.public == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: |
+            .github/scripts
+            scripts
+          persist-credentials: false
+
+      - name: Fetch the tested archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/artifact.sh get "herdr-kit-sha-${GITHUB_SHA}" dist
+          .github/scripts/check-dist.sh dist "$VERSION"
+
+      - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
+
+  binaries:
+    needs: [check, attest]
+    # attest is skipped while the repo is private; anything else from it stops the upload.
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (needs.attest.result == 'success' || needs.attest.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write
+      actions: read
+    env:
+      TAG: ${{ needs.check.outputs.tag }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      # Credentials persisted (read-only token): the highest-tag guard runs `git ls-remote`.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Fetch the tested archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          .github/scripts/artifact.sh get "herdr-kit-sha-${GITHUB_SHA}" dist
+          .github/scripts/check-dist.sh dist "$VERSION"
+
+      # Immediately before the upload, so a release published meanwhile is seen.
+      - name: Refuse to move latest backwards
+        run: .github/scripts/require-highest-tag.sh "$TAG"
+
+      # Uploads to the existing release; never creates one. --clobber: re-runs are
+      # idempotent. SHA256SUMS last: an installer that finds it finds every archive.
+      - name: Upload to the release, then mark it latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$TAG" dist/*.tar.gz dist/*.zip --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$TAG" dist/SHA256SUMS --clobber --repo "$GITHUB_REPOSITORY"
+          id=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${TAG}" --jq .id)
+          gh api --silent -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${id}" -f make_latest=true
+          latest=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name)
+          [[ "$latest" == "$TAG" ]] || { echo "::error::releases/latest is ${latest}, expected ${TAG}"; exit 1; }
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | sort |
+            tee -a "$GITHUB_STEP_SUMMARY"
+
+  notes:
+    needs: [check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fill empty release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: .github/scripts/release-notes.sh "$TAG"
+
+  roll:
+    needs: [check, attest, binaries, notes]
+    # Only after everything shipped: until then master keeps X.Y.Z, so a failed release
+    # is fixed and re-released under the same version. attest is skipped while private.
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.binaries.result == 'success' &&
+      needs.notes.result == 'success' &&
+      (needs.attest.result == 'success' || needs.attest.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # The App, never GITHUB_TOKEN: a PR or arming made with GITHUB_TOKEN starts no
+      # workflow, so the roll PR would never get ci-fast or ci-slow.
+      - name: Generate App token
+        id: app-token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # Master's copy of roll.sh; the App token stays in the checkout so the push is the App's.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: master
+          fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
+
+      - name: Open and arm the roll PR
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          RELEASED: ${{ needs.check.outputs.version }}
+        run: .github/scripts/roll.sh "$RELEASED"
