@@ -1,0 +1,17 @@
+{
+  "shipped": "agents",
+  "file": "main.js",
+  "clone": "agents-bg/mods/agents-bg/main.js",
+  "herdr_app": "0.1.21",
+  "installed_hash": "1cf79c0c5f578fcd",
+  "assets": [
+    "mods/workspace-chrome/spinner.svg",
+    "mods/workspace-chrome/check.svg",
+    "mods/workspace-chrome/chevron-down.svg",
+    "mods/workspace-chrome/chevron-right.svg",
+    "mods/workspace-chrome/clock.svg",
+    "mods/workspace-chrome/layers.svg",
+    "mods/workspace-chrome/pin.svg",
+    "mods/workspace-chrome/pin-off.svg"
+  ]
+}

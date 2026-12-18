@@ -1,0 +1,11 @@
+{
+  "shipped": "picker",
+  "file": "main.js",
+  "clone": "picker-names/mods/picker-names/main.js",
+  "herdr_app": "0.1.21",
+  "installed_hash": "a8e545ed36e7acc2",
+  "assets": [
+    "mods/workspace-chrome/spinner.svg",
+    "mods/workspace-chrome/search.svg"
+  ]
+}
