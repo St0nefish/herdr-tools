@@ -1,0 +1,4 @@
+[global]
+exclude = [".git", ".debug", ".rumdl_cache"]
+# Docs wrap near 120 columns and hold long tables; same policy as the homelab repos.
+disable = ["MD013"]

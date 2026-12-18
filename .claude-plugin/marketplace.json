@@ -1,13 +1,18 @@
 {
   "name": "herdr-kit",
-  "owner": { "name": "Logan Gagne" },
+  "description": "Herdr (herdr.dev) tooling for Claude Code: the herdr plugin, which reports background work and child completion to herdr-core terminals.",
+  "owner": {
+    "name": "Logan Gagne"
+  },
   "plugins": [
     {
       "name": "herdr",
       "source": "./plugins/herdr",
       "category": "productivity",
-      "description": "Mirrors a session's background work (shells, subagents, monitors, crons) into an hc (herdr-core) terminal label so the agents-bg sidebar mod can show idle-but-waiting.",
-      "author": { "name": "Logan Gagne" }
+      "description": "Mirrors a session's background work (shells, subagents, monitors, crons) into an hc (herdr-core) terminal label for the agents-bg sidebar mod, and alerts a parent terminal when a child session has really finished.",
+      "author": {
+        "name": "Logan Gagne"
+      }
     }
   ]
 }

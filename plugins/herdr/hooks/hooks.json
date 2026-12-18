@@ -1,5 +1,5 @@
 {
-  "description": "Report background work to the hc terminal label",
+  "description": "Report background work to the hc terminal label; alert the parent terminal when a child session finishes",
   "hooks": {
     "Stop": [
       {
