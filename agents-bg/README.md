@@ -4,6 +4,9 @@ A clone of Herdr's shipped `agents` mod. It reads the hc label `bg` that the `he
 (plugins/herdr in this repo) puts on each terminal, and shows shells, monitors, subagents and crons under their agent.
 See `RECIPE.md` for the full behavior.
 
+A terminal carrying the hc label `stuck` (set by the stuck-session watcher in the `herdr` plugin) shows an amber `stuck?`
+chip next to its status icon, in the rail an amber dot, and its items' ages turn amber; stuck rows sort first within Waiting.
+
 ## Install
 
     cp -r mods/agents-bg ~/.config/herdr-app/mods/
@@ -25,6 +28,10 @@ In `~/.config/herdr-app/layouts/main-bg.json` set the Agents block's content to 
 - Tree rows under the agent with connectors, type glyphs, ages, fold chevron, stale dimming; real child terminal trees unchanged.
 
 ## Not verified
+
+- `stuck?` marker: `herdr-app check` passes, and a fabricated `stuck` label (a number on a real agent, a non-numeric string on a real child)
+  caused no errors in `herdr-app status` and was removed again. It was NOT looked at: no screenshots were taken, so the chip's placement,
+  color, the rail dot, the amber ages and the Waiting sort order are unseen.
 
 - Priority sort "Waiting" section (the shared sort was left alone).
 - Rail mode, pins with bg items, `setAgentOrder` navigation, the 6-row cap with "+N more" and `truncated`.

@@ -38,6 +38,11 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - `setAgentOrder` still gets the displayed order; rail mode shows only the status glyphs.
 - Sort menu popup opens `agents-bg`, not `agents`.
 
+- **stuck?**: a terminal (agent row or child-terminal row) whose hc label `stuck` is any non-empty string (the stuck-session watcher
+  sets `stuck=<epoch ms>` after poking N times without the work ending, and removes it when the work ends) gets a small amber
+  `stuck?` chip (theme `ansi3`) just before its status icon, and its items' age text turns amber. It does not change the row's section,
+  but within Waiting stuck rows sort first. In rail mode a 5 px amber dot replaces the chip.
+
 ## Built from
 
 - `mods/agents-bg/main.js`, `mod.json` (`place: none`), SVGs `orbit.svg`, `shell.svg`, `monitor.svg`, `subagent.svg`, `cron.svg`, `other.svg`

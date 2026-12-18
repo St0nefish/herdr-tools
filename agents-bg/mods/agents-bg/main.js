@@ -241,6 +241,12 @@ export default class Agents extends View {
 
   // A background task or cron as a tree row under its agent (connector in the border color). No program icon,
   // a type glyph and muted text; not clickable. Dimmed with "stale?" when the label is old.
+  // The "stuck?" chip: the watcher's `stuck` label is on the terminal. Amber, softer than "Needs you".
+  stuckChip(t) {
+    const c = t.ansi3 ?? t.blocked;
+    return div().flex_none().px(5).h(16).rounded(5).bg(c + "1a").text_size(10).text_color(c).flex().items_center().tooltip("The stuck-session watcher poked this session and the background work is still running").child("stuck?");
+  }
+
   bgRow(t, a, k, n, bg, now, lines) {
     const stale = bg.at > 0 && now - bg.at > STALE_MS;
     return h_flex()
@@ -258,7 +264,7 @@ export default class Agents extends View {
       .child(div().mr(8).flex_none().child(svg(`mods/agents-bg/${TYPE_GLYPH[k.kind] ?? "other"}.svg`).size(14).text_color(t.dim)))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(k.desc))
       .when(stale, (el) => el.child(div().flex_none().mr(6).text_size(10).text_color(t.dim).child("stale?")))
-      .when(k.since > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - k.since))));
+      .when(k.since > 0, (el) => el.child(div().flex_none().text_size(11).text_color(this.stuck.has(a.address) ? (t.ansi3 ?? t.blocked) : t.dim).child(duration(now - k.since))));
   }
 
   // The tree connector cells in front of a row; a background item's own cell takes the border color.
@@ -333,6 +339,7 @@ export default class Agents extends View {
       .children(this.connectors(t, s.lines))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+      .when(this.stuck.has(k.address), (el) => el.child(div().mr(6).child(this.stuckChip(t))))
       .child(this.status(t, { status: st }, compact));
   }
 
@@ -359,9 +366,12 @@ export default class Agents extends View {
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
     this.bgs = new Map();
+    this.stuck = new Set();
     this.need = new Set();
     this.agentSince = new Map(list.map((a) => [a.address, a.since]));
     for (const term of all) {
+      const sv = term?.labels?.stuck;
+      if (sv != null && String(sv) !== "") this.stuck.add(term.address);
       const bg = parseBg(term);
       if (bg) this.bgs.set(term.address, bg);
     }
@@ -380,7 +390,7 @@ export default class Agents extends View {
     const kidRank = (k) => { const s = this.kidEff(k); return RANK[s === "done" ? "idle" : s] ?? 0; };
     const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]));
     const rankOf = (a) => urgency.get(a.address);
-    if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
+    if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || (rankOf(x) === 1.5 ? Number(this.stuck.has(y.address)) - Number(this.stuck.has(x.address)) : 0) || this.since(y) - this.since(x) || y.seq - x.seq);
     const pinned = list.filter((a) => a.pinned);
     const rest = list.filter((a) => !a.pinned);
     list = [...pinned, ...rest];
@@ -482,6 +492,7 @@ export default class Agents extends View {
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
           .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
+          .when(this.stuck.has(a.address), (el) => el.child(div().size(5).flex_none().rounded(3).bg(t.ansi3 ?? t.blocked)))
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, { ...a, status: this.eff(a) }, true)));
       }
       const when = this.since(a);
@@ -538,6 +549,7 @@ export default class Agents extends View {
         .when(subs.length > 0 || Boolean(this.bgOf(a.address)), el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))
         .when(this.hovered !== a.address && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - when))))
+        .when(this.stuck.has(a.address), (el) => el.child(this.stuckChip(t)))
         .child(this.status(t, { ...a, status: this.eff(a) }, byPriority && !isPinned));
     };
 
