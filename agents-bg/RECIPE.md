@@ -37,7 +37,6 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - The chevron folds helpers and background rows together; folded it shows the count (hc children plus bg items, including children's), colored by the most urgent.
 - `setAgentOrder` still gets the displayed order; rail mode shows only the status glyphs.
 - Sort menu popup opens `agents-bg`, not `agents`.
-
 - **stuck?**: a terminal (agent row or child-terminal row) whose hc label `stuck` is any non-empty string (the stuck-session watcher
   sets `stuck=<epoch ms>` after poking N times without the work ending, and removes it when the work ends) gets a small amber
   `stuck?` chip (theme `ansi3`) just before its status icon, and its items' age text turns amber. It does not change the row's section,

@@ -32,7 +32,6 @@ In `~/.config/herdr-app/layouts/main-bg.json` set the Agents block's content to 
 - `stuck?` marker: `herdr-app check` passes, and a fabricated `stuck` label (a number on a real agent, a non-numeric string on a real child)
   caused no errors in `herdr-app status` and was removed again. It was NOT looked at: no screenshots were taken, so the chip's placement,
   color, the rail dot, the amber ages and the Waiting sort order are unseen.
-
 - Priority sort "Waiting" section (the shared sort was left alone).
 - Rail mode, pins with bg items, `setAgentOrder` navigation, the 6-row cap with "+N more" and `truncated`.
 - Use inside a cloned layout (no layout switch).
