@@ -2,7 +2,11 @@
 
 Mirrors a Claude Code session's background work into its hc (herdr-core) terminal
 label, so a sidebar can show "idle, but waiting on background work" instead of a
-plain idle.
+plain idle. It also tells a parent terminal when a child session has finished with nothing left running.
+
+```text
+/plugin install herdr --marketplace St0nefish/herdr-kit
+```
 
 ## How it works
 
@@ -12,6 +16,9 @@ plain idle.
 |-------|--------|
 | `Stop`, `SubagentStop` | Read `background_tasks[]` and `session_crons[]` from the hook payload and write label `bg` on `$HC_TERMINAL_ID` |
 | `SessionEnd` | Remove the label (`bg=`) |
+
+`SubagentStop` payloads carry the session's own `background_tasks`/`session_crons` (seen in a live capture), so
+a subagent finishing does not blank the session's label.
 
 `UserPromptSubmit` deliberately does not clear the label: wake-ups from background
 tasks fire it while tasks remain. If both arrays are empty the label is removed.
@@ -37,11 +44,11 @@ This is a contract with the sidebar mod `agents-bg/` in this repo; change it onl
 | `tasks[]` | array | In-flight background tasks (may be empty if only crons exist) |
 | `tasks[].id` | string | Claude Code task id |
 | `tasks[].type` | string | `shell`, `subagent`, `monitor`, `workflow`, `teammate`, `cloud session`, `MCP task` (passed through as reported) |
-| `tasks[].desc` | string | `description`, else `command`, else `name`; newlines collapsed, at most 120 chars. Absent when size truncation dropped descriptions |
+| `tasks[].desc` | string | `description`, else `command`, else `name`; control characters (newlines, tabs, escapes) collapsed to a space, at most 120 chars. Absent when size truncation dropped descriptions |
 | `tasks[].agent_type` | string | Subagents only; omitted otherwise |
 | `tasks[].since` | number | Epoch ms when this id was first seen; carried over from the previous label while the id stays present |
 | `crons[]` | array | Session crons: `id`, `schedule`, `recurring` (boolean) |
-| `truncated` | boolean | Present and `true` only if the value was shrunk to fit: first `desc` dropped from all tasks, then oldest tasks (by `since`) dropped |
+| `truncated` | boolean | Present and `true` only if the value was shrunk to fit: first `desc` dropped from all tasks, then oldest tasks (by `since`) dropped, and if the crons alone still do not fit, the last crons dropped |
 
 No label at all means no background work was in flight at the last snapshot. Label
 values are strings; parse the value as JSON and ignore unknown fields.
@@ -60,3 +67,6 @@ staleness and should not treat a missing refresh as proof the work is still runn
 tasks and no scheduled crons, it sends the parent one line (`hc send <parent> …`) naming the child and pointing at
 `hc read <child>`. `hc` itself pushes only blocked/error/exit, so a plain finish is otherwise silent, and a session
 waiting only on a cron looks finished. Top-level sessions (no parent) do nothing. Opt out with `HERDR_NO_CHILD_ALERT=1`.
+The line is typed into the parent's prompt, so the child's address and name are cut to `A-Za-z0-9/_-` and `a-z0-9_-`
+(32 chars) first, and a parent that is not a plain address gets nothing. A one-shot cron holds the alert until it has
+fired and its follow-up turn has ended (checked live).

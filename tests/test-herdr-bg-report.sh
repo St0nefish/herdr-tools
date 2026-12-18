@@ -103,6 +103,29 @@ run "$many"
 v=$(last_value)
 check "oversized: oldest tasks dropped, still fits" "$(jq -e '.truncated==true and (.tasks|length)<400 and (.tasks|length)>0' <<<"$v" >/dev/null && [[ ${#v} -le 3500 ]] && echo 0 || echo 1)" "len=${#v}"
 
+echo "robustness"
+reset
+huge=$(jq -cn '{hook_event_name:"Stop",last_assistant_message:([range(0;200000)|"x"]|join("")),background_tasks:[{id:"b1",type:"shell",description:"x"}],session_crons:[]}')
+run "$huge"
+check "200 KB payload (over the 128 KiB argv limit) still writes the label" "$(last_value | jq -e '.tasks[0].id=="b1"' >/dev/null && echo 0 || echo 1)" "$(head -c 200 "$STUB_LOG")"
+for p in '"5"' '"[1]"' '"{\"tasks\":5}"' '"{\"tasks\":[1,null,{\"id\":\"b1\",\"since\":\"x\"}]}"'; do
+  : >"$STUB_LOG"; echo "{\"labels\":{\"bg\":$p}}" >"$STUB_GET_JSON"
+  run "$PAYLOAD"
+  check "odd previous label $p: label still written, since numeric" "$(last_value | jq -e 'all(.tasks[]; .since==2000)' >/dev/null && echo 0 || echo 1)" "$(cat "$STUB_LOG")"
+done
+reset
+run '{"hook_event_name":"Stop","background_tasks":[1,"s",null,{"id":"b1","type":"shell","description":"a\u001b[31mb\u0007c"}],"session_crons":{"x":1}}'
+v=$(last_value)
+check "non-object entries skipped, control chars collapsed" "$(jq -e '(.tasks|length)==1 and .tasks[0].desc=="a [31mb c" and .crons==[]' <<<"$v" >/dev/null && echo 0 || echo 1)" "$v"
+reset
+crons=$(jq -cn '{hook_event_name:"Stop",background_tasks:[{id:"b1",type:"shell"}],session_crons:[range(0;80)|{id:("cron-\(.)-\("y"*30)"),schedule:"*/5 * * * *",recurring:true}]}')
+run "$crons"
+v=$(last_value)
+check "crons alone over the limit: crons cut, still fits, never null" "$(jq -e '.truncated==true and (.crons|length)>0 and (.crons|length)<80' <<<"$v" >/dev/null && [[ ${#v} -le 3500 ]] && echo 0 || echo 1)" "len=${#v} v=${v:0:120}"
+reset
+HERDR_BG_NOW_MS=abc run "$PAYLOAD"
+check "non-numeric clock falls back to date" "$(last_value | jq -e '.at > 1700000000000' >/dev/null && echo 0 || echo 1)" "$(cat "$STUB_LOG")"
+
 echo "unset HC_TERMINAL_ID / missing hc"
 reset
 rc=0; OUT=$(env -u HC_TERMINAL_ID bash "$HOOK" <<<"$PAYLOAD" 2>&1) || rc=$?

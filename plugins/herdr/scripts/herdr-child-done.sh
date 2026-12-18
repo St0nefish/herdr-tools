@@ -27,18 +27,29 @@ main() {
                    then ((.background_tasks | length) + (.session_crons | length)) else "unknown" end' <<<"$input" 2>/dev/null) || return 0
   [[ "$pending" == "0" ]] || return 0
 
-  local self
-  self=$("$HC" get "$HC_TERMINAL_ID" 2>/dev/null) || return 0
+  local self addr
+  self=$("$HC" get "$HC_TERMINAL_ID" --json 2>/dev/null) || return 0
   parent=$(jq -r '.parent // empty' <<<"$self" 2>/dev/null) || return 0
-  [[ -n "$parent" ]] || return 0
+  # An address (t7, machine/t7), never something hc could read as an option.
+  [[ "$parent" =~ ^[A-Za-z0-9_][A-Za-z0-9/_.-]*$ ]] || return 0
   name=$(jq -r '.name // empty' <<<"$self" 2>/dev/null)
 
-  msg="finished with nothing left running. Result: hc read ${HC_TERMINAL_ID}${name:+ (name: $name)}"
+  # The text is typed into the parent's prompt: keep anything this session controls to an
+  # address/name charset (hc names are 1-32 of a-z 0-9 - _), so it cannot smuggle in instructions.
+  addr=$(LC_ALL=C tr -cd 'A-Za-z0-9/_-' <<<"$HC_TERMINAL_ID" | cut -c1-64)
+  name=$(LC_ALL=C tr -cd 'a-z0-9_-' <<<"$name" | cut -c1-32)
+  [[ -n "$addr" ]] || return 0
+  msg="finished with nothing left running. Result: hc read ${addr}${name:+ (name: $name)}"
   if [[ -n "${HERDR_CHILD_DONE_SYNC:-}" ]]; then
     "$HC" send "$parent" "$msg" || true
   else
     # hc send waits for the parent's unfinished draft (up to 60s): detach so the hook returns now.
-    setsid nohup "$HC" send "$parent" "$msg" >/dev/null 2>&1 </dev/null &
+    # No setsid (macOS): plain nohup in the background.
+    if command -v setsid >/dev/null 2>&1; then
+      setsid nohup "$HC" send "$parent" "$msg" >/dev/null 2>&1 </dev/null &
+    else
+      nohup "$HC" send "$parent" "$msg" >/dev/null 2>&1 </dev/null &
+    fi
   fi
 }
 
