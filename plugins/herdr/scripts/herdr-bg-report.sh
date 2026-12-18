@@ -30,14 +30,27 @@ main() {
   # date without %N (BSD/macOS) prints a literal "3N": fall back to whole seconds.
   [[ "$now" =~ ^[0-9]+$ ]] || now=$(($(date +%s) * 1000))
 
+  # Stop and SubagentStop hooks run async and can overlap: hold a per-terminal lock across read and write,
+  # and never replace a snapshot taken later than this one (`w` up to a minute ahead; more is clock trouble).
+  if [[ -n "${XDG_RUNTIME_DIR:-}" && -d "$XDG_RUNTIME_DIR" ]] && command -v flock >/dev/null 2>&1; then
+    exec 9>>"$XDG_RUNTIME_DIR/herdr-bg.${HC_TERMINAL_ID//[^A-Za-z0-9_-]/_}.lock" && flock -w 5 9
+  fi
+
   # Previous label value (JSON string inside .labels.bg) for `since` carry-over.
   existing=$("$HC" get "$HC_TERMINAL_ID" --json 2>/dev/null) || existing=""
   prev=$(jq -c '(.labels.bg // "") | (fromjson? // {}) | if type == "object" then . else {} end' <<<"$existing" 2>/dev/null) || prev="{}"
   [[ -n "$prev" ]] || prev="{}"
+  jq -e --argjson now "$now" '((.w // .at) | numbers) as $w | $w > $now and $w - $now < 60000' <<<"$prev" >/dev/null 2>&1 && return 0
+
+  # `at` means "the last turn ended here". A SubagentStop can come in the middle of a turn, so it keeps the
+  # previous `at` (0 when there is none): a fresh `at` would make that live turn look like background-only work.
+  local at="$now"
+  [[ "$event" == "SubagentStop" ]] && at=$(jq -r '(.at | numbers | floor) // 0' <<<"$prev" 2>/dev/null)
+  [[ "$at" =~ ^[0-9]+$ ]] || at=0
 
   # The payload goes on stdin, not --argjson: it carries last_assistant_message, and one argv
   # string over 128 KiB makes exec fail (E2BIG), which would leave a stale label behind.
-  value=$(jq -c --argjson prev "$prev" --argjson now "$now" --argjson max "$MAX_BYTES" '
+  value=$(jq -c --argjson prev "$prev" --argjson now "$now" --argjson at "$at" --argjson max "$MAX_BYTES" '
     def clip: gsub("[[:cntrl:]]+"; " ") | .[0:120];
     def objs: if type == "array" then .[] | select(type == "object") else empty end;
     . as $in
@@ -52,7 +65,7 @@ main() {
     | [ $in.session_crons | objs
         | {id: (.id | tostring), schedule: .schedule, recurring: (.recurring // false)} ] as $crons
     | def build($t; $c; $trunc):
-        {v: 1, at: $now, tasks: $t, crons: $c}
+        {v: 1, at: $at, w: $now, tasks: $t, crons: $c}
         + (if $trunc then {truncated: true} else {} end);
       def size: tojson | utf8bytelength;
       if ($tasks | length) == 0 and ($crons | length) == 0 then empty

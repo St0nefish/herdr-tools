@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # test-herdr-bg-report.sh — herdr-bg-report.sh label writer, with a stub hc.
 #
-# Usage: bash tests/herdr/test-herdr-bg-report.sh
+# Usage: bash tests/test-herdr-bg-report.sh
 
 set -euo pipefail
 
@@ -27,6 +27,7 @@ export STUB_LOG="$TMP/log"
 export STUB_GET_JSON="$TMP/get.json"
 export HC_TERMINAL_ID=t9
 export HERDR_BG_NOW_MS=2000
+export XDG_RUNTIME_DIR="$TMP"  # the per-terminal lock file goes here
 
 check() {
   if [[ "$2" == "0" ]]; then
@@ -134,6 +135,23 @@ rc=0; OUT=$(HERDR_BG_HC=/nonexistent/hc bash "$HOOK" <<<"$PAYLOAD" 2>&1) || rc=$
 check "missing hc: exit 0, silent" "$([[ $rc -eq 0 && -z "$OUT" ]] && echo 0 || echo 1)" "rc=$rc"
 rc=0; run 'garbage{' || rc=$?
 check "bad stdin: exit 0, silent" "$([[ $rc -eq 0 && -z "$OUT" ]] && echo 0 || echo 1)" "rc=$rc"
+
+echo "ordering"
+reset
+jq -n --arg bg '{"v":1,"at":1500,"w":1500,"tasks":[{"id":"b1","type":"shell","since":500}],"crons":[]}' '{labels:{bg:$bg}}' >"$STUB_GET_JSON"
+run "${PAYLOAD/Stop/SubagentStop}"; v=$(last_value)
+check "SubagentStop keeps the previous at, w = now" "$(jq -e '.at==1500 and .w==2000' <<<"$v" >/dev/null && echo 0 || echo 1)" "$v"
+reset; run "${PAYLOAD/Stop/SubagentStop}"; v=$(last_value)
+check "SubagentStop with no previous label: at 0" "$(jq -e '.at==0' <<<"$v" >/dev/null && echo 0 || echo 1)" "$v"
+reset; run "$PAYLOAD"; v=$(last_value)
+check "Stop: at = w = now" "$(jq -e '.at==2000 and .w==2000' <<<"$v" >/dev/null && echo 0 || echo 1)" "$v"
+reset
+jq -n --arg bg '{"v":1,"at":2500,"w":2500,"tasks":[],"crons":[{"id":"c"}]}' '{labels:{bg:$bg}}' >"$STUB_GET_JSON"
+run "$PAYLOAD"
+check "a later snapshot already written: no overwrite" "$([[ ! -s "$STUB_LOG" ]] && echo 0 || echo 1)" "$(cat "$STUB_LOG")"
+jq -n --arg bg '{"v":1,"at":99999999,"w":99999999,"tasks":[],"crons":[]}' '{labels:{bg:$bg}}' >"$STUB_GET_JSON"
+run "$PAYLOAD"
+check "a snapshot dated far in the future (clock trouble) is replaced" "$(grep -q '^t9 bg={' "$STUB_LOG" && echo 0 || echo 1)"
 
 echo "SessionEnd removal"
 reset
