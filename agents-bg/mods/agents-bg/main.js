@@ -1,6 +1,7 @@
 // Agents-bg: the shipped Agents list plus background work. A terminal's hc label `bg`
 // (JSON, written by a Claude Code hook) lists its shell/monitor/subagent tasks and crons.
-// An idle or done agent that has some is "waiting", not idle. Clone of mods/agents.
+// An idle or done agent that has some is "waiting", not idle; a "working" one whose turn is over
+// (only background tasks running) gets an orbit icon and the Waiting section too. Clone of mods/agents.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -52,7 +53,7 @@ function title(tab, l) {
   const telling = live && live !== (l?.terminal ?? l?.address) && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== l?.program?.key;
   return (tab.name === prog || !tab.named) && telling ? live : tab.name;
 }
-const RANK = { blocked: 4, done: 3, working: 2, waiting: 1.5, idle: 1 };
+const RANK = { blocked: 4, done: 3, working: 2, waiting: 1.5, bgwork: 1.5, idle: 1 };
 // A sub-agent without a pane isn't in agents(): its raw word, error counting as
 // blocked. It's never done: it reports to its parent, and the parent's done is the news.
 // A kept sub-agent (one with a pane) is in agents() too: it keeps its own status, done included.
@@ -79,7 +80,8 @@ function duration(ms) {
 
 const STALE_MS = 12 * 3600000;
 const MAX_BG_ROWS = 6;
-const TYPE_WORD = { shell: "sh", subagent: "agent", monitor: "mon", workflow: "flow", teammate: "mate", "cloud session": "cloud", "MCP task": "mcp" };
+// Small type glyphs under mods/agents-bg/: anything else gets a plain dot.
+const TYPE_GLYPH = { shell: "shell", monitor: "monitor", subagent: "subagent", workflow: "subagent", teammate: "subagent", cron: "cron" };
 
 // The terminal's `bg` label as {at, items, truncated}, or null: absent, invalid or empty means no background work.
 function parseBg(term) {
@@ -93,12 +95,12 @@ function parseBg(term) {
     const items = [];
     for (const k of Array.isArray(v.tasks) ? v.tasks : []) {
       if (!k || typeof k !== "object") continue;
-      items.push({ id: str(k.id), kind: str(k.type), word: TYPE_WORD[k.type] ?? (str(k.type).slice(0, 5) || "task"), desc: str(k.desc) || str(k.agent_type) || str(k.id), since: num(k.since) });
+      items.push({ id: str(k.id), kind: str(k.type), desc: str(k.desc) || str(k.agent_type) || str(k.id), since: num(k.since) });
     }
     for (const k of Array.isArray(v.crons) ? v.crons : []) {
       if (!k || typeof k !== "object") continue;
       const sched = str(k.schedule);
-      items.push({ id: str(k.id), kind: "cron", word: "cron", desc: sched ? (k.recurring === false ? `${sched} (once)` : sched) : "wakeup", since: 0 });
+      items.push({ id: str(k.id), kind: "cron", desc: sched ? (k.recurring === false ? `${sched} (once)` : sched) : "wakeup", since: 0 });
     }
     if (!items.length) return null;
     return { at: num(v.at), items, truncated: v.truncated === true };
@@ -168,9 +170,16 @@ export default class Agents extends View {
     return this.changed[a.address]?.at ?? 0;
   }
 
-  // Idle or done with background work is "waiting"; working and blocked ignore the label.
+  // Idle or done with background work is "waiting". Working with the status word unchanged since
+  // the hook wrote the label (agent.since <= at; since is the core status_ms, which terminals() leaves null)
+  // means only background tasks run: "bgwork".
+  // A live turn moves it past `at`; blocked ignores the label.
   eff(a) {
-    return (a.status === "idle" || a.status === "done") && this.bgOf(a.address) ? "waiting" : a.status;
+    const bg = this.bgOf(a.address);
+    if (!bg) return a.status;
+    if (a.status === "idle" || a.status === "done") return "waiting";
+    if (a.status === "working" && a.since != null && a.since <= bg.at) return "bgwork";
+    return a.status;
   }
 
   bgOf(addr) {
@@ -181,27 +190,36 @@ export default class Agents extends View {
     return RANK[this.eff(a)] ?? 0;
   }
 
-  // One row per background task or cron under an agent; dimmed with "stale?" when the label is old.
-  bgRow(t, a, k, bg, now) {
+  // A background task or cron as a dashed-connector tree row under its agent. No program icon,
+  // a type glyph and muted text; not clickable. Dimmed with "stale?" when the label is old.
+  bgRow(t, a, k, bg, now, lines) {
     const stale = bg.at > 0 && now - bg.at > STALE_MS;
     return h_flex()
       .id(`bg-${a.address}-${k.kind}-${k.id}`)
       .pl(39)
       .pr(8)
-      .h(24)
+      .h(26)
       .flex_none()
-      .gap(6)
+      .gap(0)
       .items_center()
-      .text_size(12)
-      .rounded(8)
-      .hover((s) => s.bg(t.hover))
+      .text_size(12.5)
       .tooltip(`${k.kind}: ${k.desc}${stale ? " (stale?)" : ""}`)
       .when(stale, (el) => el.opacity(0.55))
-      .child(div().w(40).h(16).flex_none().rounded(4).bg(t.raised).text_size(10).text_color(t.accent ?? t.dim).whitespace_nowrap().flex().items_center().justify_center().child(k.word))
-      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(k.desc))
-      .when(stale, (el) => el.child(div().flex_none().text_size(10).text_color(t.dim).child("stale?")))
+      .children(this.connectors(t, lines, true))
+      .child(div().mr(8).flex_none().child(svg(`mods/agents-bg/${TYPE_GLYPH[k.kind] ?? "other"}.svg`).size(14).text_color(t.dim)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(k.desc))
+      .when(stale, (el) => el.child(div().flex_none().mr(6).text_size(10).text_color(t.dim).child("stale?")))
       .when(k.since > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - k.since))));
   }
+
+  // The tree connector cells in front of a row; dashed for background items.
+  connectors(t, lines, dashed = false) {
+    return lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+      .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
+      .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))
+      .when(dashed && Boolean(l), (el) => el.border_color(t.border)));
+  }
+
 
   sortMenu(t) {
     const on = sortOf().id;
@@ -263,9 +281,7 @@ export default class Agents extends View {
       .when(on, (el) => el.bg(t.raised))
       .hover((s) => s.bg(t.hover))
       .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
-      .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
-        .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
-        .when(l === "└" || l === "├", el => el.border_b(1.5).rounded_bl(6))))
+      .children(this.connectors(t, s.lines))
       .when(Boolean(pic), el => el.child(div().mr(8).child(pic)))
       .child(div().flex_1().truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
       .child(this.status(t, { status: st }, compact));
@@ -273,11 +289,12 @@ export default class Agents extends View {
 
   // compact: a ! for blocked where a header already says "Needs you".
   status(t, a, compact = false) {
-    const color = (a.status === "waiting" ? t.accent : t[a.status]) ?? t.dim;
+    const color = (a.status === "waiting" || a.status === "bgwork" ? t.accent : t[a.status]) ?? t.dim;
     if (a.status === "working") return svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working).spin(900);
     if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
     // Waiting: idle, but background work is running. A ring with a dot, slowly pulsing.
+    if (a.status === "bgwork") return svg("mods/agents-bg/orbit.svg").size(13).mx(0).flex_none().text_color(t.accent ?? t.dim).spin(2600);
     if (a.status === "waiting") return div().size(9).mx(2).flex_none().rounded(5).border(1.5).border_color(t.accent ?? t.dim).flex().items_center().justify_center().loop("opacity", { from: 0.4, to: 1, period: 2600 }).child(div().size(3).rounded(2).bg(t.accent ?? t.dim));
     // Idle: a ring; done: a dot.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
@@ -319,14 +336,21 @@ export default class Agents extends View {
     setAgentOrder(list.map((a) => a.address));
 
     const withKids = (a, i) => {
-      const subs = collapsed ? [] : this.tree(all, a.address);
+      let subs = collapsed ? [] : this.tree(all, a.address);
       const bg = collapsed ? null : this.bgOf(a.address);
       const r = row(a, i, subs);
       if (this.folded.has(a.address)) return [r];
-      const bgRows = bg ? bg.items.slice(0, MAX_BG_ROWS).map((k) => this.bgRow(t, a, k, bg, now)) : [];
-      if (bg && (bg.items.length > MAX_BG_ROWS || bg.truncated)) {
-        const more = bg.items.length - MAX_BG_ROWS;
-        bgRows.push(div().pl(39).h(20).flex_none().text_size(11).text_color(t.dim).child(more > 0 ? `+${more} more${bg.truncated ? "…" : ""}` : "more…"));
+      // Background items follow the hc children on the same tree: the children's top-level
+      // connector (└ or blank) turns into ├ or │ when items come after them.
+      if (bg && subs.length) subs = subs.map((s) => ({ ...s, lines: [s.lines[0] === "└" ? "├" : s.lines[0] === "" ? "│" : s.lines[0], ...s.lines.slice(1)] }));
+      const shownItems = bg ? bg.items.slice(0, MAX_BG_ROWS) : [];
+      const hidden = bg ? bg.items.length - shownItems.length : 0;
+      const moreRow = bg && (hidden > 0 || bg.truncated);
+      const bgRows = shownItems.map((k, n) => this.bgRow(t, a, k, bg, now, [n === shownItems.length - 1 && !moreRow ? "└" : "├"]));
+      if (moreRow) {
+        bgRows.push(h_flex().pl(39).pr(8).h(26).flex_none().items_center().text_size(11.5).text_color(t.dim)
+          .children(this.connectors(t, ["└"], true))
+          .child(hidden > 0 ? `+${hidden} more${bg.truncated ? "…" : ""}` : "more…"));
       }
       return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority)), ...bgRows];
     };
@@ -486,7 +510,7 @@ export default class Agents extends View {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
-        .child(div().truncate().text_color(t[g.status] ?? t.dim).child(g.label))
+        .child(div().truncate().text_color((g.status === "waiting" ? t.accent : t[g.status]) ?? t.dim).child(g.label))
         .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
         .child(div().flex_1())
         .when(!open, (el) => el
