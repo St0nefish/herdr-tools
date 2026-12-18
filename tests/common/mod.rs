@@ -219,6 +219,10 @@ impl World {
     pub fn command(&self, args: &[&str], env: &EnvMap) -> Command {
         let mut c = Command::new(BIN);
         c.args(args).env_clear().envs(env).current_dir(&self.root);
+        // cargo llvm-cov: let the instrumented binary write its profile (nothing else of the caller's env leaks in).
+        if let Some(p) = std::env::var_os("LLVM_PROFILE_FILE") {
+            c.env("LLVM_PROFILE_FILE", p);
+        }
         c
     }
 

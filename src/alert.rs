@@ -325,6 +325,46 @@ mod tests {
         assert!(!mentions_hc_send("hc read t2k"));
     }
 
+    fn store_env(name: &str) -> (std::path::PathBuf, Env) {
+        let d = std::env::temp_dir().join(format!(
+            "herdr-kit-alert-{name}-{}-{}",
+            std::process::id(),
+            crate::util::token()
+        ));
+        std::fs::create_dir_all(d.join("run")).unwrap();
+        let s = |p: std::path::PathBuf| p.display().to_string();
+        let env = Env::from_pairs(&[
+            ("HOME", &s(d.clone())),
+            ("XDG_STATE_HOME", &s(d.join("state"))),
+            ("XDG_RUNTIME_DIR", &s(d.join("run"))),
+        ])
+        .with_platform(crate::env::Platform::Linux);
+        (d, env)
+    }
+
+    #[test]
+    fn claim_once_survives_a_corrupt_store_and_prunes_month_old_entries() {
+        let (d, env) = store_env("claim");
+        let file = kit_paths(&env).alerts;
+        std::fs::create_dir_all(std::path::Path::new(&file).parent().unwrap()).unwrap();
+        for corrupt in ["{ not json", "[1,2]", "\"x\""] {
+            std::fs::write(&file, corrupt).unwrap();
+            assert!(claim_once(&env, "k", "p1"), "{corrupt}: a broken store must not silence alerts");
+            assert!(!claim_once(&env, "k", "p1"));
+        }
+        let old = real_now_ms() - 31.0 * 86_400_000.0;
+        let recent = real_now_ms() - 29.0 * 86_400_000.0;
+        std::fs::write(
+            &file,
+            json!({"old": {"id": "a", "at": old as i64}, "recent": {"id": "b", "at": recent as i64}}).to_string(),
+        )
+        .unwrap();
+        assert!(claim_once(&env, "k", "p2"));
+        let m = read_json(&file).unwrap();
+        assert!(m.get("old").is_none() && m.get("recent").is_some() && m.get("k").is_some(), "{m}");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn messages() {
         assert_eq!(

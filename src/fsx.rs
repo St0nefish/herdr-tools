@@ -166,3 +166,85 @@ pub fn with_lock<T>(env: &Env, name: &str, wait_ms: u64, stale_ms: u64, f: impl 
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(name: &str) -> (PathBuf, Env) {
+        let d = std::env::temp_dir().join(format!("herdr-kit-fsx-{name}-{}-{}", std::process::id(), token()));
+        let run = d.join("run");
+        mkdirs(&run).unwrap();
+        let env =
+            Env::from_pairs(&[("XDG_RUNTIME_DIR", &run.display().to_string()), ("TMPDIR", &run.display().to_string())]);
+        (d, env)
+    }
+
+    #[test]
+    fn write_atomic_replaces_whole_and_leaves_no_temporary_file() {
+        let (d, _) = scratch("atomic");
+        let f = d.join("x.json");
+        write_atomic(&f, b"old", 0o600).unwrap();
+        #[cfg(unix)]
+        let ino = {
+            use std::os::unix::fs::MetadataExt;
+            fs::metadata(&f).unwrap().ino()
+        };
+        write_atomic(&f, b"new", 0o600).unwrap();
+        #[cfg(unix)]
+        {
+            // Replaced by a rename (a new file), never rewritten in place where a reader could see half of it.
+            use std::os::unix::fs::MetadataExt;
+            assert_ne!(fs::metadata(&f).unwrap().ino(), ino);
+        }
+        assert_eq!(fs::read(&f).unwrap(), b"new");
+        let names: Vec<String> =
+            fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert!(names.iter().all(|n| !n.ends_with(".tmp")), "{names:?}");
+        #[cfg(unix)]
+        {
+            // A failed write (folder not writable) leaves the old content.
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&d, fs::Permissions::from_mode(0o500)).unwrap();
+            let r = write_atomic(&f, b"newer", 0o600);
+            fs::set_permissions(&d, fs::Permissions::from_mode(0o700)).unwrap();
+            // root ignores permissions: only check the failure case where it can fail.
+            if r.is_err() {
+                assert_eq!(fs::read(&f).unwrap(), b"new");
+            }
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(fs::metadata(&f).unwrap().mode() & 0o777, 0o600);
+        }
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn release_leaves_a_lock_someone_else_took_over() {
+        let (d, env) = scratch("release");
+        let lock = lock_dir(&env).unwrap().join("n.lock");
+        with_lock(&env, "n", 1000, 15000, || {
+            assert!(lock.exists());
+            fs::write(&lock, "another holder").unwrap();
+        });
+        assert_eq!(fs::read_to_string(&lock).unwrap(), "another holder");
+        fs::remove_file(&lock).unwrap();
+        with_lock(&env, "n", 1000, 15000, || ());
+        assert!(!lock.exists(), "its own lock is released");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_folder_others_can_write_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let (d, env) = scratch("mode");
+        let dir = lock_dir(&env).unwrap();
+        assert_eq!(fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(lock_dir(&env).is_none());
+        // No lock is taken then, but the work still runs.
+        assert_eq!(with_lock(&env, "n", 10, 15000, || 7), 7);
+        assert!(!dir.join("n.lock").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+}

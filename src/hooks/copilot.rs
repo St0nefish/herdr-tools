@@ -43,6 +43,20 @@ fn ledger_file(env: &Env, tid: &str) -> PathBuf {
     PathBuf::from(dir).join(format!("ledger-{safe}.json"))
 }
 
+/// Ledgers of terminals that never sent sessionEnd (Copilot killed, machine off) are dropped after a week, so the
+/// folder does not collect one file per terminal for ever. Runs on sessionStart, once per session.
+fn prune_ledgers(dir: &std::path::Path, keep: &std::path::Path) {
+    let week = std::time::Duration::from_secs(7 * 86_400);
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let n = e.file_name().to_string_lossy().into_owned();
+        let ours = n.starts_with("ledger-") && (n.ends_with(".json") || n.ends_with(".tmp"));
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > week);
+        if ours && old && e.path() != keep && e.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 fn fresh(main: Value) -> Obj {
     let v = json!({"v": 1, "main": main, "turn": 0, "idle": false, "at": 0, "sends": [], "shells": {}, "agents": {}, "subs": []});
     v.as_object().cloned().unwrap_or_default()
@@ -231,6 +245,9 @@ fn handle(env: &Env, event: &str, p: &Obj, tid: &str) {
                 if !sub {
                     l = fresh(sid_v.clone());
                     clear = true;
+                    if let Some(dir) = file.parent() {
+                        prune_ledgers(dir, &file);
+                    }
                 }
             }
             "userPromptSubmitted" => {

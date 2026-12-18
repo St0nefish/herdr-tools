@@ -256,6 +256,35 @@ fn entries_older_than_the_ttl_are_dropped() {
 }
 
 #[test]
+fn the_default_ttl_is_six_hours_kept_at_the_boundary_dropped_one_ms_after() {
+    for (past, kept) in [(6 * 3_600_000, true), (6 * 3_600_000 + 1, false)] {
+        let c = Cp::new();
+        c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+        c.ev("postToolUse", &c.async_shell("1", json!({})), &[]);
+        let since = c.clock.get();
+        c.clock.set(since + past - 1000); // ev adds 1000
+        c.ev("agentStop", &c.main(json!({})), &[]);
+        assert_eq!(c.labels().last().unwrap().contains("shell-1"), kept, "{past}");
+    }
+}
+
+#[test]
+fn session_start_drops_week_old_ledgers_of_other_terminals_only() {
+    let c = Cp::new();
+    fs::create_dir_all(&c.pdata).unwrap();
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(8 * 86_400);
+    let recent = std::time::SystemTime::now() - std::time::Duration::from_secs(6 * 86_400);
+    for (name, t) in [("ledger-t1.json", old), ("ledger-t2.json", recent), ("notes.json", old)] {
+        fs::write(c.pdata.join(name), "{}").unwrap();
+        fs::File::options().write(true).open(c.pdata.join(name)).unwrap().set_modified(t).unwrap();
+    }
+    c.ev("sessionStart", &c.main(json!({})), &[]);
+    assert!(!c.pdata.join("ledger-t1.json").exists());
+    assert!(c.pdata.join("ledger-t2.json").exists() && c.pdata.join("notes.json").exists());
+    assert!(c.pdata.join("ledger-t9.json").exists());
+}
+
+#[test]
 fn the_ttl_can_be_changed() {
     let c = Cp::new();
     c.ev("userPromptSubmitted", &c.main(json!({})), &[]);

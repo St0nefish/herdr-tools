@@ -791,6 +791,26 @@ fn pi_uninstall_keeps_a_copy_that_was_edited() {
     assert!(pi_file(&w).exists());
 }
 
+#[cfg(unix)]
+#[test]
+fn pi_uninstall_never_removes_a_symlink_put_in_place_of_its_copy() {
+    let w = w();
+    inst(&w, &["--yes", "--only", "pi-extension"], &[]);
+    let real = w.root.join("my-herdr-kit.ts");
+    fs::copy(pi_file(&w), &real).unwrap();
+    fs::remove_file(pi_file(&w)).unwrap();
+    std::os::unix::fs::symlink(&real, pi_file(&w)).unwrap();
+    for force in [false, true] {
+        let mut a = vec!["uninstall", "--yes"];
+        if force {
+            a.push("--force");
+        }
+        inst(&w, &a, &[]);
+        assert!(fs::symlink_metadata(pi_file(&w)).unwrap().file_type().is_symlink(), "force={force}");
+        assert!(real.exists());
+    }
+}
+
 #[test]
 fn pi_an_edited_copy_this_tool_installed_is_updated_only_with_update() {
     let w = w();
@@ -837,6 +857,19 @@ fn watcher_uninstall_removes_the_node_versions_copy_when_the_record_names_it() {
     assert_eq!(u.status, 0, "{}", u.stdout);
     assert!(!old.exists());
     assert!(w.dir("data").join("herdr-kit").join("keep.txt").exists());
+}
+
+#[test]
+fn watcher_uninstall_never_removes_a_watcher_folder_the_record_names_elsewhere() {
+    let w = w();
+    let elsewhere = w.dir("home").join("watcher");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::write(elsewhere.join("mine.txt"), "x").unwrap();
+    fs::create_dir_all(w.dir("state").join("herdr-kit")).unwrap();
+    let rec = json!({"v": 1, "components": {"watcher": {"at": "x", "dir": elsewhere.display().to_string()}}});
+    fs::write(rec_file(&w), rec.to_string()).unwrap();
+    inst(&w, &["uninstall", "--yes", "--force"], &[]);
+    assert!(elsewhere.join("mine.txt").exists());
 }
 
 #[test]
