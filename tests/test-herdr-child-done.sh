@@ -28,6 +28,7 @@ check() {
 }
 run() { : >"$STUB_LOG"; echo "$1" >"$STUB_GET_JSON"; printf '%s' "$2" | bash "$HOOK"; }
 sent() { [[ -s "$STUB_LOG" ]]; }
+nosent() { [[ ! -s "$STUB_LOG" ]]; }
 
 CHILD='{"parent":"t2k","name":"cb-bg"}'
 IDLE='{"hook_event_name":"Stop","background_tasks":[],"session_crons":[]}'
@@ -37,16 +38,16 @@ run "$CHILD" "$IDLE"; sent && grep -q '^t2k .*hc read t9 (name: cb-bg)' "$STUB_L
 run '{"parent":"t2k"}' "$IDLE"; sent && grep -q 'hc read t9$' "$STUB_LOG"; check "unnamed child: address only" $?
 
 echo "quiet"
-run "$CHILD" '{"hook_event_name":"Stop","background_tasks":[{"id":"a","type":"shell"}],"session_crons":[]}'; ! sent; check "background task pending: no send" $?
-run "$CHILD" '{"hook_event_name":"Stop","background_tasks":[],"session_crons":[{"id":"c"}]}'; ! sent; check "cron pending: no send" $?
-run "$CHILD" '{"hook_event_name":"Stop"}'; ! sent; check "payload without the arrays: no send" $?
-run '{"parent":null,"name":"x"}' "$IDLE"; ! sent; check "no parent (top-level): no send" $?
-run '{}' "$IDLE"; ! sent; check "parent field absent: no send" $?
-run "$CHILD" '{"hook_event_name":"SubagentStop","background_tasks":[],"session_crons":[]}'; ! sent; check "SubagentStop: no send" $?
-run "$CHILD" 'not json'; ! sent; check "bad stdin: no send, exit 0" $?
-HERDR_NO_CHILD_ALERT=1 run "$CHILD" "$IDLE"; ! sent; check "opt-out env: no send" $?
-(unset HC_TERMINAL_ID; run "$CHILD" "$IDLE"; ! sent); check "HC_TERMINAL_ID unset: no send" $?
-(HERDR_BG_HC=/nonexistent run "$CHILD" "$IDLE"; ! sent); check "missing hc: no send, exit 0" $?
+run "$CHILD" '{"hook_event_name":"Stop","background_tasks":[{"id":"a","type":"shell"}],"session_crons":[]}'; nosent; check "background task pending: no send" $?
+run "$CHILD" '{"hook_event_name":"Stop","background_tasks":[],"session_crons":[{"id":"c"}]}'; nosent; check "cron pending: no send" $?
+run "$CHILD" '{"hook_event_name":"Stop"}'; nosent; check "payload without the arrays: no send" $?
+run '{"parent":null,"name":"x"}' "$IDLE"; nosent; check "no parent (top-level): no send" $?
+run '{}' "$IDLE"; nosent; check "parent field absent: no send" $?
+run "$CHILD" '{"hook_event_name":"SubagentStop","background_tasks":[],"session_crons":[]}'; nosent; check "SubagentStop: no send" $?
+run "$CHILD" 'not json'; nosent; check "bad stdin: no send, exit 0" $?
+HERDR_NO_CHILD_ALERT=1 run "$CHILD" "$IDLE"; nosent; check "opt-out env: no send" $?
+(unset HC_TERMINAL_ID; run "$CHILD" "$IDLE"; nosent); check "HC_TERMINAL_ID unset: no send" $?
+(HERDR_BG_HC=/nonexistent run "$CHILD" "$IDLE"; nosent); check "missing hc: no send, exit 0" $?
 
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]
