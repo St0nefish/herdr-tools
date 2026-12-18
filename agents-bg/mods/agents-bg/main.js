@@ -5,7 +5,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -127,6 +127,11 @@ export default class Agents extends View {
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
     cx.timer.every(30000, (cx) => cx.notify());
+    // terminals() leaves status_ms null, so a child terminal's status change time comes from `hc get`.
+    this.sm = new Map();
+    this.need = new Set();
+    this.fetching = false;
+    cx.timer.every(4000, (cx) => this.refreshSm(cx));
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -170,16 +175,52 @@ export default class Agents extends View {
     return this.changed[a.address]?.at ?? 0;
   }
 
+  // status_ms of working terminals that carry a bg label, read with `hc get` (render() fills `need`).
+  refreshSm(cx) {
+    if (this.fetching || !this.need.size) return;
+    this.fetching = true;
+    const addrs = [...this.need];
+    cx.spawn(async (cx) => {
+      let changed = false;
+      try {
+        for (const addr of addrs) {
+          try {
+            const r = await hc(["get", addr, "--json"]);
+            const ms = JSON.parse(r.stdout)?.status_ms;
+            if (Number.isFinite(ms) && this.sm.get(addr) !== ms) { this.sm.set(addr, ms); changed = true; }
+          } catch {}
+        }
+      } finally {
+        this.fetching = false;
+      }
+      if (changed) cx.notify();
+    });
+  }
+
   // Idle or done with background work is "waiting". Working with the status word unchanged since
   // the hook wrote the label (agent.since <= at; since is the core status_ms, which terminals() leaves null)
   // means only background tasks run: "bgwork".
   // A live turn moves it past `at`; blocked ignores the label.
   eff(a) {
-    const bg = this.bgOf(a.address);
-    if (!bg) return a.status;
-    if (a.status === "idle" || a.status === "done") return "waiting";
-    if (a.status === "working" && a.since != null && a.since <= bg.at) return "bgwork";
-    return a.status;
+    return this.effOf(a.address, a.status, a.since);
+  }
+
+  // A child terminal's state by the same rules; its change time is a.since if it is an agent too, else status_ms from hc get.
+  kidEff(k) {
+    const base = kidStatus(k, this.listed);
+    return this.effOf(k.address, base === "done" ? "idle" : base, this.agentSince?.get(k.address));
+  }
+
+  effOf(addr, status, since) {
+    const bg = this.bgOf(addr);
+    if (!bg) return status;
+    if (status === "idle" || status === "done") return "waiting";
+    if (status === "working") {
+      const ms = since ?? this.sm.get(addr);
+      if (ms == null) this.need.add(addr);
+      else if (ms <= bg.at) return "bgwork";
+    }
+    return status;
   }
 
   bgOf(addr) {
@@ -214,10 +255,10 @@ export default class Agents extends View {
 
   // The tree connector cells in front of a row; dashed for background items.
   connectors(t, lines, dashed = false) {
-    return lines.map((l) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
+    return lines.map((l, i) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
       .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
       .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))
-      .when(dashed && Boolean(l), (el) => el.border_color(t.border)));
+      .when(dashed && Boolean(l) && i === lines.length - 1, (el) => el.border_color(t.border)));
   }
 
 
@@ -265,7 +306,7 @@ export default class Agents extends View {
 
   subRow(t, s, shown, compact) {
     const k = s.t;
-    const st = kidStatus(k, this.listed);
+    const st = this.kidEff(k);
     const pic = icon(k.program, 14, t.foreground);
     const on = k.address === shown;
     return h_flex()
@@ -310,6 +351,8 @@ export default class Agents extends View {
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const all = terminals();
     this.bgs = new Map();
+    this.need = new Set();
+    this.agentSince = new Map(list.map((a) => [a.address, a.since]));
     for (const term of all) {
       const bg = parseBg(term);
       if (bg) this.bgs.set(term.address, bg);
@@ -326,7 +369,7 @@ export default class Agents extends View {
     for (const a of list) tabCounts.set(a.tab, (tabCounts.get(a.tab) ?? 0) + 1);
     const byPriority = sort.id === "priority";
     // A helper's done is its own row's news: it doesn't pull a working parent out of Working.
-    const kidRank = (k) => { const s = kidStatus(k, this.listed); return RANK[s === "done" ? "idle" : s] ?? 0; };
+    const kidRank = (k) => { const s = this.kidEff(k); return RANK[s === "done" ? "idle" : s] ?? 0; };
     const urgency = new Map(list.map((a) => [a.address, Math.max(this.rank(a), ...this.tree(all, a.address).map((s) => kidRank(s.t)))]));
     const rankOf = (a) => urgency.get(a.address);
     if (byPriority) list = [...list].sort((x, y) => rankOf(y) - rankOf(x) || this.since(y) - this.since(x) || y.seq - x.seq);
@@ -335,30 +378,40 @@ export default class Agents extends View {
     list = [...pinned, ...rest];
     setAgentOrder(list.map((a) => a.address));
 
-    const withKids = (a, i) => {
-      let subs = collapsed ? [] : this.tree(all, a.address);
-      const bg = collapsed ? null : this.bgOf(a.address);
-      const r = row(a, i, subs);
-      if (this.folded.has(a.address)) return [r];
-      // Background items follow the hc children on the same tree: the children's top-level
-      // connector (└ or blank) turns into ├ or │ when items come after them.
-      if (bg && subs.length) subs = subs.map((s) => ({ ...s, lines: [s.lines[0] === "└" ? "├" : s.lines[0] === "" ? "│" : s.lines[0], ...s.lines.slice(1)] }));
+    // Rows under `addr`: its live child terminals (each followed by its own subtree), then its own
+    // background items, all on one set of connector lines. `lead` is the connector cells above.
+    const under = (addr, lead) => {
+      const kids = all.filter((k) => k.parent === addr && k.state === "live");
+      const bg = this.bgOf(addr);
       const shownItems = bg ? bg.items.slice(0, MAX_BG_ROWS) : [];
       const hidden = bg ? bg.items.length - shownItems.length : 0;
       const moreRow = bg && (hidden > 0 || bg.truncated);
-      const bgRows = shownItems.map((k, n) => this.bgRow(t, a, k, bg, now, [n === shownItems.length - 1 && !moreRow ? "└" : "├"]));
+      const nBg = shownItems.length + (moreRow ? 1 : 0);
+      const out = kids.flatMap((k, i) => {
+        const last = i === kids.length - 1 && nBg === 0;
+        return [this.subRow(t, { t: k, lines: [...lead, last ? "└" : "├"] }, shown, byPriority), ...under(k.address, [...lead, last ? "" : "│"])];
+      });
+      const owner = { address: addr };
+      shownItems.forEach((k, n) => out.push(this.bgRow(t, owner, k, bg, now, [...lead, n === nBg - 1 ? "└" : "├"])));
       if (moreRow) {
-        bgRows.push(h_flex().pl(39).pr(8).h(26).flex_none().items_center().text_size(11.5).text_color(t.dim)
-          .children(this.connectors(t, ["└"], true))
+        out.push(h_flex().pl(39).pr(8).h(26).flex_none().items_center().text_size(11.5).text_color(t.dim)
+          .children(this.connectors(t, [...lead, "└"], true))
           .child(hidden > 0 ? `+${hidden} more${bg.truncated ? "…" : ""}` : "more…"));
       }
-      return [r, ...subs.map((s) => this.subRow(t, s, shown, byPriority)), ...bgRows];
+      return out;
+    };
+
+    const withKids = (a, i) => {
+      const subs = collapsed ? [] : this.tree(all, a.address);
+      const r = row(a, i, subs);
+      if (collapsed || this.folded.has(a.address)) return [r];
+      return [r, ...under(a.address, [])];
     };
 
     // The fold chevron; folded, the count too, colored by the most urgent one.
     const fold = (a, subs) => {
-      const nbg = this.bgOf(a.address)?.items.length ?? 0;
-      const sts = subs.map((s) => kidStatus(s.t, this.listed));
+      const nbg = (this.bgOf(a.address)?.items.length ?? 0) + subs.reduce((n, s) => n + (this.bgOf(s.t.address)?.items.length ?? 0), 0);
+      const sts = subs.map((s) => this.kidEff(s.t));
       if (nbg) sts.push("waiting");
       const top = sts.reduce((m, s) => ((RANK[s] ?? 0) > (RANK[m] ?? 0) ? s : m), null);
       const open = !this.folded.has(a.address);

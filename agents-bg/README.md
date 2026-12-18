@@ -21,6 +21,7 @@ In `~/.config/herdr-app/layouts/main-bg.json` set the Agents block's content to 
 
 - `herdr-app check` passes; the stranded-timer warning is inherited from the shipped mods.
 - Waiting icon (idle/done agent with items), orbit icon (working, `agent.since <= bg.at`), normal spinner when `since > at`.
+- Recursion: a child terminal (working, label `bg`, `status_ms <= at`) shows the orbit and its own items nested under it, followed by the parent's own items (live window, real hc child with a real label).
 - Tree rows under the agent with connectors, type glyphs, ages, fold chevron, stale dimming; real child terminal trees unchanged.
 
 ## Not verified
@@ -28,5 +29,6 @@ In `~/.config/herdr-app/layouts/main-bg.json` set the Agents block's content to 
 - Priority sort "Waiting" section (the shared sort was left alone).
 - Rail mode, pins with bg items, `setAgentOrder` navigation, the 6-row cap with "+N more" and `truncated`.
 - Use inside a cloned layout (no layout switch).
+- Child terminals' change time comes from `hc get` (polled every 4 s), because `terminals()` has `status_ms` null; spinner until the first answer, and a remote child costs an `hc get` per poll. Not tested: a done/idle child with items, deeper than one level, folded counts with nested items, parent-Waiting-from-child in priority sort.
 - Real hook output: only fabricated labels. The orbit rule uses `agents()[].since` as `status_ms`; not checked against a real session that is running only background tasks.
 - No preview.png for either mod.

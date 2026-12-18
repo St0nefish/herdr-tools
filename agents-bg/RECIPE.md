@@ -13,7 +13,8 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - An **orbit** icon for an agent that reads `working` but only runs background tasks: a faint ring with a dot orbiting
   every 2.6 s, in the accent color. It is not the working spinner (900 ms arc, working color) and not the idle ring.
 - Under an agent, after its real child terminals, one tree row per background task or cron, joined to the same
-  connector lines. Each has a 14 px type glyph (shell, monitor, subagent, clock for crons, dot for others),
+  connector lines. Every child terminal, at any depth, shows its own items directly beneath it (one level deeper),
+  after its own children and before its next sibling. Each has a 14 px type glyph (shell, monitor, subagent, clock for crons, dot for others),
   muted text (desc, or the schedule, or "wakeup"), and its age on the right. No program icon, no hover, no click.
   Real child terminals keep their icon, brighter text and click-to-peek.
 - At most 6 items, then a last row "+N more". The label's `truncated: true` adds an ellipsis.
@@ -27,8 +28,11 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - Status per agent: blocked ignores the label. idle or done with items: waiting. `working` with items and
   `agent.since <= bg.at`: orbit, in Waiting (the hook writes the label after the turn ends; a live turn moves `since` past `at`).
   Otherwise the normal state, with bg rows still shown. (`since` from `agents()` is the core's `status_ms`;
-  `terminals()` leaves `status_ms` null.)
-- The chevron folds helpers and background rows together; folded it shows the count (hc children plus bg items), colored by the most urgent.
+  `terminals()` leaves `status_ms` null.) Child terminals follow the same rules; unless they are agents too they have no
+  `since`, so the mod reads their `status_ms` with `hc get <addr> --json` every 4 s (only for working terminals carrying a
+  label) and shows the plain spinner until the first answer.
+- A top-level row's section counts its descendants: a child that is waiting or orbiting makes an idle parent read Waiting.
+- The chevron folds helpers and background rows together; folded it shows the count (hc children plus bg items, including children's), colored by the most urgent.
 - `setAgentOrder` still gets the displayed order; rail mode shows only the status glyphs.
 - Sort menu popup opens `agents-bg`, not `agents`.
 
