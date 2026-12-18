@@ -8,10 +8,13 @@
 # St0nefish/herdr-kit), HERDR_KIT_BIN_DIR, HERDR_KIT_BASE_URL (a mirror holding the release files; skips gh).
 # Download: `gh release download` when gh is installed and logged in (works for a private repo), otherwise the public
 # release URL (works once the repo or its releases are public).
-param(
-  [switch]$AddToPath,
-  [Parameter(ValueFromRemainingArguments = $true)][string[]]$InstallArgs
-)
+# No param() block: a declared parameter set would make PowerShell try to bind `--dry-run` and the like as its own
+# parameters. -AddToPath is picked out by hand; every other argument goes to `herdr-kit install` unchanged.
+$AddToPath = $false
+$InstallArgs = @()
+foreach ($a in $args) {
+  if ("$a" -ieq '-AddToPath') { $AddToPath = $true } else { $InstallArgs += "$a" }
+}
 $ErrorActionPreference = 'Stop'
 $repo = if ($env:HERDR_KIT_REPO) { $env:HERDR_KIT_REPO } else { 'St0nefish/herdr-kit' }
 $version = if ($env:HERDR_KIT_VERSION) { $env:HERDR_KIT_VERSION } else { 'latest' }

@@ -24,20 +24,21 @@ Both do nothing outside an hc terminal. `pi-worker` clears the environment and h
 
 ## Install
 
-Any of these, from a clone of the repo (each loads the extension once; do not combine them):
+Any of these (each loads the extension once; do not combine them). The first needs only the `herdr-kit` binary,
+which carries a copy of the extension; the others need a clone:
 
 ```bash
-node tools/install.mjs --only pi-extension          # copies the file into <pi agent dir>/extensions (any OS)
+herdr-kit install --only pi-extension --yes        # copies the file into <pi agent dir>/extensions (any OS)
 pi install "$PWD"                                   # registers the clone as a pi package (package.json pi.extensions)
 pi -e "$PWD/pi/herdr-kit.ts" "task"                 # one run only
 ```
 
-The pi agent dir is `~/.pi/agent` (`PI_CODING_AGENT_DIR` overrides). The copy does not follow `git pull`: run the
-installer again with `--update`. `pi install <path>` loads the file from the clone, so it follows `git pull`
+The pi agent dir is `~/.pi/agent` (`PI_CODING_AGENT_DIR` overrides). The copy does not follow `git pull` or a new
+`herdr-kit`: run the installer again with `--update`. `pi install <path>` loads the file from the clone, so it follows `git pull`
 (verified with pi 1.10.0 from a local path; `pi install git:github.com/St0nefish/herdr-kit` is the same package from
 GitHub, not tried: the repo is private). Two of them at once (or `-e` with an installed copy) load the extension twice
-and the parent gets two alerts; `pi -ne -e <file>` loads only the given one. Uninstall: `node tools/install.mjs
-uninstall --only pi-extension` or `pi remove <path>`, then `/reload`.
+and the parent gets two alerts; `pi -ne -e <file>` loads only the given one. Uninstall: `herdr-kit
+uninstall --only pi-extension --yes` or `pi remove <path>`, then `/reload`.
 
 ## Verified (real pi 1.10.0 children under herdr, parent = a Claude session)
 

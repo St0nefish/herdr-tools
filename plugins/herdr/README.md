@@ -9,13 +9,13 @@ claude plugin marketplace add St0nefish/herdr-kit --scope user   # private repo:
 claude plugin install herdr@herdr-kit --scope user
 ```
 
-Or `node tools/install.mjs` from a clone (README.md at the repo root). Runs on Linux, macOS and Windows: the hooks are
-Node scripts (`node` 20 or newer on the PATH Claude Code sees; the native Claude Code installer ships no Node). No
-`bash`, `jq` or other tools. Real payload samples from Claude Code 2.1.352 are in `tests/fixtures/`.
+Or `herdr-kit install` (README.md at the repo root). The plugin holds no code: its hooks run the `herdr-kit` binary,
+which must be on the PATH Claude Code starts with. Runs on Linux, macOS and Windows; no Node, `bash`, `jq` or other
+tools. Real payload samples from Claude Code 2.1.352 are in `tests/fixtures/`.
 
 ## How it works
 
-`scripts/herdr-bg-report.mjs` runs on three hook events (exec form: `node <script>`, no shell):
+`herdr-kit hook bg-report` runs on three hook events (exec form: `"command": "herdr-kit"` with `args`, no shell):
 
 | Event | Action |
 |-------|--------|
@@ -32,11 +32,12 @@ taken over after 15 s) across its read and write, and skips the write when the l
 
 `UserPromptSubmit` deliberately does not clear the label: wake-ups from background tasks fire it while tasks remain. If
 both arrays are empty the label is removed. A payload without either array is not "nothing running": the hook then
-leaves the label alone and records a drift marker that `node tools/doctor.mjs` reports (Claude Code changed its payload).
+leaves the label alone and records a drift marker that `herdr-kit doctor` reports (Claude Code changed its payload).
 
 The hook does nothing (exit 0, no output) when `HC_TERMINAL_ID` is unset or not a plain terminal address, `hc` is
-missing, or anything fails. It never affects the session. Without `node` on the PATH the hooks cannot start at all:
-no label and no alert, and Claude Code may show a hook error (not tested); `node tools/doctor.mjs` checks for `node`.
+missing, or anything fails. It never affects the session. Without `herdr-kit` on the PATH the hooks cannot start at
+all: no label and no alert. Claude Code 2.1.352 shows nothing and records no hook error for the async `Stop` hooks in
+that case (checked live), so `herdr-kit doctor` is where you find out: it fails when `herdr-kit` is not on the PATH.
 
 Environment: `HERDR_BG_HC` overrides the hc program (default `hc`, used by tests), `HERDR_BG_SHOW_COMMAND=1` shows a
 task's command line when it has no description (off by default: command lines can carry tokens).
@@ -76,7 +77,7 @@ should not treat a missing refresh as proof the work is still running.
 
 ## Child completion alert
 
-`scripts/herdr-child-done.mjs` (Stop hook): when a session that has a parent terminal has really finished, it sends the
+`herdr-kit hook child-done` (Stop hook): when a session that has a parent terminal has really finished, it sends the
 parent one line (`hc send <parent> …`) naming the child and pointing at `hc read <child>`. `hc` itself pushes only
 blocked/error/exit, so a plain finish is otherwise silent, and a session waiting only on a cron looks finished.
 
@@ -94,7 +95,8 @@ What the parent gets, and when:
   is not a plain address. Top-level sessions (no parent) do nothing.
 - A parent on another machine (`machine/t7`) is told `hc read <machine>/t9`: the child's own address names a different
   terminal there.
-- The send runs detached: `hc send` waits up to 60 s for the parent's unfinished draft, and the hook returns at once.
+- The send runs detached (a new session on Unix; on Windows a detached process with no console that does not hold the
+  hook's output pipes open): `hc send` waits up to 60 s for the parent's unfinished draft, and the hook returns at once.
 
 The child's address and name are cut to `A-Za-z0-9/_-` and `a-z0-9_-` (32 chars) before they are typed. A one-shot
 cron holds the alert until it has fired and its follow-up turn has ended (checked live). Opt out with
@@ -102,7 +104,7 @@ cron holds the alert until it has fired and its follow-up turn has ended (checke
 
 ## Stuck-session poker
 
-`scripts/herdr-stuck-watch.mjs` finds sessions whose background work has run too long (a hung monitor, a shell in an
+`herdr-kit watch` finds sessions whose background work has run too long (a hung monitor, a shell in an
 infinite loop) and asks them to check. It reads each live terminal's `bg` label via `hc get` (`hc ls --json` carries no
 labels), and for any task older than `HERDR_STUCK_AFTER_MIN` (30) types a prompt into that session (`hc send`): check
 each item, stop what is hung, otherwise reply `ok`. It repeats every `HERDR_STUCK_EVERY_MIN` (30), at most
@@ -115,12 +117,12 @@ failed `hc get` keeps the previous count; each `hc` call is killed after 75 s (`
 whose send failed or timed out is not counted.
 
 ```bash
-node herdr-stuck-watch.mjs start     # hidden hc terminal "stuck-watch", outlives its parent; runs a stable copy
-node herdr-stuck-watch.mjs status | stop | restart | once | run | config
+herdr-kit watch start     # hidden hc terminal "stuck-watch" running `herdr-kit watch run`; outlives its parent
+herdr-kit watch status | stop | restart | once | run | config
 ```
 
 `config` prints the effective settings as JSON, with any lines of the settings file it ignored. `start` stops a watcher
-from the bash version of this kit first, if one runs.
+from the bash or Node versions of this kit first, if one runs.
 
 Long `pi` runs (task type `turn`, written by `pi/herdr-kit.ts`) get one extra step at escalation: the parent message says
 `hc interrupt <t>` stops the running tool call, and with `HERDR_STUCK_INTERRUPT=1` (off by default) the watcher does that
@@ -142,11 +144,10 @@ never run; the numeric ones must be whole numbers, else the default is used, and
 names a program the watcher runs.
 
 It is not started automatically: run `start` yourself, and again after a reboot (the terminal is not recovered: hc would
-bring it back as a plain shell, since the watcher reports no resume command). `start` copies the watcher and its library
-to a stable folder and runs that copy under the same `node`, because the plugin cache path is versioned and old versions
-are deleted: `~/.local/share/herdr-kit/watcher/` on Linux (`$XDG_DATA_HOME`), `~/Library/Application
-Support/herdr-kit/watcher/` on macOS, `%LOCALAPPDATA%\herdr-kit\watcher\` on Windows. After a plugin update, `restart`
-picks up the new copy. `status` checks that the terminal named `stuck-watch` really runs the watcher.
+bring it back as a plain shell, since the watcher reports no resume command). `start` runs this binary by its full path.
+After replacing the binary, `restart` (on Windows the running copy keeps the old file until then). `status` checks that
+the terminal named `stuck-watch` really runs `herdr-kit watch run`. Uninstalling removes the stable copy the Node
+version kept in `<data dir>/herdr-kit/watcher/`, if the install record names it.
 
 Privacy: task descriptions are stored in the hc label (`~/.local/state/herdr-core`, mode 600), and up to 40 characters
 of each go into pokes, the parent message and the watcher's own output (and the notification, if opted in).

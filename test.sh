@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The local check before a commit: cargo fmt --check, clippy (warnings are errors), cargo test, then whatever of
-# these tools is installed: node (the JS tests of the agents-bg mod and the pi extension, which run inside Herdr and
+# these tools is installed: cargo deny, node (the JS tests of the agents-bg mod and the pi extension, which run inside Herdr and
 # pi; optional), shellcheck, rumdl, claude plugin validate, herdr-app check on both mods. A missing optional tool is
 # reported as SKIPPED. A shipped Herdr mod that changed (check-upstream) is a warning, not a failure.
 # Exit nonzero on any failure.
@@ -20,6 +20,13 @@ echo "== cargo clippy --all-targets -- -D warnings"
 cargo clippy --quiet --all-targets -- -D warnings || fail "cargo clippy"
 echo "== cargo test"
 cargo test --quiet || fail "cargo test"
+
+if cargo deny --version >/dev/null 2>&1; then
+  echo "== cargo deny check"
+  cargo deny check || fail "cargo deny"
+else
+  skip "cargo deny (not installed)"
+fi
 
 if have node; then
   echo "== node --test (agents-bg mod, pi extension)"

@@ -1,0 +1,20 @@
+# cargo deny check: advisories, duplicate crates, licenses and sources of the dependencies.
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+
+[licenses]
+version = 2
+# Permissive licenses only. The herdr-kit crate itself is unpublished (publish = false) and skipped.
+allow = ["MIT", "Apache-2.0", "Zlib"]
+private = { ignore = true }
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

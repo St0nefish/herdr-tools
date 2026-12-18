@@ -12,9 +12,11 @@ copilot plugin install herdr-copilot@herdr-kit
 
 From a clone: `copilot plugin marketplace add <path to the clone>` (verified on Copilot CLI 1.0.124). A plugin from a
 local marketplace folder is loaded live from that folder, not copied: `git pull` updates it, and deleting the clone
-breaks it. Or run `node tools/install.mjs` (README.md at the repo root). Needs `node` 20 or newer on the PATH Copilot
-sees. Copilot runs the hook's `bash` command on Linux and macOS and its `powershell` command on Windows; both start
-`node` on `scripts/herdr-copilot.mjs`, so neither bash nor PowerShell does any work.
+breaks it. Or run `herdr-kit install` (README.md at the repo root). The plugin holds no code: needs the `herdr-kit`
+binary on the PATH Copilot starts with. Copilot runs the hook's `bash` command on Linux and macOS and its `powershell`
+command on Windows; both are just `herdr-kit hook copilot <event>`, so neither shell does any work. Without `herdr-kit`
+on the PATH nothing happens: Copilot CLI 1.0.129 shows nothing and logs nothing (checked live); `herdr-kit doctor`
+fails in that case.
 
 ## How it works
 
@@ -36,8 +38,8 @@ work, and write the label from it:
 A finished shell or subagent while the session is idle rewrites the label at once. Shells become tasks of type `shell`
 (id `shell-<N>`, desc from the tool call's description, else `background shell`), subagents type `subagent` with
 `agent_type`. A subagent's own turns arrive as `agentStop`/`userPromptSubmitted` with its id as `sessionId`; they are
-ignored. Copilot hooks block the session, so each hook is one `node` start, one lock and at most one `hc label`
-(about 30 ms on Linux); the parent alert (several `hc` calls and an `hc send` that can wait a minute) runs in a detached
+ignored. Copilot hooks block the session, so each hook is one `herdr-kit` start (well under 1 ms on Linux), one lock
+and at most one `hc label`; the parent alert (several `hc` calls and an `hc send` that can wait a minute) runs in a detached
 process. Tool hooks are limited to the tools above by a `matcher`.
 
 The parent alert follows the Claude rules (`plugins/herdr/README.md`, "Child completion alert"): only to an agent parent,
@@ -52,7 +54,7 @@ not while a child terminal of ours works, not when this turn already ran `hc sen
 - Claude Code event names (`Stop`, `PostToolUse`) also work in Copilot but carry Claude field names; the plugin uses
   Copilot's own names only.
 - An async shell result without a `shellId` (a Copilot change) is not tracked and records a drift marker that
-  `node tools/doctor.mjs` reports.
+  `herdr-kit doctor` reports.
 
 ## Settings
 
@@ -60,7 +62,11 @@ not while a child terminal of ours works, not when this turn already ran `hc sen
 line), `HERDR_COPILOT_TTL_H` (6), `HERDR_COPILOT_CAPTURE=<file>` (append every hook payload to that file, for
 debugging; payloads hold your prompts and tool output, so leave it off).
 
-## Verified (Copilot CLI 1.0.124, model Copilot Fusion, Linux, `--plugin-dir`)
+## Verified (Copilot CLI 1.0.124 with the Node hooks; 1.0.129 with `herdr-kit`; model Copilot Fusion, Linux, `--plugin-dir`)
+
+With `herdr-kit` (1.0.129): `sleep 20` started async showed as `shell-0` in the label while it ran and was removed
+when it finished; the agent's first "done" (shell still running) sent no alert, and the parent stand-in got exactly one
+alert after the shell ended. With the Node hooks (1.0.124):
 
 - `sleep 20` started async plus one subagent: the label showed the shell while it ran and was removed when it finished;
   the parent (an agent stand-in) got exactly one alert, after the shell ended, none while it ran.
