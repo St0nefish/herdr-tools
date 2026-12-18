@@ -32,7 +32,7 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
   `terminals()` leaves `status_ms` null.) Child terminals follow the same rules; unless they are agents too they have no
   `since`, so the mod reads their `status_ms` with `hc get <addr> --json` every 4 s (only for working terminals carrying a
   label and no `since`, top-level agents included; at most one request per terminal at a time, so an unreachable
-  machine holds up only its own terminals; skipped while the window is hidden; a `machine/t7` address works as is) and shows the plain
+  machine holds up only its own terminals; skipped while the window is hidden; a `machine/t7` address works as is, read every 16 s instead) and shows the plain
   spinner until the first answer. It re-reads on every tick, since a new turn moves `status_ms`, and forgets terminals
   that no longer need it.
 - A top-level row's section counts its descendants: a child that is waiting or orbiting makes an idle parent read Waiting.
@@ -66,10 +66,12 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
   writes the label before the status changes shows a spinner instead. A wake-up turn that keeps the status word
   `working` does not move `since`, so the orbit stays until that turn's `Stop` writes a new `at`.
 - A pi `turn` item (a long pi run, `pi/herdr-kit.ts`) is foreground work: it never makes the orbit, the pi keeps its spinner.
-- Labels with a `v` other than 1 are ignored.
+- Labels with a `v` other than 1 are ignored; a `v` above 1 also puts a one-line amber note at the top of the list
+  ("agents-bg needs an update"). The same note appears when `terminals()` stops carrying a `labels` object on agent
+  terminals, or `hc get --json` stops carrying `status_ms`: both are undocumented fields this mod depends on.
+- `tools/check-upstream.mjs` tells when the shipped `agents` mod (base copy in `upstream/`) has changed: re-merge then.
 - Tree connectors for items are drawn like helpers' (a `├`/`└` cell per row); they are not dashed, because dashed borders drew nothing.
-- `herdr-app check` prints a "stranded script tasks (1 cx.timer.every)" warning: check tears the mod down with its one
-  `init()` timer still registered. The shipped `agents` mod prints the same warning; harmless.
+- `init()` starts no timer under `herdr-app check` (`checking()`), so the check prints no stranded-timer warning.
 
 ## Done when
 

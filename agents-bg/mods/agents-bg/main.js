@@ -5,7 +5,7 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout } from "herdr";
+import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, hc, openOverlay, closeOverlay, props, window, layout, checking } from "herdr";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -83,13 +83,19 @@ const MAX_BG_ROWS = 6;
 // Small type glyphs under mods/agents-bg/: anything else gets a plain dot.
 const TYPE_GLYPH = { shell: "shell", monitor: "monitor", subagent: "subagent", workflow: "subagent", teammate: "subagent", cron: "cron" };
 
+// The label schema this mod understands (plugins/herdr/README.md, "Label contract").
+const BG_SCHEMA = 1;
+
 // The terminal's `bg` label as {at, items, truncated}, or null: absent, invalid or empty means no background work.
+// A label from a newer schema gives {newer: v} instead, so the sidebar can say the mod needs an update.
 function parseBg(term) {
   try {
     const raw = term?.labels?.bg;
     if (typeof raw !== "string" || !raw) return null;
     const v = JSON.parse(raw);
-    if (!v || typeof v !== "object" || Array.isArray(v) || v.v !== 1) return null;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    if (Number.isFinite(v.v) && v.v > BG_SCHEMA) return { newer: v.v };
+    if (v.v !== BG_SCHEMA) return null;
     const str = (x) => (typeof x === "string" ? x : x == null ? "" : String(x));
     const num = (x) => (Number.isFinite(x) ? x : 0);
     const items = [];
@@ -132,6 +138,10 @@ export default class Agents extends View {
     this.inflight = new Set();
     // One timer: the shipped 30 s redraw (ages), and the 4 s status_ms poll in between.
     this.ticks = 0;
+    // Things this mod relies on that Herdr does not document; each shows a line at the top when it stops holding.
+    this.drift = new Set();
+    // herdr-app check runs init() for real: no timer there (it would be stranded when the check tears down).
+    if (checking()) return;
     cx.timer.every(4000, (cx) => {
       this.refreshSm(cx);
       if (++this.ticks % 8 === 0) cx.notify();
@@ -186,12 +196,20 @@ export default class Agents extends View {
     for (const addr of this.sm.keys()) if (!this.need.has(addr)) this.sm.delete(addr);
     if (!this.need.size || window()?.visible === false) return;
     // One request per terminal at a time; an unreachable machine holds up only its own terminals.
+    // A terminal on another machine is read every 4th tick (16 s): each read crosses the network.
     for (const addr of this.need) {
       if (this.inflight.has(addr)) continue;
+      if (addr.includes("/") && this.ticks % 4 !== 0) continue;
       this.inflight.add(addr);
       cx.spawn(async (cx) => {
         try {
-          const ms = JSON.parse((await hc(["get", addr, "--json"])).stdout)?.status_ms;
+          const got = JSON.parse((await hc(["get", addr, "--json"])).stdout);
+          // hc get always carries status_ms (null before the first report): a missing key means hc renamed it.
+          if (got && typeof got === "object" && !("status_ms" in got) && !this.drift.has("status_ms")) {
+            this.drift.add("status_ms");
+            cx.notify();
+          }
+          const ms = got?.status_ms;
           if (Number.isFinite(ms) && this.need.has(addr) && this.sm.get(addr) !== ms) { this.sm.set(addr, ms); cx.notify(); }
         } catch {} finally { this.inflight.delete(addr); }
       });
@@ -362,12 +380,21 @@ export default class Agents extends View {
     this.stuck = new Set();
     this.need = new Set();
     this.agentSince = new Map(list.map((a) => [a.address, a.since]));
+    let newer = 0;
     for (const term of all) {
       const sv = term?.labels?.stuck;
       if (sv != null && String(sv) !== "") this.stuck.add(term.address);
       const bg = parseBg(term);
-      if (bg) this.bgs.set(term.address, bg);
+      if (bg?.newer) newer = Math.max(newer, bg.newer);
+      else if (bg) this.bgs.set(term.address, bg);
     }
+    // An agent shown in a pane is a terminal Herdr placed, so it carries labels (herdr.space, herdr.tab): agents on
+    // screen but no labels object on any of their terminals means the field moved, and no background work would show.
+    const notes = [];
+    const agentTerms = all.filter((x) => this.listed.has(x?.address));
+    if (agentTerms.length > 0 && !agentTerms.some((x) => x?.labels && typeof x.labels === "object")) notes.push("terminals() has no labels field any more: background work cannot show");
+    if (newer) notes.push(`a bg label uses schema v${newer}, this mod reads v${BG_SCHEMA}: those rows are hidden`);
+    if (this.drift?.has("status_ms")) notes.push("hc get --json has no status_ms: the orbit icon cannot show");
     this.migratePins(all);
     const shown = focused()?.agent;
     const now = Date.now();
@@ -616,6 +643,10 @@ export default class Agents extends View {
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
             ),
         ),
+      )
+      .when(notes.length > 0 && !collapsed, (el) =>
+        el.child(div().id("ag-drift").mx(12).mb(6).px(8).py(4).rounded(6).bg((t.ansi3 ?? t.blocked) + "1a").text_size(11).text_color(t.foreground)
+          .child(`agents-bg needs an update (herdr-kit): ${notes.join("; ")}.`)),
       )
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),

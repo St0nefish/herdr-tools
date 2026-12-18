@@ -22,7 +22,7 @@ In `~/.config/herdr-app/layouts/main-bg.json` set the Agents block's content to 
 
 ## Verified (live window, as an overlay via `mod.open agents-bg`, fabricated labels, grouped-by-space sort)
 
-- `herdr-app check` passes; the stranded-timer warning is inherited from the shipped mods.
+- `herdr-app check` passes. `tests/test-agents-bg.sh` covers label parsing, the status rules and the drift probes in node.
 - Waiting icon (idle/done agent with items), orbit icon (working, `agent.since <= bg.at`), normal spinner when `since > at`.
 - Recursion: a child terminal (working, label `bg`, `status_ms <= at`) shows the orbit and its own items nested under it, followed by the parent's own items (live window, real hc child with a real label).
 - Tree rows under the agent with connectors, type glyphs, ages, fold chevron, stale dimming; real child terminal trees unchanged.
@@ -35,7 +35,7 @@ In `~/.config/herdr-app/layouts/main-bg.json` set the Agents block's content to 
 - Priority sort "Waiting" section (the shared sort was left alone).
 - Rail mode, pins with bg items, `setAgentOrder` navigation, the 6-row cap with "+N more" and `truncated`.
 - Use inside a cloned layout (no layout switch).
-- Child terminals' change time comes from `hc get` (polled every 4 s, re-read each tick), because `terminals()` has `status_ms` null; spinner until the first answer, and a remote child costs an `hc get` per poll. The per-tick re-read and the merged timer passed `herdr-app check` only, not a live window. Not tested: a done/idle child with items, deeper than one level, folded counts with nested items, parent-Waiting-from-child in priority sort.
+- Child terminals' change time comes from `hc get` (polled every 4 s, a remote one every 16 s, re-read each tick), because `terminals()` has `status_ms` null; spinner until the first answer, and a remote child costs an `hc get` per poll. The per-tick re-read and the merged timer passed `herdr-app check` only, not a live window. Not tested: a done/idle child with items, deeper than one level, folded counts with nested items, parent-Waiting-from-child in priority sort.
 - Real hook output: the window saw only fabricated labels. A real cron-only session (live, hook capture) is `done` with a
   label `{"v":1,"at":…,"tasks":[],"crons":[{"id":…,"schedule":"53 12 18 12 *","recurring":false}]}`, which `parseBg` reads as
   one cron item, so the row should read waiting; not looked at in the window. The orbit rule uses `agents()[].since` as `status_ms`; not checked against a real session that is running only background tasks.
