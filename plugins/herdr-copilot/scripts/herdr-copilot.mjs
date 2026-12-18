@@ -206,7 +206,8 @@ async function handle(event, p, tid) {
     if (clear) await hc(["label", tid, "bg="], { timeout: 2000 });
     else if (label) await hc(["label", tid, `bg=${labelValue(l, now)}`], { timeout: 2000 });
     if (event === "agentStop" && empty(l)) alertKey = `${l.main ?? ""}:${l.turn}`;
-  });
+    // Copilot kills a hook after its timeoutSec (5): wait for the lock at most 2.5 s.
+  }, { waitMs: 2500, staleMs: 8000, env });
 
   if (drift) await setDrift("copilot", drift, { env });
   if (alertKey && !env.HERDR_NO_CHILD_ALERT) {

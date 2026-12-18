@@ -37,7 +37,7 @@ A finished shell or subagent while the session is idle rewrites the label at onc
 (id `shell-<N>`, desc from the tool call's description, else `background shell`), subagents type `subagent` with
 `agent_type`. A subagent's own turns arrive as `agentStop`/`userPromptSubmitted` with its id as `sessionId`; they are
 ignored. Copilot hooks block the session, so each hook is one `node` start, one lock and at most one `hc label`
-(about 0.1 s); the parent alert (several `hc` calls and an `hc send` that can wait a minute) runs in a detached
+(about 30 ms on Linux); the parent alert (several `hc` calls and an `hc send` that can wait a minute) runs in a detached
 process. Tool hooks are limited to the tools above by a `matcher`.
 
 The parent alert follows the Claude rules (`plugins/herdr/README.md`, "Child completion alert"): only to an agent parent,
