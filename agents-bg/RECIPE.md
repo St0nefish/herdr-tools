@@ -41,7 +41,8 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - Sort menu popup opens `agents-bg`, not `agents`.
 - **stuck?**: a terminal (agent row or child-terminal row) whose hc label `stuck` is any non-empty string (the stuck-session watcher
   sets `stuck=<epoch ms>` after poking N times without the work ending, and removes it when the work ends) gets a small amber
-  `stuck?` chip (theme `ansi3`) just before its status icon, and its items' age text turns amber. It does not change the row's section,
+  `stuck?` chip (theme `ansi3`, ansi3 border; its text, the ages and the rail dot use the foreground color instead where ansi3 is
+  under 3:1 against the chrome, e.g. bright yellow on a light theme) just before its status icon, and its items' age text turns amber. It does not change the row's section,
   but within Waiting (priority sort only) stuck rows sort first. In rail mode a 5 px amber dot replaces the chip.
 
 ## Built from
