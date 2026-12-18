@@ -7,14 +7,14 @@ subagents, so there is no `bg` inventory to mirror.
 
 - **Parent alert.** When pi has really stopped (`agent_settled`, not aborted) and the terminal has a parent hc terminal, it
   sends the parent one line: `finished with nothing left running. Result: hc read <t> (name: <n>)`. Same message and the
-  same sanitizing as `plugins/herdr/scripts/herdr-child-done.mjs`, and its rules (only an agent parent; a parent on
+  same sanitizing as `herdr-kit hook child-done`, and its rules (only an agent parent; a parent on
   another machine is told `hc read <machine>/<t>`). `HERDR_NO_CHILD_ALERT=1` silences it. Two cases send nothing, because
   the parent would hear twice or be told something false: the run already reported itself (a bash tool call
   `hc send <parent address or name> ...`, the way `hc` asks children to report), or a child terminal of this pi is still
   `working` or `blocked` (`hc ls --json`; when that child ends and pi settles again, the alert comes then).
 - **Long-run label.** A run that lasts longer than `HERDR_PI_LONG_MIN` minutes (default 10) is mirrored into the `bg` label
   (one task, type `turn`, `since` = when the run began). The `agents-bg` sidebar shows it and
-  `plugins/herdr/scripts/herdr-stuck-watch.mjs` can poke it. The label is removed when the run ends (label writes are
+  `herdr-kit watch` can poke it. The label is removed when the run ends (label writes are
   queued, so a write and the clear after it cannot land out of order). A non-numeric `HERDR_PI_LONG_MIN` means 10.
 - **Drift warning.** Both features hang on pi's `agent_start` and `agent_settled` events. If a pi update stops sending
   either (a turn starts outside any activity, or new input arrives while an ended activity never settled), the extension
