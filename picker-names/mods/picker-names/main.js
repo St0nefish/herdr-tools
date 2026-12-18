@@ -72,8 +72,8 @@ const clean = (s) =>
     .replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "")
     .replace(/^\[ [!.] \] /, "")
     .trim();
-function tabLabel(tab) {
-  const ps = panes();
+// `ps`: one panes() read for every tab (each read copies the whole list into JS).
+function tabLabel(tab, ps) {
   const lead =
     ps.find((p) => p.tab === tab.id && p.program?.agent) ??
     ps.find((p) => p.tab === tab.id);
@@ -146,6 +146,7 @@ export default class Picker extends View {
     const f = this.filter.toLowerCase();
     const all = agents();
     const live = terminals().filter((x) => x.state === "live");
+    const ps = panes();
     const teamOf = (addrs) => {
       let n = 0;
       const walk = (a) =>
@@ -159,7 +160,7 @@ export default class Picker extends View {
       const ctxs = w.tabs
         .map((ctx) => {
           const mine = all.filter((a) => a.tab === ctx.id);
-          return { w, ctx, mine, team: teamOf(mine.map((a) => a.address)) };
+          return { w, ctx, mine, team: teamOf(mine.map((a) => a.address)), label: tabLabel(ctx, ps) };
         })
         .filter(
           (c) =>
@@ -167,7 +168,7 @@ export default class Picker extends View {
             [
               w.name,
               c.ctx.name,
-              tabLabel(c.ctx),
+              c.label,
               ...c.mine.map((a) => a.program?.name ?? ""),
             ]
               .join(" ")
@@ -366,7 +367,7 @@ export default class Picker extends View {
             .truncate()
             .text_color(t.foreground)
             .when(here, (d) => d.font_semibold())
-            .child(tabLabel(r.ctx)),
+            .child(r.label),
         )
         .when(r.ctx.status === "blocked", (el) =>
           el.child(

@@ -30,7 +30,9 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
   Otherwise the normal state, with bg rows still shown. (`since` from `agents()` is the core's `status_ms`;
   `terminals()` leaves `status_ms` null.) Child terminals follow the same rules; unless they are agents too they have no
   `since`, so the mod reads their `status_ms` with `hc get <addr> --json` every 4 s (only for working terminals carrying a
-  label) and shows the plain spinner until the first answer.
+  label, all in parallel, skipped while the window is hidden; a `machine/t7` address works as is) and shows the plain
+  spinner until the first answer. It re-reads on every tick, since a new turn moves `status_ms`, and forgets terminals
+  that no longer need it.
 - A top-level row's section counts its descendants: a child that is waiting or orbiting makes an idle parent read Waiting.
 - The chevron folds helpers and background rows together; folded it shows the count (hc children plus bg items, including children's), colored by the most urgent.
 - `setAgentOrder` still gets the displayed order; rail mode shows only the status glyphs.
@@ -41,7 +43,9 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - `mods/agents-bg/main.js`, `mod.json` (`place: none`), SVGs `orbit.svg`, `shell.svg`, `monitor.svg`, `subagent.svg`, `cron.svg`, `other.svg`
   (referenced as `svg("mods/agents-bg/<name>.svg")`, tinted by text color).
 - `herdr`: `agents`, `terminals` (labels), `panes`, `spaces`, `focused`, `run`, `theme`, `shared`, `setShared`, `setAgentOrder`, `openOverlay`.
-- Animation natively: `.spin(2600)` on the orbit svg, `.loop("opacity", ...)` on the waiting ring; no timers added.
+- Animation natively: `.spin(2600)` on the orbit svg, `.loop("opacity", ...)` on the waiting ring.
+- One timer, like the shipped mod: every 4 s it polls `status_ms` (when needed) and every 8th tick redraws for the ages
+  (the shipped 30 s redraw).
 - Reuses `mods/workspace-chrome/*.svg` (spinner, chevrons, pin) from the shipped app.
 - Needs the `bg` label producer (the `herdr` Claude Code plugin, `plugins/herdr` in this repo); without it the mod looks like the shipped Agents.
 
@@ -54,7 +58,8 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - The orbit rule needs the status word and the label written in that order by the hook; clock skew or a hook that
   writes the label before the status changes shows a spinner instead.
 - Tree connectors for items are drawn like helpers' (a `├`/`└` cell per row); they are not dashed, because dashed borders drew nothing.
-- `herdr-app check` prints a "stranded cx.timer.every" warning; it comes from the 30 s refresh timer in `init()`, inherited from the shipped mods, harmless.
+- `herdr-app check` prints a "stranded script tasks (1 cx.timer.every)" warning: check tears the mod down with its one
+  `init()` timer still registered. The shipped `agents` mod prints the same warning; harmless.
 
 ## Done when
 

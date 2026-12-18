@@ -126,12 +126,16 @@ export default class Agents extends View {
     if (!Array.isArray(this.pendingPins)) this.pendingPins = [];
     if (!this.pendingPins.length) localStorage.removeItem("pins");
     this.migratingPins = new Set();
-    cx.timer.every(30000, (cx) => cx.notify());
     // terminals() leaves status_ms null, so a child terminal's status change time comes from `hc get`.
     this.sm = new Map();
     this.need = new Set();
     this.fetching = false;
-    cx.timer.every(4000, (cx) => this.refreshSm(cx));
+    // One timer: the shipped 30 s redraw (ages), and the 4 s status_ms poll in between.
+    this.ticks = 0;
+    cx.timer.every(4000, (cx) => {
+      this.refreshSm(cx);
+      if (++this.ticks % 8 === 0) cx.notify();
+    });
   }
 
   // Stamps agents whose state changed. Done and idle count as one: looking at a
@@ -176,20 +180,24 @@ export default class Agents extends View {
   }
 
   // status_ms of working terminals that carry a bg label, read with `hc get` (render() fills `need`).
+  // Re-read on every tick while needed: a new turn moves status_ms, and a cached value would keep the orbit.
+  // Entries no longer needed are dropped, so the cache holds only what is on screen.
   refreshSm(cx) {
-    if (this.fetching || !this.need.size) return;
+    for (const addr of this.sm.keys()) if (!this.need.has(addr)) this.sm.delete(addr);
+    if (this.fetching || !this.need.size || window()?.visible === false) return;
     this.fetching = true;
     const addrs = [...this.need];
     cx.spawn(async (cx) => {
       let changed = false;
       try {
-        for (const addr of addrs) {
+        // In parallel: an unreachable machine's `hc get` waits for its timeout without holding up the rest.
+        await Promise.all(addrs.map(async (addr) => {
           try {
             const r = await hc(["get", addr, "--json"]);
             const ms = JSON.parse(r.stdout)?.status_ms;
-            if (Number.isFinite(ms) && this.sm.get(addr) !== ms) { this.sm.set(addr, ms); changed = true; }
+            if (Number.isFinite(ms) && this.need.has(addr) && this.sm.get(addr) !== ms) { this.sm.set(addr, ms); changed = true; }
           } catch {}
-        }
+        }));
       } finally {
         this.fetching = false;
       }
@@ -216,9 +224,9 @@ export default class Agents extends View {
     if (!bg) return status;
     if (status === "idle" || status === "done") return "waiting";
     if (status === "working") {
+      if (since == null) this.need.add(addr);
       const ms = since ?? this.sm.get(addr);
-      if (ms == null) this.need.add(addr);
-      else if (ms <= bg.at) return "bgwork";
+      if (ms != null && ms <= bg.at) return "bgwork";
     }
     return status;
   }
@@ -231,12 +239,12 @@ export default class Agents extends View {
     return RANK[this.eff(a)] ?? 0;
   }
 
-  // A background task or cron as a dashed-connector tree row under its agent. No program icon,
+  // A background task or cron as a tree row under its agent (connector in the border color). No program icon,
   // a type glyph and muted text; not clickable. Dimmed with "stale?" when the label is old.
-  bgRow(t, a, k, bg, now, lines) {
+  bgRow(t, a, k, n, bg, now, lines) {
     const stale = bg.at > 0 && now - bg.at > STALE_MS;
     return h_flex()
-      .id(`bg-${a.address}-${k.kind}-${k.id}`)
+      .id(`bg-${a.address}-${n}-${k.kind}-${k.id}`)
       .pl(39)
       .pr(8)
       .h(26)
@@ -253,7 +261,7 @@ export default class Agents extends View {
       .when(k.since > 0, (el) => el.child(div().flex_none().text_size(11).text_color(t.dim).child(duration(now - k.since))));
   }
 
-  // The tree connector cells in front of a row; dashed for background items.
+  // The tree connector cells in front of a row; a background item's own cell takes the border color.
   connectors(t, lines, dashed = false) {
     return lines.map((l, i) => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
       .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
@@ -392,7 +400,7 @@ export default class Agents extends View {
         return [this.subRow(t, { t: k, lines: [...lead, last ? "└" : "├"] }, shown, byPriority), ...under(k.address, [...lead, last ? "" : "│"])];
       });
       const owner = { address: addr };
-      shownItems.forEach((k, n) => out.push(this.bgRow(t, owner, k, bg, now, [...lead, n === nBg - 1 ? "└" : "├"])));
+      shownItems.forEach((k, n) => out.push(this.bgRow(t, owner, k, n, bg, now, [...lead, n === nBg - 1 ? "└" : "├"])));
       if (moreRow) {
         out.push(h_flex().pl(39).pr(8).h(26).flex_none().items_center().text_size(11.5).text_color(t.dim)
           .children(this.connectors(t, [...lead, "└"], true))

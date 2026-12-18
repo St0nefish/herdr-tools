@@ -29,6 +29,8 @@ In `~/.config/herdr-app/layouts/main-bg.json` set the Agents block's content to 
 - Priority sort "Waiting" section (the shared sort was left alone).
 - Rail mode, pins with bg items, `setAgentOrder` navigation, the 6-row cap with "+N more" and `truncated`.
 - Use inside a cloned layout (no layout switch).
-- Child terminals' change time comes from `hc get` (polled every 4 s), because `terminals()` has `status_ms` null; spinner until the first answer, and a remote child costs an `hc get` per poll. Not tested: a done/idle child with items, deeper than one level, folded counts with nested items, parent-Waiting-from-child in priority sort.
-- Real hook output: only fabricated labels. The orbit rule uses `agents()[].since` as `status_ms`; not checked against a real session that is running only background tasks.
+- Child terminals' change time comes from `hc get` (polled every 4 s, re-read each tick), because `terminals()` has `status_ms` null; spinner until the first answer, and a remote child costs an `hc get` per poll. The per-tick re-read and the merged timer passed `herdr-app check` only, not a live window. Not tested: a done/idle child with items, deeper than one level, folded counts with nested items, parent-Waiting-from-child in priority sort.
+- Real hook output: the window saw only fabricated labels. A real cron-only session (live, hook capture) is `done` with a
+  label `{"v":1,"at":…,"tasks":[],"crons":[{"id":…,"schedule":"53 12 18 12 *","recurring":false}]}`, which `parseBg` reads as
+  one cron item, so the row should read waiting; not looked at in the window. The orbit rule uses `agents()[].since` as `status_ms`; not checked against a real session that is running only background tasks.
 - No preview.png for either mod.
