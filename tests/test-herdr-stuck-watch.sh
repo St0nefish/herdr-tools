@@ -12,8 +12,15 @@ cat >"$TMP/hc" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
   ls) cat "$STUB_LS" ;;
-  get) cat "$STUB_GET" ;;
-  send) shift; printf 'send %s\n' "$*" >>"$STUB_LOG"; [[ -z "${STUB_SEND_FAIL:-}" ]] ;;
+  get)
+    case "$2" in
+      t2k) cat "${STUB_PARENT_GET:-$STUB_PARENT_AGENT}" ;;
+      stuck-watch) [[ -n "${STUB_WATCH_GET:-}" ]] && cat "$STUB_WATCH_GET" || exit 1 ;;
+      *) cat "$STUB_GET" ;;
+    esac ;;
+  # A real hc may read stdin; this one drains it, so a loop that feeds addresses on stdin would lose them.
+  send) shift; cat >/dev/null; printf 'send %s\n' "$*" >>"$STUB_LOG"; [[ -z "${STUB_SEND_FAIL:-}" ]] ;;
+  run) shift; printf 'run %s\n' "$*" >>"$STUB_LOG" ;;
   label) shift; printf 'label %s\n' "$*" >>"$STUB_LOG" ;;
   interrupt) shift; printf "interrupt %s\n" "$*" >>"$STUB_LOG" ;;
 esac
@@ -24,7 +31,9 @@ printf 'notify %s\n' "$*" >>"$STUB_LOG"
 STUB
 chmod +x "$TMP/hc" "$TMP/notify"
 export HERDR_BG_HC="$TMP/hc" HERDR_STUCK_NOTIFY_CMD="$TMP/notify" HERDR_STUCK_STATE="$TMP/state.json"
-export STUB_LOG="$TMP/log" STUB_LS="$TMP/ls.json" STUB_GET="$TMP/get.json"
+export STUB_LOG="$TMP/log" STUB_LS="$TMP/ls.json" STUB_GET="$TMP/get.json" STUB_PARENT_AGENT="$TMP/parent.json"
+echo '{"address":"t2k","state":"live","status":{"app":"claude-code","state":"working"}}' >"$STUB_PARENT_AGENT"
+echo '{"address":"t2k","state":"live","status":null}' >"$TMP/parent-shell.json"
 export HERDR_STUCK_AFTER_MIN=30 HERDR_STUCK_EVERY_MIN=30 HERDR_STUCK_MAX_POKES=3
 
 MIN=60000
@@ -117,6 +126,42 @@ pass_at 40; plain_prompt && [[ "$(count send)" == 1 ]] || rc=1; check "task text
 reset; mk_ls t2k "$T0"
 jq -nc '{terminals: [{address: "t7;x", name: "w", state: "live", parent: "t2k"}]}' >"$STUB_LS"
 pass_at 40; [[ "$(count send)" == 0 ]] || rc=1; check "unsafe terminal address is skipped"
+
+echo "plain shells"
+reset; mk_ls t2k "$T0"; jq -c '.status = null' "$STUB_GET" >"$STUB_GET.n" && mv "$STUB_GET.n" "$STUB_GET"
+pass_at 40; [[ "$(count send)" == 0 ]] || rc=1; check "agent gone (no status, plain shell): no poke"
+reset; mk_ls t2k "$T0"; export STUB_PARENT_GET="$TMP/parent-shell.json"; run_to_escalation
+[[ "$(count 'send t2k')" == 0 && "$(count notify)" == 1 ]] || rc=1; check "parent is a plain shell: no escalation typed into it"
+unset STUB_PARENT_GET
+
+echo "identity and addresses"
+reset; mk_ls t2k "$T0"; run_to_escalation
+mk_ls t2k $((T0 + 200 * MIN)); pass_at 240; pass_at 260
+[[ "$(count 'send t7')" == 4 ]] && grep -q 'stuck-check 1/3.*(40m)' "$STUB_LOG" || rc=1; check "same task id, new start (a new pi run-1): counts from 1 again"
+reset; mk_ls t2k "$T0"
+jq -nc '{terminals: [{address: "10.0.0.5/t7", name: "w", state: "live", parent: "t2k"}, {address: "t8", name: "w2", state: "live", parent: "t2k"}]}' >"$STUB_LS"
+pass_at 40; [[ "$(count 'send 10.0.0.5/t7 ')" == 1 && "$(count 'send t8 ')" == 1 ]] || rc=1; check "IP-named machine address poked; hc reading stdin does not eat the next address"
+
+echo "settings are numbers, never code"
+reset; mk_ls t2k "$T0"
+# shellcheck disable=SC2016 # literal $(...) on purpose: it must never run
+HERDR_STUCK_AFTER_MIN='a[$(touch '"$TMP"'/pwned)]' HERDR_STUCK_MAX_POKES='x' pass_at 40
+[[ ! -e "$TMP/pwned" && "$(count send)" == 1 ]] && grep -q 'stuck-check 1/3' "$STUB_LOG" || rc=1; check "non-numeric settings: defaults, nothing evaluated"
+reset; mk_ls t2k "$T0"
+# shellcheck disable=SC2016 # literal $(...) on purpose: it must never run
+echo '{"t7":{"ids":["a1@10000000000"],"pokes":"a[$(touch '"$TMP"'/pwned2)]","last_ms":"x","escalated":"yes"}}' >"$HERDR_STUCK_STATE"
+pass_at 40; [[ ! -e "$TMP/pwned2" ]] || rc=1; check "odd state file values: nothing evaluated"
+
+echo "start / status"
+reset; export XDG_DATA_HOME="$TMP/data"
+bash "$HOOK" start >/dev/null
+grep -q "^run --bg --no-notify --outlive-parent --name stuck-watch .* -- bash $TMP/data/herdr-kit/herdr-stuck-watch.sh run$" "$STUB_LOG" && cmp -s "$HOOK" "$TMP/data/herdr-kit/herdr-stuck-watch.sh" && ! grep -q -- '--keep' "$STUB_LOG" || rc=1
+check "start runs a stable copy, not the versioned plugin path"
+echo '{"state":"live","argv":["/usr/bin/zsh"]}' >"$TMP/watch.json"
+STUB_WATCH_GET="$TMP/watch.json" bash "$HOOK" status >/dev/null && rc=1; check "a shell that holds the name is not a running watcher"
+echo '{"state":"live","argv":["bash","/x/herdr-stuck-watch.sh","run"]}' >"$TMP/watch.json"
+STUB_WATCH_GET="$TMP/watch.json" bash "$HOOK" status >/dev/null || rc=1; check "the watcher itself is running"
+unset XDG_DATA_HOME
 
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

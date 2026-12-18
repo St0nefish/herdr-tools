@@ -11,7 +11,7 @@
 # Usage: herdr-stuck-watch.sh run|once|start|stop|restart|status
 #   run      loop forever (this is what `start` runs inside an hc terminal)
 #   once     one pass (cron, tests)
-#   start    idempotent: run the watcher in a hidden hc terminal named stuck-watch, kept across restarts
+#   start    idempotent: copy this script to a stable path and run it in a hidden hc terminal named stuck-watch
 #   stop     kill and remove that terminal;  restart = stop + start;  status = is it running
 #
 # Env (defaults): HERDR_STUCK_AFTER_MIN=30  HERDR_STUCK_EVERY_MIN=30  HERDR_STUCK_MAX_POKES=3
@@ -26,7 +26,7 @@
 set -u
 
 # Config file: KEY=VALUE lines for the HERDR_STUCK_* settings below (an `hc run` terminal does not inherit your shell env).
-# The environment wins over the file; only these keys are read, and the file is never executed.
+# The environment wins over the file; only these keys are read, and the file is never sourced.
 CONF="${HERDR_STUCK_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-kit/stuck.env}"
 load_conf() {
   local k v
@@ -44,16 +44,25 @@ load_conf() {
 }
 load_conf
 
+# Whole numbers only, else the default: these reach $(( )) and [[ -lt ]], where bash evaluates text like
+# a[$(cmd)] as code, and a bad POLL_S would turn the loop into a busy loop.
+int() { if [[ "${1:-}" =~ ^[0-9]{1,9}$ ]]; then printf '%d' "$((10#$1))"; else printf '%s' "$2"; fi; }
+
 HC="${HERDR_BG_HC:-hc}"
-AFTER_MIN="${HERDR_STUCK_AFTER_MIN:-30}"
-EVERY_MIN="${HERDR_STUCK_EVERY_MIN:-30}"
-MAX_POKES="${HERDR_STUCK_MAX_POKES:-3}"
-POLL_S="${HERDR_STUCK_POLL_S:-60}"
+AFTER_MIN=$(int "${HERDR_STUCK_AFTER_MIN:-}" 30)
+EVERY_MIN=$(int "${HERDR_STUCK_EVERY_MIN:-}" 30)
+MAX_POKES=$(int "${HERDR_STUCK_MAX_POKES:-}" 3)
+POLL_S=$(int "${HERDR_STUCK_POLL_S:-}" 60)
+((POLL_S >= 5)) || POLL_S=5
 SCOPE="${HERDR_STUCK_SCOPE:-children}"
 STATE="${HERDR_STUCK_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/herdr-kit/stuck.json}"
 NOTIFY="${HERDR_STUCK_NOTIFY_CMD:-notify-send}"
 NAME=stuck-watch
 SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+# `start` runs a copy from here, not from the versioned plugin cache path (old versions get deleted).
+STABLE="${XDG_DATA_HOME:-$HOME/.local/share}/herdr-kit/herdr-stuck-watch.sh"
+# A terminal address (t7, machine/t7, 10.0.0.5/t7) that cannot be read as an option.
+ADDR_RE='^[A-Za-z0-9_][A-Za-z0-9/_.-]*$'
 
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*"; }
 
@@ -101,32 +110,36 @@ pass() {
   [[ -n "$state" ]] || state='{}'
 
   local keep='[]'
-  while IFS= read -r a; do
+  # fd 3, so nothing in the loop body can read the address list from stdin.
+  while IFS= read -r a <&3; do
     # Safe terminal addresses only (they go on a command line).
-    [[ "$a" =~ ^[A-Za-z0-9/_-]+$ ]] || continue
-    get=$("$HC" get "$a" --json 2>/dev/null) || continue
+    [[ "$a" =~ $ADDR_RE ]] || continue
+    get=$("$HC" get "$a" --json 2>/dev/null </dev/null) || continue
     c=$(jq -c --arg a "$a" --argjson now "$now" --argjson after $((AFTER_MIN * 60000)) '
       select((.labels | type) == "object" and .labels["herdr.nopoke"] == null and .labels.bg != null)
       | . as $t
       | ($t.labels.bg | (fromjson? // null)) as $bg
       | select(($bg | type) == "object")
-      | {address: $a, name: ($t.name // ""), parent: $t.parent, state: ($t.status.state // ""), sms: (($t.status_ms // 0) | tonumber? // 0),
-         bgat: (($bg.at // 0) | tonumber? // 0),
+      | {address: $a, name: ($t.name // "" | tostring), parent: $t.parent, state: ($t.status.state // "" | tostring),
+         sms: (($t.status_ms // 0) | tonumber? // 0 | floor), bgat: (($bg.at // 0) | tonumber? // 0 | floor),
          tasks: [($bg.tasks // [])[] | select(type == "object" and (.since | type) == "number" and ($now - .since) >= $after)
-                 | {id: (.id | tostring), type: (.type // "task"), desc: ((.desc // "") | tostring), age_ms: ($now - .since)}]}
+                 | {id: (.id | tostring), since: (.since | floor), type: (.type // "task" | tostring),
+                    desc: ((.desc // "") | tostring), age_ms: ($now - .since)}]}
       | select(.tasks | length > 0)' <<<"$get" 2>/dev/null) || continue
     [[ -n "$c" ]] || continue
     addr="$a"
     keep=$(jq -c --arg a "$addr" '. + [$a]' <<<"$keep")
     name=$(clean "$(jq -r '.name' <<<"$c")" 32)
     parent=$(jq -r '.parent // empty' <<<"$c")
-    ids=$(jq -c '[.tasks[].id] | sort' <<<"$c")
+    # A task is its id plus its start: pi numbers its runs from 1 again in every new process.
+    ids=$(jq -c '[.tasks[] | "\(.id)@\(.since)"] | sort' <<<"$c")
     bgat=$(jq -r '.bgat' <<<"$c")
     sstate=$(jq -r '.state' <<<"$c")
     sms=$(jq -r '.sms' <<<"$c")
 
-    # Not while it is blocked, or running a real turn (status changed after the label was written).
-    [[ "$sstate" == "blocked" || "$sstate" == "error" ]] && continue
+    # Only an agent at rest or working only on background work: not blocked/errored, not in a real turn (status
+    # changed after the label was written), and not a plain shell (the agent exited; typed text would run).
+    [[ "$sstate" == "idle" || "$sstate" == "done" || "$sstate" == "working" ]] || continue
     [[ "$sstate" == "working" && "$sms" -gt "$bgat" ]] && continue
 
     # Per-terminal record; any newly overdue task id starts the count over.
@@ -134,15 +147,15 @@ pass() {
     rec=$(jq -c --arg a "$addr" --argjson ids "$ids" '
       (.[$a] // {}) as $r
       | if ($ids - ($r.ids // [])) | length > 0 then {ids: ($ids + ($r.ids // []) | unique), pokes: 0, last_ms: 0, escalated: false} else $r end' <<<"$state")
-    pokes=$(jq -r '.pokes // 0' <<<"$rec")
-    last=$(jq -r '.last_ms // 0' <<<"$rec")
-    escalated=$(jq -r '.escalated // false' <<<"$rec")
+    pokes=$(jq -r '(.pokes | numbers | floor) // 0' <<<"$rec")
+    last=$(jq -r '(.last_ms | numbers | floor) // 0' <<<"$rec")
+    escalated=$(jq -r 'if .escalated == true then true else false end' <<<"$rec")
     local every_ms=$((EVERY_MIN * 60000)) summary msg
     summary=$(clean "$(summarize "$c")" 160)
 
     if [[ "$pokes" -lt "$MAX_POKES" ]] && { [[ "$pokes" -eq 0 ]] || [[ $((now - last)) -ge "$every_ms" ]]; }; then
       msg="[herdr stuck-check $((pokes + 1))/$MAX_POKES] Background work has run a long time: ${summary}. Check whether each item is still making progress (read its output). Stop anything hung or looping and carry on; if all is fine reply 'ok' in one line."
-      if timeout 75 "$HC" send "$addr" "$msg" >/dev/null 2>&1; then
+      if timeout 75 "$HC" send "$addr" "$msg" >/dev/null 2>&1 </dev/null; then
         pokes=$((pokes + 1))
         last=$now
         log "poked $addr ($pokes/$MAX_POKES): $summary"
@@ -151,40 +164,42 @@ pass() {
         continue
       fi
     elif [[ "$pokes" -ge "$MAX_POKES" && "$escalated" != "true" && $((now - last)) -ge "$every_ms" ]]; then
-      "$HC" label "$addr" "stuck=$now" >/dev/null 2>&1 || true
+      "$HC" label "$addr" "stuck=$now" >/dev/null 2>&1 </dev/null || true
       # A long pi run (task type "turn"): a tool call that never returns cannot be steered, but hc interrupt stops it.
       local hint=""
       if [[ "$(jq -r '[.tasks[] | select(.type == "turn")] | length' <<<"$c")" -gt 0 ]]; then
         hint=" It is a pi run: hc interrupt ${addr} stops the running tool call."
-        if [[ "${HERDR_STUCK_INTERRUPT:-}" == "1" ]] && timeout 20 "$HC" interrupt "$addr" >/dev/null 2>&1; then
+        if [[ "${HERDR_STUCK_INTERRUPT:-}" == "1" ]] && timeout 20 "$HC" interrupt "$addr" >/dev/null 2>&1 </dev/null; then
           hint=" The stuck watcher interrupted the run."
-          timeout 75 "$HC" send "$addr" "[herdr stuck-check] Your run was interrupted by the stuck watcher after ${MAX_POKES} stuck-checks: ${summary}. Decide what to do next: retry with a shorter limit, skip it, or report." >/dev/null 2>&1 || true
+          timeout 75 "$HC" send "$addr" "[herdr stuck-check] Your run was interrupted by the stuck watcher after ${MAX_POKES} stuck-checks: ${summary}. Decide what to do next: retry with a shorter limit, skip it, or report." >/dev/null 2>&1 </dev/null || true
           log "interrupted $addr"
         fi
       fi
-      if [[ "$parent" =~ ^[A-Za-z0-9/_-]+$ ]]; then
-        timeout 75 "$HC" send "$parent" "${addr}${name:+ ($name)} still has long-running background work after ${MAX_POKES} stuck-checks: ${summary}.${hint} Look: hc read ${addr}" >/dev/null 2>&1 || true
+      # Only to an agent parent: in a plain shell the text would run as a command.
+      if [[ "$parent" =~ $ADDR_RE ]] && "$HC" get "$parent" --json 2>/dev/null </dev/null | jq -e '(.status.app // "") != ""' >/dev/null 2>&1; then
+        timeout 75 "$HC" send "$parent" "${addr}${name:+ ($name)} still has long-running background work after ${MAX_POKES} stuck-checks: ${summary}.${hint} Look: hc read ${addr}" >/dev/null 2>&1 </dev/null || true
       fi
-      command -v "$NOTIFY" >/dev/null 2>&1 && "$NOTIFY" "herdr: ${addr}${name:+ ($name)} may be stuck" "$summary" >/dev/null 2>&1 || true
+      command -v "$NOTIFY" >/dev/null 2>&1 && "$NOTIFY" "herdr: ${addr}${name:+ ($name)} may be stuck" "$summary" >/dev/null 2>&1 </dev/null || true
       escalated=true
       log "escalated $addr: $summary"
     fi
     state=$(jq -c --arg a "$addr" --argjson ids "$ids" --argjson p "$pokes" --argjson l "$last" --argjson e "$escalated" \
       '.[$a] = {ids: $ids, pokes: $p, last_ms: $l, escalated: $e}' <<<"$state")
-  done <<<"$addrs"
+  done 3<<<"$addrs"
 
   # Work that ended (or terminals that went away): forget them and clear their stuck label.
   local gone e
   gone=$(jq -r --argjson keep "$keep" 'to_entries[] | select(.key as $k | $keep | index($k) | not) | "\(.key) \(.value.escalated // false)"' <<<"$state")
   while read -r a e; do
     [[ -n "$a" ]] || continue
-    [[ "$e" == "true" && "$a" =~ ^[A-Za-z0-9/_-]+$ ]] && "$HC" label "$a" "stuck=" >/dev/null 2>&1
+    [[ "$e" == "true" && "$a" =~ $ADDR_RE ]] && "$HC" label "$a" "stuck=" >/dev/null 2>&1 </dev/null
   done <<<"$gone"
   state=$(jq -c --argjson keep "$keep" 'with_entries(select(.key as $k | $keep | index($k)))' <<<"$state")
   save_state "$state"
 }
 
-running() { "$HC" ls --json 2>/dev/null | jq -e --arg n "$NAME" '[(.terminals // [])[] | select(.name == $n and .state == "live")] | length > 0' >/dev/null 2>&1; }
+# Running = a live terminal named stuck-watch whose program is this watcher (not, say, a shell that took the name).
+running() { "$HC" get "$NAME" --json 2>/dev/null | jq -e '.state == "live" and ((.argv // []) | any(tostring | endswith("herdr-stuck-watch.sh")))' >/dev/null 2>&1; }
 
 case "${1:-}" in
   once) pass ;;
@@ -197,7 +212,9 @@ case "${1:-}" in
     ;;
   start)
     if running; then echo "stuck-watch already running"; else
-      "$HC" run --bg --no-notify --outlive-parent --keep --name "$NAME" --cwd "$HOME" -- bash "$SELF" run >/dev/null && echo "stuck-watch started"
+      # Copy to a stable path (atomic, so a watcher still reading the old copy is unaffected) and run that.
+      mkdir -p "$(dirname "$STABLE")" && tmp=$(mktemp "$STABLE.XXXXXX") && cp "$SELF" "$tmp" && mv -f "$tmp" "$STABLE" || exit 1
+      "$HC" run --bg --no-notify --outlive-parent --name "$NAME" --cwd "$HOME" -- bash "$STABLE" run >/dev/null && echo "stuck-watch started"
     fi
     ;;
   stop)
