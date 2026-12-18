@@ -87,5 +87,7 @@ herdr-stuck-watch.sh status | stop | restart | once | run
 ```
 
 Scope defaults to child sessions (`HERDR_STUCK_SCOPE=all` for every session). `HERDR_STUCK_ONLY=t7,t9` limits it
-to listed terminals. Opt a terminal out with `hc label <t> herdr.nopoke=1` (long-running dev servers). It is not
+to listed terminals. Opt a terminal out with `hc label <t> herdr.nopoke=1` (long-running dev servers). Settings can live in `~/.config/herdr-kit/stuck.env` (`KEY=VALUE` lines for the `HERDR_STUCK_*` names; the
+environment wins; only those keys are read, the file is never executed). `start` needs it, because a hidden `hc`
+terminal does not inherit your shell environment. It is not
 started automatically: run `start` yourself. After a plugin update, `restart` it (the path is versioned).

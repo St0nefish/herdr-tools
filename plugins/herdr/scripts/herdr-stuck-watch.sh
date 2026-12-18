@@ -18,10 +18,30 @@
 #   HERDR_STUCK_POLL_S=60  HERDR_STUCK_SCOPE=children (children | all)
 #   HERDR_STUCK_ONLY=t7,t9 (only these terminals; empty = all in scope)
 #   HERDR_STUCK_STATE=${XDG_STATE_HOME:-~/.local/state}/herdr-kit/stuck.json
+# Settings may also live in ${XDG_CONFIG_HOME:-~/.config}/herdr-kit/stuck.env (KEY=VALUE; env wins; needed for `start`).
 #   HERDR_STUCK_NOTIFY_CMD=notify-send   HERDR_BG_HC=hc   HERDR_BG_NOW_MS (tests)
 # Opt a terminal out with the label herdr.nopoke=1 (hc label <t> herdr.nopoke=1).
 
 set -u
+
+# Config file: KEY=VALUE lines for the HERDR_STUCK_* settings below (an `hc run` terminal does not inherit your shell env).
+# The environment wins over the file; only these keys are read, and the file is never executed.
+CONF="${HERDR_STUCK_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-kit/stuck.env}"
+load_conf() {
+  local k v
+  [[ -r "$CONF" ]] || return 0
+  while IFS='=' read -r k v; do
+    k=${k//[[:space:]]/}
+    v=${v%%#*}
+    v=$(printf '%s' "$v" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    [[ "$v" == \"*\" && ${#v} -ge 2 ]] && v=${v:1:${#v}-2}
+    case "$k" in
+      HERDR_STUCK_AFTER_MIN | HERDR_STUCK_EVERY_MIN | HERDR_STUCK_MAX_POKES | HERDR_STUCK_POLL_S | HERDR_STUCK_SCOPE | HERDR_STUCK_ONLY | HERDR_STUCK_NOTIFY_CMD | HERDR_STUCK_STATE)
+        [[ -n "${!k:-}" ]] || export "$k=$v" ;;
+    esac
+  done <"$CONF"
+}
+load_conf
 
 HC="${HERDR_BG_HC:-hc}"
 AFTER_MIN="${HERDR_STUCK_AFTER_MIN:-30}"
