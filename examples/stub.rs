@@ -7,7 +7,8 @@
 //   hc:   get:   {"<addr>": <object | raw string | null (fails)>, "*": default}
 //         ls:    <object | raw string>   (absent: `hc ls` fails)
 //         fail:  {"send": true, ...}     (that subcommand exits 1)
-//         hang:  {"send": true, ...}     (that subcommand never returns)
+//         hang:  {"send": true, ...}     (that subcommand hangs: writes its pid to $STUB_CONF.hang.pid, exits after
+//                                         hang_max_s, default 30 s, so a caller that fails to kill it leaves no straggler)
 //         delay: [{"cmd": "label", "match": "\"w\":2000", "ms": 600}] (sleep first when an argument contains match)
 //         store: true                    (`label` writes go to $STUB_CONF.labels.json and `get` returns them)
 //   <name> (claude, copilot, herdr-app, pi): {version, plugin_version, fail: {"<subcommand words>": true},
@@ -73,9 +74,12 @@ fn hc(args: &[String]) -> i32 {
         let _ = std::io::stdin().read_to_end(&mut sink);
     }
     if conf["hang"][&cmd] == json!(true) {
-        loop {
-            std::thread::sleep(Duration::from_secs(1));
-        }
+        // Record who hangs (tests check the caller killed it), and give up on our own after a bounded time so a
+        // broken caller never leaves a stub running after the tests.
+        let _ = std::fs::write(format!("{}.hang.pid", env("STUB_CONF")), std::process::id().to_string());
+        let limit = conf["hang_max_s"].as_u64().unwrap_or(30);
+        std::thread::sleep(Duration::from_secs(limit));
+        return 1;
     }
     if let Some(d) = conf["delay"].as_array().and_then(|a| {
         a.iter().find(|x| x["cmd"] == json!(cmd) && args.iter().any(|g| g.contains(x["match"].as_str().unwrap_or(""))))

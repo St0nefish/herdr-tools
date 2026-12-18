@@ -492,6 +492,11 @@ fn a_hung_hc_send_is_killed_by_the_watchers_own_timeout_and_the_poke_is_not_coun
     assert!(t0.elapsed().as_secs() < 15, "returned");
     assert!(r.stdout.contains("not delivered (hc timed out)"), "{}", r.stdout);
     assert_eq!(s.pokes(), 0);
+    // The hung hc itself is gone, not just abandoned.
+    let pid = fs::read_to_string(format!("{}.hang.pid", s.w.conf_file.display())).expect("the stub hung");
+    #[cfg(target_os = "linux")]
+    assert!(!std::path::Path::new(&format!("/proc/{}", pid.trim())).exists(), "hung hc {pid} still running");
+    let _ = pid;
 }
 
 #[test]
