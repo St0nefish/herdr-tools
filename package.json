@@ -1,13 +1,12 @@
 {
   "name": "herdr-kit",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
-  "description": "Herdr tooling: hooks for Claude Code and Copilot CLI, sidebar mods, a stuck-session watcher and a pi extension.",
-  "engines": {
-    "node": ">=20"
-  },
+  "description": "Herdr tooling (herdr-kit). This file only declares the pi extension for `pi install <clone>`; the kit itself is the Rust binary herdr-kit.",
   "pi": {
-    "extensions": ["./pi/herdr-kit.ts"],
+    "extensions": [
+      "./pi/herdr-kit.ts"
+    ],
     "changelogPath": ""
   }
 }

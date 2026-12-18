@@ -4,32 +4,32 @@
     "sessionStart": [
       {
         "type": "command",
-        "bash": "node \"$COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" sessionStart",
-        "powershell": "& node \"$env:COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" sessionStart",
+        "bash": "herdr-kit hook copilot sessionStart",
+        "powershell": "herdr-kit hook copilot sessionStart",
         "timeoutSec": 5
       }
     ],
     "sessionEnd": [
       {
         "type": "command",
-        "bash": "node \"$COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" sessionEnd",
-        "powershell": "& node \"$env:COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" sessionEnd",
+        "bash": "herdr-kit hook copilot sessionEnd",
+        "powershell": "herdr-kit hook copilot sessionEnd",
         "timeoutSec": 5
       }
     ],
     "userPromptSubmitted": [
       {
         "type": "command",
-        "bash": "node \"$COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" userPromptSubmitted",
-        "powershell": "& node \"$env:COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" userPromptSubmitted",
+        "bash": "herdr-kit hook copilot userPromptSubmitted",
+        "powershell": "herdr-kit hook copilot userPromptSubmitted",
         "timeoutSec": 5
       }
     ],
     "postToolUse": [
       {
         "type": "command",
-        "bash": "node \"$COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" postToolUse",
-        "powershell": "& node \"$env:COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" postToolUse",
+        "bash": "herdr-kit hook copilot postToolUse",
+        "powershell": "herdr-kit hook copilot postToolUse",
         "timeoutSec": 5,
         "matcher": "bash|powershell|stop_bash|stop_powershell|task|stop_agent"
       }
@@ -37,8 +37,8 @@
     "postToolUseFailure": [
       {
         "type": "command",
-        "bash": "node \"$COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" postToolUseFailure",
-        "powershell": "& node \"$env:COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" postToolUseFailure",
+        "bash": "herdr-kit hook copilot postToolUseFailure",
+        "powershell": "herdr-kit hook copilot postToolUseFailure",
         "timeoutSec": 5,
         "matcher": "bash|powershell|stop_bash|stop_powershell|task|stop_agent"
       }
@@ -46,32 +46,32 @@
     "notification": [
       {
         "type": "command",
-        "bash": "node \"$COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" notification",
-        "powershell": "& node \"$env:COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" notification",
+        "bash": "herdr-kit hook copilot notification",
+        "powershell": "herdr-kit hook copilot notification",
         "timeoutSec": 5
       }
     ],
     "subagentStart": [
       {
         "type": "command",
-        "bash": "node \"$COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" subagentStart",
-        "powershell": "& node \"$env:COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" subagentStart",
+        "bash": "herdr-kit hook copilot subagentStart",
+        "powershell": "herdr-kit hook copilot subagentStart",
         "timeoutSec": 5
       }
     ],
     "subagentStop": [
       {
         "type": "command",
-        "bash": "node \"$COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" subagentStop",
-        "powershell": "& node \"$env:COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" subagentStop",
+        "bash": "herdr-kit hook copilot subagentStop",
+        "powershell": "herdr-kit hook copilot subagentStop",
         "timeoutSec": 5
       }
     ],
     "agentStop": [
       {
         "type": "command",
-        "bash": "node \"$COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" agentStop",
-        "powershell": "& node \"$env:COPILOT_PLUGIN_ROOT/scripts/herdr-copilot.mjs\" agentStop",
+        "bash": "herdr-kit hook copilot agentStop",
+        "powershell": "herdr-kit hook copilot agentStop",
         "timeoutSec": 5
       }
     ]

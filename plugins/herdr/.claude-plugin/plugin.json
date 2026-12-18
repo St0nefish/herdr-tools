@@ -1,6 +1,6 @@
 {
   "name": "herdr",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Mirrors a Claude Code session's background work (shells, subagents, monitors, crons) into an hc (herdr-core) terminal label so a sidebar can show 'idle but waiting on background work', and tells a parent terminal when a child session has finished with nothing left running.",
   "author": {
     "name": "Logan Gagne"
