@@ -230,6 +230,23 @@ fn num(v: f64) -> f64 {
     }
 }
 
+/// osascript's arguments: the text arrives as argv, never inside the AppleScript source (no quoting to get wrong).
+fn osascript_args(title: &str, body: &str) -> Vec<String> {
+    [
+        "-e",
+        "on run argv",
+        "-e",
+        "display notification (item 2 of argv) with title (item 1 of argv)",
+        "-e",
+        "end run",
+        title,
+        body,
+    ]
+    .iter()
+    .map(|x| x.to_string())
+    .collect()
+}
+
 /// Desktop notification. auto: notify-send (Linux), osascript (macOS), nothing on Windows; toast: a Windows toast
 /// through PowerShell; none: nothing; anything else: a program run as `<program> <title> <body>`.
 fn notify(s: &Settings, title: &str, body: &str) {
@@ -243,18 +260,7 @@ fn notify(s: &Settings, title: &str, body: &str) {
     if mode == "auto" || mode == "notify-send" || mode == "osascript" {
         if plat == Platform::Mac && mode != "notify-send" {
             if let Some(osa) = resolve_program("osascript", env) {
-                // The text arrives as argv, never inside the AppleScript source.
-                let a = args(&[
-                    "-e",
-                    "on run argv",
-                    "-e",
-                    "display notification (item 2 of argv) with title (item 1 of argv)",
-                    "-e",
-                    "end run",
-                    title,
-                    body,
-                ]);
-                run(&osa, &a, false, 10000, &[]);
+                run(&osa, &osascript_args(title, body), false, 10000, &[]);
             }
             return;
         }
@@ -628,6 +634,15 @@ mod tests {
     fn clean_keeps_plain_characters_only() {
         assert_eq!(clean("rm -rf /; `id` $(x)\u{1b}", 60), "rm -rf /? ?id? ?(x)?");
         assert_eq!(clean("évil", 3), "?vi");
+    }
+
+    #[test]
+    fn osascript_gets_the_text_as_argv_not_as_script() {
+        let evil = "\" & (do shell script \"touch /tmp/x\") & \"";
+        let a = osascript_args("herdr: t7 may be stuck", evil);
+        assert_eq!(a.len(), 8);
+        assert_eq!(a[6..], ["herdr: t7 may be stuck".to_string(), evil.to_string()]);
+        assert!(a[..6].iter().all(|x| !x.contains("touch") && !x.contains("t7")));
     }
 
     #[test]
