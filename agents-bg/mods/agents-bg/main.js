@@ -115,6 +115,21 @@ function parseBg(term) {
   }
 }
 
+// The stuck amber (theme ansi3), or the foreground where ansi3 is too faint on the chrome to read (under 3:1, e.g.
+// a bright yellow on a light theme). Colors that are not #rrggbb are used as they are.
+function lum(hex) {
+  const m = /^#([0-9a-f]{6})/i.exec(hex ?? "");
+  if (!m) return null;
+  const c = [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function amber(t) {
+  const c = t.ansi3 ?? t.blocked;
+  const a = lum(c), b = lum(t.chrome);
+  if (a == null || b == null) return c;
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05) >= 3 ? c : t.foreground;
+}
+
 // The agent's icon from the app's program table: a one-color glyph or a picture.
 function icon(p, size, color) {
   if (!p?.icon) return null;
@@ -254,8 +269,8 @@ export default class Agents extends View {
   // a type glyph and muted text; not clickable. Dimmed with "stale?" when the label is old.
   // The "stuck?" chip: the watcher's `stuck` label is on the terminal. Amber, softer than "Needs you".
   stuckChip(t) {
-    const c = t.ansi3 ?? t.blocked;
-    return div().flex_none().px(5).h(16).rounded(5).bg(c + "1a").text_size(10).text_color(c).flex().items_center().tooltip("The stuck-session watcher poked this session and the background work is still running").child("stuck?");
+    const c = amber(t);
+    return div().flex_none().px(5).h(16).rounded(5).bg((t.ansi3 ?? t.blocked) + "1a").border(1).border_color(t.ansi3 ?? t.blocked).text_size(10).text_color(c).flex().items_center().tooltip("The stuck-session watcher poked this session and the background work is still running").child("stuck?");
   }
 
   bgRow(t, a, k, n, bg, now, lines) {
@@ -275,7 +290,7 @@ export default class Agents extends View {
       .child(div().mr(8).flex_none().child(svg(`mods/agents-bg/${TYPE_GLYPH[k.kind] ?? "other"}.svg`).size(14).text_color(t.dim)))
       .child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(k.desc))
       .when(stale, (el) => el.child(div().flex_none().mr(6).text_size(10).text_color(t.dim).child("stale?")))
-      .when(k.since > 0, (el) => el.child(div().flex_none().text_size(11).text_color(this.stuck.has(a.address) ? (t.ansi3 ?? t.blocked) : t.dim).child(duration(now - k.since))));
+      .when(k.since > 0, (el) => el.child(div().flex_none().text_size(11).text_color(this.stuck.has(a.address) ? amber(t) : t.dim).child(duration(now - k.since))));
   }
 
   // The tree connector cells in front of a row; a background item's own cell takes the border color.
@@ -512,7 +527,7 @@ export default class Agents extends View {
           .hover((s) => s.bg(t.hover))
           .on_click(() => run("pane.focus", { pane: a.pane }))
           .child(div().flex_1().min_w(0).whitespace_nowrap().text_right().text_color(a.focused ? t.foreground : t.muted).child(String(i + 1)))
-          .when(this.stuck.has(a.address), (el) => el.child(div().size(5).flex_none().rounded(3).bg(t.ansi3 ?? t.blocked)))
+          .when(this.stuck.has(a.address), (el) => el.child(div().size(5).flex_none().rounded(3).bg(amber(t))))
           .child(h_flex().w(14).flex_none().items_center().justify_center().child(this.status(t, { ...a, status: this.eff(a) }, true)));
       }
       const when = this.since(a);

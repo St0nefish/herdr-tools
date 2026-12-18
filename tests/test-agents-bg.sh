@@ -25,8 +25,8 @@ const stubs = `
   const localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 `;
 globalThis.__herdr = { agents: [], terminals: [], hc: async () => ({ stdout: "{}" }) };
-const mod = await import("data:text/javascript," + encodeURIComponent(stubs + src + "\nexport { parseBg };"));
-const { parseBg } = mod;
+const mod = await import("data:text/javascript," + encodeURIComponent(stubs + src + "\nexport { parseBg, amber };"));
+const { parseBg, amber } = mod;
 const Agents = mod.default;
 let pass = 0, fail = 0;
 const check = (name, ok, info = "") => {
@@ -42,6 +42,11 @@ check("newer schema: reported, not shown", parseBg(label({ v: 2, tasks: [{ id: "
 check("older/unknown schema: ignored", parseBg(label({ v: 0, tasks: [{ id: "a" }] })) === null && parseBg(label({ v: "1", tasks: [{ id: "a" }] })) === null);
 check("invalid JSON, array, empty: no work, no throw", [ { labels: { bg: "{" } }, { labels: { bg: "[1]" } }, label({ v: 1, tasks: [], crons: [] }), {}, null ].every((t) => parseBg(t) === null));
 check("odd entries skipped, desc falls back to agent_type then id", (() => { const r = parseBg(label({ v: 1, tasks: [null, 3, { id: 7, agent_type: "Explore" }, { id: "z" }] })); return r?.items.length === 2 && r.items[0].desc === "Explore" && r.items[1].desc === "z"; })());
+
+console.log("stuck color");
+check("amber kept where it reads (win98 #aa5500 on white)", amber({ ansi3: "#aa5500", chrome: "#ffffff", foreground: "#000000" }) === "#aa5500");
+check("faint yellow on a light theme falls back to the foreground", amber({ ansi3: "#cdcd00", chrome: "#ffffff", foreground: "#000000" }) === "#000000");
+check("non-hex colors are used as given", amber({ ansi3: "rgb(1,2,3)", chrome: "#ffffff", foreground: "#000" }) === "rgb(1,2,3)");
 
 console.log("status rules");
 const a = new Agents();
