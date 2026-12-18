@@ -33,7 +33,7 @@ work, and write the label from it:
 | `postToolUseFailure` `task` | A failed subagent sends no `subagentStop`: remove the newest one |
 | `agentStop` (main agent only) | Write the label; with nothing left, alert the parent (detached) |
 | `userPromptSubmitted` | A new turn: forget this turn's `hc send` commands |
-| `sessionStart` / `sessionEnd` | Start a clean ledger and clear the label / remove both |
+| `sessionStart` / `sessionEnd` | Start a clean ledger and clear the label (and drop other terminals' ledgers untouched for a week) / remove both |
 
 A finished shell or subagent while the session is idle rewrites the label at once. Shells become tasks of type `shell`
 (id `shell-<N>`, desc from the tool call's description, else `background shell`), subagents type `subagent` with

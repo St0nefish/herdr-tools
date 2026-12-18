@@ -193,7 +193,9 @@ ends; remove one with `hc label <t> bg=`.
 - Nothing is typed into a terminal without an agent status (a plain shell would run it), nor into a blocked one.
 - The watcher's settings file is parsed as `KEY=VALUE`, never run; `HERDR_STUCK_NOTIFY_CMD` names a program it runs.
 - The installer writes only to the targets it lists in its plan, changes agent settings only through the agents' own
-  plugin CLIs, and records what it did so uninstall removes only that.
+  plugin CLIs, and records what it did so uninstall removes only that. Uninstall does not trust the record's paths:
+  it removes files only inside the mod folders it would install to (no `..`, no symlinks on the way), the app home's
+  own `keys.json`, the pi extension's own path and the old watcher's own folder.
 - Release archives come with a sha256 that the bootstrap scripts check; the checksum sits next to the archive, so it
   protects against a broken download, not a compromised release.
 - Mods are trusted code in Herdr: `agents-bg` runs `hc get`, `picker-names` runs `hc machine ls`; neither reaches the
