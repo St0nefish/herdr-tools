@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The local check before a commit: cargo fmt --check, clippy (warnings are errors), cargo test, then whatever of
 # these tools is installed: cargo deny, node (the JS tests of the agents-bg mod and the pi extension, which run inside Herdr and
-# pi; optional), shellcheck, rumdl, claude plugin validate, herdr-app check on both mods. A missing optional tool is
+# pi; optional), shellcheck (install.sh, test.sh, scripts/, .github/scripts/), actionlint, rumdl, claude plugin validate,
+# herdr-app check on both mods. Always: every manifest names Cargo.toml's version, the Rust version only in
+# rust-toolchain.toml. A missing optional tool is
 # reported as SKIPPED. A shipped Herdr mod that changed (check-upstream) is a warning, not a failure.
 # Exit nonzero on any failure.
 set -u
@@ -35,11 +37,22 @@ else
   skip "JS tests of the agents-bg mod and the pi extension (node is not installed; they are optional)"
 fi
 
+echo "== versions and the Rust pin"
+scripts/set-version.sh --check || fail "scripts/set-version.sh --check"
+.github/scripts/check-rust-pin.sh || fail "check-rust-pin"
+
 if have shellcheck; then
   echo "== shellcheck"
-  shellcheck ./*.sh || fail "shellcheck"
+  shellcheck -x ./*.sh scripts/*.sh .github/scripts/*.sh || fail "shellcheck"
 else
   skip "shellcheck (not installed)"
+fi
+
+if have actionlint; then
+  echo "== actionlint"
+  actionlint || fail "actionlint"
+else
+  skip "actionlint (not installed; ci-fast runs it)"
 fi
 
 if have rumdl; then

@@ -7,15 +7,38 @@ the pi extension (TypeScript, `pi/`), and two plugins that hold only manifests w
 `herdr-kit`, with both manifests: `.claude-plugin/marketplace.json` (Claude) and `.github/plugin/marketplace.json`
 (Copilot).
 
-## Workflow
+## Workflow (pr-manual-release)
 
-- Default branch `master`. Work in worktrees under `/data/workspace/worktrees/herdr-kit-<branch>`; never edit in the
-  primary checkout. Edit files in place: no `.bak`/`.orig` copies.
-- `./test.sh` before committing: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, then
-  node (the mod and pi tests only; skipped without node), shellcheck, rumdl, `claude plugin validate .`, `herdr-app
-  check` on both mods, and the upstream check (a warning). One suite: `cargo test --test <name>` (`bg_report`,
-  `child_done`, `copilot`, `stuck_watch`, `install`, `doctor`, `manifests`); unit tests: `cargo test --bin herdr-kit`.
-- Dependencies: `cargo deny check` and `cargo audit` must pass; keep the list short (`serde_json`, `sha2`, `libc`).
+The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-workflow-patterns.md`; copied from
+`St0nefish/template-pr-manual-release`). One-time GitHub setup and the exercise plan: `docs/release-setup.md`.
+
+- Default branch `master`, protected: never push to it. Work in a worktree under
+  `/data/workspace/worktrees/herdr-kit-<branch>` (never edit in the primary checkout), push the branch, open a PR. The
+  owner's PRs are armed for auto-merge on open; it merges (merge commit) when `ci-fast` and `ci-slow` are green. Read
+  history with `git log --first-parent`. Edit files in place: no `.bak`/`.orig` copies.
+- `ci-fast` (`ci-fast.yml`): lint always; fmt, clippy (host and all six release targets), `cargo test`, cargo deny when
+  a code path changed (`.github/scripts/code-paths.sh`). `ci-slow` (status from `slow.yml`, run from master once the PR
+  is armed): tests on Linux, macOS, Windows and the six release builds of the PR merged onto master, smoke-tested and
+  packed (`build-binaries.yml`, `.github/scripts/package.sh`). Re-test a head: `gh workflow run slow.yml --ref master
+  -f pr=<n>`.
+- **Releasing is the owner's act**, never a merge or a version change:
+  `gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-notes --latest=false`.
+  `release.yml` never builds: it promotes the archives `master.yml` attached to that commit (`herdr-kit-sha-<commit>`)
+  and `SHA256SUMS`, attests them when the repo is public, marks the release latest, then the App opens the roll PR.
+- **Version rule:** `Cargo.toml` is the single source; on master it names the NEXT release. Change it only with
+  `scripts/set-version.sh` (it moves `Cargo.lock`, `package.json` and both plugin manifests too; `tests/manifests.rs`
+  checks). The roll PR does `patch` after each release; a minor or major bump is `scripts/set-version.sh minor` by hand
+  in the PR that needs it. The Rust version lives only in `rust-toolchain.toml` (`Cargo.toml` `rust-version` = its
+  major.minor; `check-rust-pin.sh`).
+- `./test.sh` before committing: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`,
+  `scripts/set-version.sh --check`, the Rust-pin check, then cargo deny, node (the mod and pi tests only; skipped
+  without node), shellcheck (all repo scripts), actionlint, rumdl, `claude plugin validate .`, `herdr-app check` on both
+  mods, and the upstream check (a warning). One suite: `cargo test --test <name>` (`bg_report`, `child_done`, `copilot`,
+  `stuck_watch`, `install`, `doctor`, `manifests`, `self_update`, `installer`); unit tests: `cargo test --bin
+  herdr-kit`. `installer` runs `install.sh` end to end against fixtures; `install.ps1` has no automated test (no
+  PowerShell here): review it by hand for 5.1 and 7.
+- Dependencies: `cargo deny check` and `cargo audit` must pass; keep the list short (`serde_json`, `sha2`, `libc`). No
+  HTTP client crate: `self-update` shells out to `gh`/`curl`/`tar` through `proc`.
 - Other platforms: `cargo clippy --target <triple> --all-targets -- -D warnings` for the six release targets (rustup
   targets only, no system packages). The Windows test suites run under Wine: build with
   `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc cargo test --target x86_64-pc-windows-gnu
@@ -38,7 +61,6 @@ the pi extension (TypeScript, `pi/`), and two plugins that hold only manifests w
 - Tests: `tests/common/mod.rs` builds scratch worlds under `target/tmp` and a stub program (`examples/stub.rs`) linked
   as `hc`, `claude`, `copilot`, `herdr-app`, `pi` and a notifier; never the real terminals or the user's config. Live
   checks: `docs/live-check.md`.
-- Bump the version in `Cargo.toml`, both plugin manifests and `package.json` together (`tests/manifests.rs` checks).
 
 ## Herdr
 

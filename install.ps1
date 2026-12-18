@@ -1,83 +1,381 @@
-# Bootstrap for Windows: download herdr-kit.exe for this machine from a GitHub release, check its sha256, put it in
-# %LOCALAPPDATA%\herdr-kit\bin, then run `herdr-kit install` with the remaining arguments (try --dry-run first).
-# PATH is changed only with -AddToPath, and then only the USER Path (never the machine Path).
+# herdr-kit installer for Windows (PowerShell 5.1 and 7): downloads herdr-kit.exe for this machine from a GitHub
+# release, checks it against the release's SHA256SUMS, puts it in %LOCALAPPDATA%\herdr-kit\bin, then sets up the
+# plugins and mods with `herdr-kit install` (it shows its plan and asks first). Re-run it to upgrade.
 #
-#   powershell -ExecutionPolicy Bypass -File install.ps1 [-AddToPath] [herdr-kit install options]
+#   irm https://raw.githubusercontent.com/St0nefish/herdr-kit/master/install.ps1 | iex
+#   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/St0nefish/herdr-kit/master/install.ps1))) -Yes -AddToPath
+#   powershell -ExecutionPolicy Bypass -File install.ps1 [options]
 #
-# Settings: HERDR_KIT_VERSION (a tag like v0.6.0; default: the latest release), HERDR_KIT_REPO (default
-# St0nefish/herdr-kit), HERDR_KIT_BIN_DIR, HERDR_KIT_BASE_URL (a mirror holding the release files; skips gh).
-# Download: `gh release download` when gh is installed and logged in (works for a private repo), otherwise the public
-# release URL (works once the repo or its releases are public).
-# No param() block: a declared parameter set would make PowerShell try to bind `--dry-run` and the like as its own
-# parameters. -AddToPath is picked out by hand; every other argument goes to `herdr-kit install` unchanged.
-$AddToPath = $false
-$InstallArgs = @()
-foreach ($a in $args) {
-  if ("$a" -ieq '-AddToPath') { $AddToPath = $true } else { $InstallArgs += "$a" }
-}
-$ErrorActionPreference = 'Stop'
-$repo = if ($env:HERDR_KIT_REPO) { $env:HERDR_KIT_REPO } else { 'St0nefish/herdr-kit' }
-$version = if ($env:HERDR_KIT_VERSION) { $env:HERDR_KIT_VERSION } else { 'latest' }
-$binDir = if ($env:HERDR_KIT_BIN_DIR) { $env:HERDR_KIT_BIN_DIR } else { Join-Path $env:LOCALAPPDATA 'herdr-kit\bin' }
+# While the repo is private, fetch the script with gh instead (and log in to gh, or set GH_TOKEN):
+#   & ([scriptblock]::Create((gh api repos/St0nefish/herdr-kit/contents/install.ps1 -H 'Accept: application/vnd.github.raw' | Out-String)))
+#
+# `irm | iex` cannot pass arguments: use the environment variables, or the scriptblock form above.
+#   -Version <vX.Y.Z>      HERDR_KIT_VERSION        a release (default: the latest)
+#   -InstallDir <dir>      HERDR_KIT_INSTALL_DIR    where herdr-kit.exe goes (default %LOCALAPPDATA%\herdr-kit\bin)
+#   -NoInstall             HERDR_KIT_NO_INSTALL=1   the binary only; do not run `herdr-kit install`
+#   -Components <a,b>      HERDR_KIT_COMPONENTS     passed to `herdr-kit install --only`
+#   -Yes                   HERDR_KIT_YES=1          install the components without asking
+#   -AddToPath             HERDR_KIT_ADD_TO_PATH=1  add the folder to your USER Path (never the machine Path)
+#   anything else          passed to `herdr-kit install` (e.g. --dry-run, --force, --source <path>)
+# The Path is changed only with -AddToPath. Without -Yes and without an interactive console, it shows the plan and
+# prints the command to run.
+#
+# Downloads, first that applies: HERDR_KIT_BASE_URL (a mirror: <base>/latest holds the tag, <base>/download/<tag>/
+# the files); gh, when it is logged in (works while the repo is private); GH_TOKEN or GITHUB_TOKEN (the REST API);
+# anonymous HTTPS (once the repo is public). HERDR_KIT_REPO names another owner/repo.
+#
+# No param() block: PowerShell would try to bind `--dry-run` and the like as its own parameters. Everything runs in
+# a child scope (nothing leaks into the session `iex` runs in) and never calls `exit` there, which would close the
+# window: a failure is reported and $LASTEXITCODE set; run with -File, the exit code is the result.
+& {
+  $ErrorActionPreference = 'Stop'
+  $ProgressPreference = 'SilentlyContinue'
+  $PSNativeCommandUseErrorActionPreference = $false # 7.3+: a native exit code is not an error here
+  $code = 0
+  $tmp = $null
 
-$cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
-$arch = switch ($cpu) {
-  'AMD64' { 'x86_64' }
-  'ARM64' { 'aarch64' }
-  default { throw "herdr-kit: no release build for $cpu; build it with cargo (README.md)" }
-}
-$asset = "herdr-kit-$arch-pc-windows-msvc.zip"
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ('herdr-kit-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $tmp | Out-Null
-try {
-  $gh = Get-Command gh -ErrorAction SilentlyContinue
-  $ghOk = $false
-  if ($gh -and -not $env:HERDR_KIT_BASE_URL) { & gh auth status *> $null; $ghOk = ($LASTEXITCODE -eq 0) }
-  if ($ghOk) {
-    $tagArg = @()
-    if ($version -ne 'latest') { $tagArg = @($version) }
-    & gh release download @tagArg --repo $repo --pattern $asset --pattern "$asset.sha256" --dir $tmp
-    if ($LASTEXITCODE -ne 0) { throw "herdr-kit: gh release download failed" }
-  } else {
-    $base = if ($env:HERDR_KIT_BASE_URL) { $env:HERDR_KIT_BASE_URL } elseif ($version -eq 'latest') { "https://github.com/$repo/releases/latest/download" } else { "https://github.com/$repo/releases/download/$version" }
-    foreach ($f in @($asset, "$asset.sha256")) {
-      Invoke-WebRequest -UseBasicParsing -Uri "$base/$f" -OutFile (Join-Path $tmp $f)
+  function Say([string]$m) { Write-Host "herdr-kit: $m" }
+  function Fail([string]$m) { throw "herdr-kit: $m" }
+
+  # A native program under $ErrorActionPreference = 'Stop': on 5.1 any stderr line would become a terminating
+  # error. Returns its exit code and stdout lines; never throws.
+  function Invoke-Native([string]$file, [string[]]$argv) {
+    $eap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+      $out = & $file @argv 2>$null
+      $rc = $LASTEXITCODE
+    } catch {
+      $out = @()
+      $rc = -1
+    } finally {
+      $ErrorActionPreference = $eap
+    }
+    [pscustomobject]@{ Code = $rc; Out = @($out) }
+  }
+
+  # GET $url into $file; the HTTP status (200 on success). Redirects are followed by hand so the token is sent
+  # only to the host it was meant for (GitHub's asset downloads redirect to a storage host that rejects it).
+  function Get-Url([string]$url, [string]$file, [bool]$auth, [string]$accept) {
+    if ($url -like 'file:*') {
+      $p = ([Uri]$url).LocalPath
+      if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return 404 }
+      Copy-Item -LiteralPath $p -Destination $file -Force
+      return 200
+    }
+    $handler = New-Object System.Net.Http.HttpClientHandler
+    $handler.AllowAutoRedirect = $false
+    $client = New-Object System.Net.Http.HttpClient($handler)
+    $client.Timeout = [TimeSpan]::FromMinutes(5)
+    try {
+      $u = [Uri]$url
+      $sendAuth = $auth
+      for ($i = 0; $i -lt 8; $i++) {
+        $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $u)
+        [void]$req.Headers.TryAddWithoutValidation('User-Agent', 'herdr-kit-install')
+        if ($accept) { [void]$req.Headers.TryAddWithoutValidation('Accept', $accept) }
+        if ($sendAuth) { [void]$req.Headers.TryAddWithoutValidation('Authorization', "Bearer $token") }
+        $resp = $client.SendAsync($req).GetAwaiter().GetResult()
+        $status = [int]$resp.StatusCode
+        if ($status -ge 300 -and $status -lt 400 -and $null -ne $resp.Headers.Location) {
+          $next = $resp.Headers.Location
+          if (-not $next.IsAbsoluteUri) { $next = New-Object Uri($u, $next) }
+          $resp.Dispose()
+          if ($u.Scheme -eq 'https' -and $next.Scheme -ne 'https') { Fail "refusing a redirect from https to $($next.Scheme)" }
+          if ($next.Host -ne $u.Host) { $sendAuth = $false }
+          $u = $next
+          continue
+        }
+        if ($status -ne 200) {
+          $resp.Dispose()
+          return $status
+        }
+        $fs = [IO.File]::Create($file)
+        try { $resp.Content.CopyToAsync($fs).GetAwaiter().GetResult() } finally { $fs.Dispose(); $resp.Dispose() }
+        return 200
+      }
+      Fail "too many redirects for $url"
+    } finally {
+      $client.Dispose()
     }
   }
-  $want = ((Get-Content -Raw (Join-Path $tmp "$asset.sha256")).Trim() -split '\s+')[0].ToLowerInvariant()
-  $got = (Get-FileHash -Algorithm SHA256 -Path (Join-Path $tmp $asset)).Hash.ToLowerInvariant()
-  if ($want -ne $got) { throw "herdr-kit: sha256 mismatch for $asset (expected $want, got $got); nothing installed" }
-  Expand-Archive -Path (Join-Path $tmp $asset) -DestinationPath (Join-Path $tmp 'x') -Force
-  New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-  $exe = Join-Path $binDir 'herdr-kit.exe'
-  # A running herdr-kit.exe (the watcher) cannot be overwritten, but it can be renamed out of the way.
-  if (Test-Path $exe) {
-    $old = Join-Path $binDir 'herdr-kit.old.exe'
-    Remove-Item -Force $old -ErrorAction SilentlyContinue
-    Move-Item -Force $exe $old
-  }
-  Copy-Item -Force (Join-Path $tmp 'x\herdr-kit.exe') $exe
-  Remove-Item -Force (Join-Path $binDir 'herdr-kit.old.exe') -ErrorAction SilentlyContinue
-} finally {
-  Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
-}
-Write-Output "herdr-kit: installed $(& $exe version) to $exe"
 
-$userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-if ($null -eq $userPath) { $userPath = '' }
-$inUser = ($userPath -split ';' | Where-Object { $_.TrimEnd('\') -ieq $binDir.TrimEnd('\') }).Count -gt 0
-if (-not $inUser) {
-  if ($AddToPath) {
-    $new = if ($userPath) { $userPath.TrimEnd(';') + ';' + $binDir } else { $binDir }
-    [Environment]::SetEnvironmentVariable('Path', $new, 'User')
-    $env:Path = $env:Path.TrimEnd(';') + ';' + $binDir
-    Write-Output "herdr-kit: added $binDir to your user PATH. Restart your terminals and agents so they see it."
-  } else {
-    Write-Output "herdr-kit: $binDir is not on your user PATH. The agents' hooks run herdr-kit from PATH: re-run with"
-    Write-Output "  -AddToPath, or add it yourself (Settings > System > About > Advanced system settings > Environment"
-    Write-Output "  Variables > User variables > Path), then restart your terminals and agents."
+  function Show-PrivateHint([string]$repo, [int]$status) {
+    $m = @(
+      "herdr-kit: GitHub has no release of $repo for an anonymous download (HTTP $status).",
+      "  While $repo is private, downloads need your GitHub login. Either:",
+      "    gh auth login                then re-run (gh is used when it is logged in), or",
+      "    `$env:GH_TOKEN = '<a token that can read $repo>'   then re-run.",
+      "  To fetch this script itself while private:",
+      "    & ([scriptblock]::Create((gh api repos/$repo/contents/install.ps1 -H 'Accept: application/vnd.github.raw' | Out-String)))",
+      "  Once the repo (or its releases) is public, the one-liner works with neither."
+    )
+    throw ($m -join [Environment]::NewLine)
   }
-}
 
-& $exe install @InstallArgs
-exit $LASTEXITCODE
+  function Test-Flag([string]$v) { return ($v -eq '1' -or $v -ieq 'true' -or $v -ieq 'yes') }
+
+  try {
+    # TLS 1.2 for Windows PowerShell 5.1 (.NET Framework may default to older protocols); added, never removed.
+    try {
+      [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    } catch { }
+    Add-Type -AssemblyName System.Net.Http
+
+    $repo = if ($env:HERDR_KIT_REPO) { $env:HERDR_KIT_REPO } else { 'St0nefish/herdr-kit' }
+    $want = "$env:HERDR_KIT_VERSION"
+    $dir = if ($env:HERDR_KIT_INSTALL_DIR) { $env:HERDR_KIT_INSTALL_DIR } elseif ($env:HERDR_KIT_BIN_DIR) { $env:HERDR_KIT_BIN_DIR } else { Join-Path $env:LOCALAPPDATA 'herdr-kit\bin' }
+    $noInstall = Test-Flag $env:HERDR_KIT_NO_INSTALL
+    $components = "$env:HERDR_KIT_COMPONENTS"
+    $yes = Test-Flag $env:HERDR_KIT_YES
+    $addToPath = Test-Flag $env:HERDR_KIT_ADD_TO_PATH
+    $api = if ($env:HERDR_KIT_API_URL) { $env:HERDR_KIT_API_URL.TrimEnd('/') } else { 'https://api.github.com' }
+    $web = if ($env:HERDR_KIT_GITHUB_URL) { $env:HERDR_KIT_GITHUB_URL.TrimEnd('/') } else { 'https://github.com' }
+
+    # Our options are taken out (either -Name or --name); everything else goes to `herdr-kit install`, in order.
+    $pass = New-Object System.Collections.Generic.List[string]
+    # The caller's arguments arrive as one array (see the last lines), never re-parsed as parameters.
+    $argv = @($args[0] | Where-Object { $null -ne $_ } | ForEach-Object { "$_" })
+    for ($i = 0; $i -lt $argv.Count; $i++) {
+      $a = $argv[$i]
+      $name = ($a -replace '^-{1,2}', '').ToLowerInvariant()
+      if ($a -notlike '-*') { $name = '' }
+      # --name=value / -Name=value
+      if ($a -match '^--?(version|installdir|install-dir|components)=(.*)$') {
+        switch ($Matches[1].ToLowerInvariant()) {
+          'version' { $want = $Matches[2] }
+          'components' { $components = $Matches[2] }
+          default { $dir = $Matches[2] }
+        }
+        continue
+      }
+      switch ($name) {
+        { $_ -in 'version', 'installdir', 'install-dir', 'components' } {
+          if ($i + 1 -ge $argv.Count) { Fail "$a needs a value" }
+          $i++
+          switch ($name) {
+            'version' { $want = $argv[$i] }
+            'components' { $components = $argv[$i] }
+            default { $dir = $argv[$i] }
+          }
+          continue
+        }
+        { $_ -in 'noinstall', 'no-install' } { $noInstall = $true; continue }
+        { $_ -in 'yes', 'y' } { $yes = $true; continue }
+        { $_ -in 'addtopath', 'add-to-path' } { $addToPath = $true; continue }
+        { $_ -in 'help', 'h', '?' } {
+          Write-Host 'usage: install.ps1 [-Version vX.Y.Z] [-InstallDir <dir>] [-NoInstall] [-Components a,b] [-Yes] [-AddToPath] [herdr-kit install options]'
+          Write-Host '       (irm | iex: set HERDR_KIT_VERSION, HERDR_KIT_INSTALL_DIR, HERDR_KIT_NO_INSTALL=1, HERDR_KIT_COMPONENTS, HERDR_KIT_YES=1, HERDR_KIT_ADD_TO_PATH=1)'
+          $global:LASTEXITCODE = 0
+          return
+        }
+        default { $pass.Add($a) }
+      }
+    }
+    if ($repo -notmatch '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$') { Fail "HERDR_KIT_REPO=$repo is not owner/repo" }
+    if ($want) {
+      $want = 'v' + $want.TrimStart('v')
+      if ($want -notmatch '^v\d+\.\d+\.\d+$') { Fail "-Version $want is not vX.Y.Z" }
+    }
+    if (-not [IO.Path]::IsPathRooted($dir)) { Fail "the install folder must be an absolute path (got '$dir')" }
+    $dir = [IO.Path]::GetFullPath($dir)
+    if ($dir.Length -gt 3) { $dir = $dir.TrimEnd('\') }
+
+    $cpu = $null
+    try { $cpu = [string][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture } catch { }
+    if (-not $cpu) { $cpu = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE } }
+    $arch = switch -regex ($cpu) {
+      '^(X64|AMD64)$' { 'x86_64'; break }
+      '^(Arm64|ARM64)$' { 'aarch64'; break }
+      default { Fail "no release build for $cpu; build it with cargo: cargo install --git https://github.com/$repo" }
+    }
+    $target = "$arch-pc-windows-msvc"
+
+    $token = if ($env:GH_TOKEN) { $env:GH_TOKEN } else { "$env:GITHUB_TOKEN" }
+    $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($env:HERDR_KIT_BASE_URL) {
+      $via = 'base'
+      $base = $env:HERDR_KIT_BASE_URL.TrimEnd('/')
+    } elseif ($gh -and (Invoke-Native $gh.Source @('auth', 'status')).Code -eq 0) {
+      $via = 'gh'
+    } elseif ($token) {
+      $via = 'token'
+    } else {
+      $via = 'anon'
+    }
+
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('herdr-kit-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $tmp | Out-Null
+
+    # The release: its tag and (REST API) its assets.
+    $assets = @()
+    switch ($via) {
+      'base' {
+        if ($want) { $tag = $want } else {
+          $st = Get-Url "$base/latest" (Join-Path $tmp 'latest') $false $null
+          if ($st -ne 200) { Fail "could not read $base/latest (HTTP $st)" }
+          $tag = (Get-Content -Raw -LiteralPath (Join-Path $tmp 'latest')).Trim()
+        }
+      }
+      'gh' {
+        $a = @('release', 'view')
+        if ($want) { $a += $want }
+        $r = Invoke-Native $gh.Source ($a + @('--repo', $repo, '--json', 'tagName', '--jq', '.tagName'))
+        if ($r.Code -ne 0) { Fail "gh could not find $(if ($want) { $want } else { 'a release' }) of $repo (is your gh login allowed to read it?)" }
+        $tag = ($r.Out -join '').Trim()
+      }
+      default {
+        $url = if ($want) { "$api/repos/$repo/releases/tags/$want" } else { "$api/repos/$repo/releases/latest" }
+        $json = Join-Path $tmp 'release.json'
+        $st = Get-Url $url $json ($via -eq 'token') 'application/vnd.github+json'
+        if ($st -eq 404 -and $via -eq 'anon') { Show-PrivateHint $repo $st }
+        if ($st -eq 404) { Fail "release $(if ($want) { $want } else { 'latest' }) of $repo not found, or the token cannot read $repo (HTTP 404)" }
+        if ($st -eq 401 -or $st -eq 403) { Fail "GitHub refused the request (HTTP $st): a bad or expired token, or the API rate limit; try gh auth login" }
+        if ($st -ne 200) { Fail "could not reach $url (HTTP $st)" }
+        $rel = Get-Content -Raw -LiteralPath $json | ConvertFrom-Json
+        $tag = [string]$rel.tag_name
+        $assets = @($rel.assets)
+      }
+    }
+    if ($tag -notmatch '^v\d+\.\d+\.\d+$') { Fail "the release tag '$tag' is not vX.Y.Z" }
+    $version = $tag.Substring(1)
+    $asset = "herdr-kit-$version-$target.zip"
+    Say "installing herdr-kit $version ($target) into $dir"
+
+    # One file of the release into $tmp; $true when it arrived.
+    $get = {
+      param([string]$n)
+      $dest = Join-Path $tmp $n
+      switch ($via) {
+        'base' { $ok = (Get-Url "$base/download/$tag/$n" $dest $false $null) -eq 200 }
+        'gh' { $ok = (Invoke-Native $gh.Source @('release', 'download', $tag, '--repo', $repo, '--pattern', $n, '--dir', $tmp, '--clobber')).Code -eq 0 }
+        'token' {
+          $x = $assets | Where-Object { $_.name -eq $n } | Select-Object -First 1
+          $ok = $null -ne $x -and (Get-Url ([string]$x.url) $dest $true 'application/octet-stream') -eq 200
+        }
+        default { $ok = (Get-Url "$web/$repo/releases/download/$tag/$n" $dest $false $null) -eq 200 }
+      }
+      return ($ok -and (Test-Path -LiteralPath $dest -PathType Leaf))
+    }
+    if (-not (& $get 'SHA256SUMS')) { Fail "release $tag has no SHA256SUMS yet (published moments ago? retry in a few minutes)" }
+    if (-not (& $get $asset)) { Fail "release $tag has no $asset (no build for this machine, or still being published; retry in a few minutes)" }
+    $wanted = $null
+    foreach ($line in (Get-Content -LiteralPath (Join-Path $tmp 'SHA256SUMS'))) {
+      $f = $line.Trim() -split '\s+'
+      if ($f.Count -ge 2 -and $f[1].TrimStart('*') -eq $asset) { $wanted = $f[0].ToLowerInvariant(); break }
+    }
+    if (-not $wanted) { Fail "SHA256SUMS of $tag does not list $asset" }
+    $got = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $tmp $asset)).Hash.ToLowerInvariant()
+    if ($got -ne $wanted) { Fail "sha256 mismatch for $asset (expected $wanted, got $got); nothing installed" }
+
+    $x = Join-Path $tmp 'x'
+    Expand-Archive -LiteralPath (Join-Path $tmp $asset) -DestinationPath $x -Force
+    $newExe = Join-Path $x 'herdr-kit.exe'
+    if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) { Fail "$asset holds no herdr-kit.exe" }
+    $says = ((Invoke-Native $newExe @('version')).Out -join '').Trim()
+    if ($says -ne "herdr-kit $version") { Fail "the downloaded herdr-kit.exe does not run here or is not $version (it said '$says'); nothing installed" }
+
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $exe = Join-Path $dir 'herdr-kit.exe'
+    $before = ''
+    if (Test-Path -LiteralPath $exe -PathType Leaf) { $before = ((Invoke-Native $exe @('version')).Out -join '').Trim() }
+    # Leftovers of earlier updates; one that is still running stays (and its name is skipped below).
+    Get-ChildItem -LiteralPath $dir -Filter 'herdr-kit.old*.exe' -ErrorAction SilentlyContinue | ForEach-Object {
+      try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch { }
+    }
+    $staged = Join-Path $dir 'herdr-kit.new.exe'
+    Copy-Item -LiteralPath $newExe -Destination $staged -Force
+    $old = $null
+    if (Test-Path -LiteralPath $exe) {
+      # A running herdr-kit.exe (the watcher) cannot be overwritten, but it can be renamed out of the way.
+      foreach ($n in 0..9) {
+        $p = Join-Path $dir $(if ($n -eq 0) { 'herdr-kit.old.exe' } else { "herdr-kit.old-$n.exe" })
+        if (-not (Test-Path -LiteralPath $p)) { $old = $p; break }
+      }
+      if (-not $old) { Fail "ten older copies of herdr-kit.exe in $dir are still running; stop them and retry" }
+      Move-Item -LiteralPath $exe -Destination $old -Force
+    }
+    try {
+      Move-Item -LiteralPath $staged -Destination $exe -Force
+    } catch {
+      if ($old) { Move-Item -LiteralPath $old -Destination $exe -Force }
+      throw
+    }
+    if ($old) { try { Remove-Item -LiteralPath $old -Force -ErrorAction Stop } catch { } }
+    if (-not $before) { Say "installed herdr-kit $version at $exe" }
+    elseif ($before -eq "herdr-kit $version") { Say "herdr-kit $version was already at $exe (reinstalled)" }
+    else { Say "updated $($before -replace '^herdr-kit ', '') -> $version at $exe" }
+
+    # PATH: the user Path only, and only when asked. Read raw so %VARIABLES% in it survive the rewrite.
+    $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
+    try {
+    $raw = [string]$key.GetValue('Path', '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+    $norm = { param($p) [Environment]::ExpandEnvironmentVariables($p).TrimEnd('\') }
+    $inUser = @($raw -split ';' | Where-Object { $_ -and ((& $norm $_) -ieq $dir.TrimEnd('\')) }).Count -gt 0
+    if (-not $inUser) {
+      if ($addToPath) {
+        $new = if ($raw) { $raw.TrimEnd(';') + ';' + $dir } else { $dir }
+        $key.SetValue('Path', $new, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        # Tell running programs (Explorer, new terminals) that the environment changed.
+        [Environment]::SetEnvironmentVariable('HERDR_KIT_PATH_CHANGED', '1', 'User')
+        [Environment]::SetEnvironmentVariable('HERDR_KIT_PATH_CHANGED', $null, 'User')
+        $env:Path = $env:Path.TrimEnd(';') + ';' + $dir
+        Say "added $dir to your user Path. Open a new terminal (and restart your agents) to pick it up."
+      } else {
+        Say "$dir is not on your user Path. The agents' hooks run herdr-kit from Path: re-run with -AddToPath"
+        Say "(or HERDR_KIT_ADD_TO_PATH=1), or add it in Settings > System > About > Advanced system settings >"
+        Say "Environment Variables > User variables > Path; then restart your terminals and agents."
+      }
+    }
+    } finally {
+      $key.Close()
+    }
+    $first = Get-Command herdr-kit -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($first -and ($first.Source -ine $exe)) { Say "warning: Path finds $($first.Source) before $exe; remove it or put $dir first" }
+
+    Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
+    $tmp = $null
+
+    if ($noInstall) {
+      Say 'binary only (-NoInstall). Set up the plugins and mods later with: herdr-kit install'
+    } else {
+      $ia = New-Object System.Collections.Generic.List[string]
+      if ($components) { $ia.Add('--only'); $ia.Add($components) }
+      foreach ($p in $pass) { $ia.Add($p) }
+      if ($before) { $ia.Add('--update') }
+      $ia = $ia.ToArray()
+      $dry = $ia -contains '--dry-run'
+      $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
+      # herdr-kit's own warnings on stderr must not stop this script (5.1 turns captured stderr into errors).
+      $ErrorActionPreference = 'Continue'
+      if ($yes) {
+        & $exe install --yes @ia
+        $code = $LASTEXITCODE
+      } elseif ($dry -or $interactive) {
+        # herdr-kit install shows its plan and asks on the console.
+        & $exe install @ia
+        $code = $LASTEXITCODE
+      } else {
+        & $exe install --dry-run @ia
+        $code = $LASTEXITCODE
+        Say 'no console to ask on, so nothing above was installed. To install it, run:'
+        $q = @($ia | ForEach-Object { if ($_ -match '^[A-Za-z0-9_./:=+-]+$') { $_ } else { "'" + ($_ -replace "'", "''") + "'" } })
+        Write-Host ("    & '" + ($exe -replace "'", "''") + "' install --yes " + ($q -join ' '))
+      }
+      $ErrorActionPreference = 'Stop'
+    }
+  } catch {
+    # On 5.1 a failed request says only "An error occurred while sending the request": add the cause.
+    $m = $_.Exception.Message
+    $b = $_.Exception.GetBaseException().Message
+    if ($b -and $b -ne $m) { $m += " ($b)" }
+    Write-Host $m -ForegroundColor Red
+    $code = 1
+  } finally {
+    if ($tmp) { Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue }
+  }
+  $global:LASTEXITCODE = $code
+} $args
+# Only when run as a file (-File): code from `irm | iex` or [scriptblock]::Create has no script name, and `exit`
+# there would close the window (or end the script that ran iex).
+if ((Get-PSCallStack)[0].ScriptName) { exit $LASTEXITCODE }

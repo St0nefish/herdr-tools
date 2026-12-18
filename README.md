@@ -20,41 +20,110 @@ The mods and the pi extension are built into the binary, so `herdr-kit install` 
 
 ## Quick start
 
-You need Herdr (the app and `hc`) and the agent you use. Get `herdr-kit` onto your PATH (below), then:
+You need Herdr (the app and `hc`) and the agent you use (Claude Code, Copilot CLI or pi).
+
+### 1. Install: one line
+
+macOS and Linux:
 
 ```bash
-herdr-kit install --dry-run     # what it would do, for the tools it finds on this machine
-herdr-kit install --yes         # do it
-herdr-kit doctor                # check
+curl -fsSL https://raw.githubusercontent.com/St0nefish/herdr-kit/master/install.sh | sh
 ```
 
-The installer picks components for the tools it finds (`claude`, `copilot`, `pi`, `herdr-app`); `--only` and `--skip`
-change that, `herdr-kit list` shows them. Re-running it is safe: it reports what is already up to date.
+Windows (PowerShell 5.1 or 7):
 
-**The hooks run `herdr-kit` from the PATH the agent starts with.** If it is not there, the hooks do nothing at all: no
-label, no alert, and no error either (Claude Code 2.1.352 and Copilot CLI 1.0.129 both run on silently). `herdr-kit
-doctor` fails loudly in that case.
+```powershell
+irm https://raw.githubusercontent.com/St0nefish/herdr-kit/master/install.ps1 | iex
+```
 
-### Get the binary
+Each downloads the release build for your OS and CPU (Linux x86_64/aarch64, static; macOS Apple silicon/Intel; Windows
+x86_64/ARM64), checks it against the release's `SHA256SUMS` (a mismatch installs nothing), puts `herdr-kit` in
+`~/.local/bin` (Windows: `%LOCALAPPDATA%\herdr-kit\bin`), then runs `herdr-kit install`, which shows what it will set up
+for the tools it finds and asks y/N. Without a terminal to ask on it shows the plan and prints the command to run.
+Re-running the line upgrades.
 
-Releases carry builds for Linux (x86_64, aarch64; static), macOS (Intel, Apple silicon) and Windows (x86_64, ARM64).
+**While the repo is private** the URLs above answer 404 without a GitHub login. Log in to the GitHub CLI
+(`gh auth login`) and fetch the script through it; the script then downloads through `gh` too:
+
+```bash
+gh api repos/St0nefish/herdr-kit/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
+```
+
+```powershell
+& ([scriptblock]::Create((gh api repos/St0nefish/herdr-kit/contents/install.ps1 -H 'Accept: application/vnd.github.raw' | Out-String)))
+```
+
+Without `gh`, set `GH_TOKEN` (or `GITHUB_TOKEN`) to a token that can read the repo. Once the repo or its releases are
+public, the one-liners work with neither.
+
+Options (`sh -s -- <options>` after the pipe; on Windows the scriptblock form
+`& ([scriptblock]::Create((irm <url>))) -Yes -AddToPath`, or the environment variables, since `irm | iex` cannot pass
+arguments):
+
+| sh option | PowerShell | Environment | Effect |
+| --- | --- | --- | --- |
+| `--version v0.6.1` | `-Version v0.6.1` | `HERDR_KIT_VERSION` | that release instead of the latest |
+| `--install-dir <dir>` | `-InstallDir <dir>` | `HERDR_KIT_INSTALL_DIR` | another folder for the binary |
+| `--no-install` | `-NoInstall` | `HERDR_KIT_NO_INSTALL=1` | the binary only, no `herdr-kit install` |
+| `--components a,b` | `-Components a,b` | `HERDR_KIT_COMPONENTS` | `herdr-kit install --only a,b` |
+| `--yes` | `-Yes` | `HERDR_KIT_YES=1` | install the components without asking |
+| `--add-to-path` | `-AddToPath` | `HERDR_KIT_ADD_TO_PATH=1` | put the folder on PATH (below) |
+
+Anything else is passed to `herdr-kit install` (`--dry-run`, `--force`, `--source <path>`).
+
+**PATH.** The installers change nothing outside their folder unless asked: when the folder is not on PATH they print
+the line to add. `--add-to-path` appends it to your shell's startup file (`~/.zshrc`, `~/.bashrc`, `~/.bash_profile` on
+macOS, fish's `conf.d`, else `~/.profile`); `-AddToPath` adds it to your **user** Path (never the machine Path).
+Restart terminals and agents afterwards. **The hooks run `herdr-kit` from the PATH the agent starts with.** If it is not
+there, the hooks do nothing at all: no label, no alert, and no error either (Claude Code 2.1.352 and Copilot CLI
+1.0.129 both run on silently). `herdr-kit doctor` fails loudly in that case.
+
+Then check:
+
+```bash
+herdr-kit doctor            # add --online to also ask GitHub whether a newer release is out
+```
+
+### 2. Keep it current
+
+```bash
+herdr-kit self-update --check     # exit 0 up to date, 10 a newer release exists
+herdr-kit self-update             # shows what it will do and asks; --yes to skip the question
+herdr-kit install --update --yes  # then move the plugins, mods and pi extension to the new version
+```
+
+`self-update` downloads the latest release's archive for this machine (with `gh` when it is logged in, else `curl` with
+`GH_TOKEN`/`GITHUB_TOKEN`, else anonymously), checks it against `SHA256SUMS` and, when the repo is public and `gh` is
+logged in, against GitHub's build provenance (`gh attestation verify`; `--skip-attestation` to do without), runs it to
+confirm its version, and only then replaces the running binary (Windows: the old one is moved aside as
+`herdr-kit.old.exe` and removed on the next run). It never installs an older release unless `--to <version>` names it.
+`--and-install` runs `herdr-kit install --update` with the new binary straight after; `--dry-run` changes nothing. If
+the stuck watcher runs, `herdr-kit watch restart` afterwards. Needs `curl` and `tar` (both ship with macOS, Linux and
+Windows 10 1803+) or `gh`.
+
+### 3. Or build it with cargo
 
 | How | Command | Puts it in |
 | --- | ------- | ---------- |
-| Bootstrap, Linux/macOS | `sh install.sh --dry-run` (from a clone, or download the script) | `~/.local/bin` |
-| Bootstrap, Windows | `powershell -ExecutionPolicy Bypass -File install.ps1 --dry-run` | `%LOCALAPPDATA%\herdr-kit\bin` |
-| Cargo, from GitHub | `cargo install --git https://github.com/St0nefish/herdr-kit` | `~/.cargo/bin` |
-| Cargo, from a clone | `cargo install --path .` | `~/.cargo/bin` |
+| From GitHub | `cargo install --git https://github.com/St0nefish/herdr-kit` | `~/.cargo/bin` |
+| From a clone | `cargo install --path .` | `~/.cargo/bin` |
 
-The bootstrap scripts detect the OS and CPU, download that release archive, check its sha256 (a mismatch installs
-nothing), put the binary in place, and then run `herdr-kit install` with the arguments you gave them (so `--dry-run`
-first, then `--yes`). While the repo is private they download with `gh release download` (install the GitHub CLI and
-`gh auth login` first); with no logged-in `gh` they use the public release URL, which works only once releases are
-public. `HERDR_KIT_VERSION=v0.6.0` picks a release (default: the latest).
+Cargo needs Rust 1.98 or newer (`rust-toolchain.toml` pins the version a clone builds with). Then `herdr-kit install`
+as above. `herdr-kit self-update` works on a cargo-installed binary too (it replaces it with the release build).
 
-They never edit your PATH or shell profile. If the folder is not on PATH they say what to add. On Windows,
-`install.ps1 -AddToPath` adds it to your user Path (never the machine Path); restart terminals and agents afterwards.
-Cargo needs Rust 1.85 or newer.
+### 4. Colleague checklist
+
+1. Herdr installed and running; open a Herdr terminal.
+2. Run the one-liner for your OS (while private: the `gh api` form, after `gh auth login`).
+3. Answer `y` to the plan, or re-run with `--yes` / `-Yes`.
+4. New terminal: `herdr-kit version` works (on PATH), `herdr-kit doctor` shows no `fail`.
+5. Restart your agents so they pick up the plugin and PATH.
+6. Later: `herdr-kit self-update`, then `herdr-kit install --update --yes`.
+
+Something off? The checks in "Please test on Windows (and macOS)" below, and their output, are what helps.
+
+The installer picks components for the tools it finds (`claude`, `copilot`, `pi`, `herdr-app`); `--only` and `--skip`
+change that, `herdr-kit list` shows them. Re-running it is safe: it reports what is already up to date.
 
 ### Copilot CLI only
 
@@ -166,9 +235,9 @@ ends; remove one with `hc label <t> bg=`.
 
 ## Upgrading
 
-- Get the new binary the way you got the first (re-run the bootstrap, or `cargo install` again), then
-  `herdr-kit install --update --yes`: it updates the plugins through their CLIs and re-copies changed mods and the pi
-  extension. Then `herdr-kit watch restart` if the watcher runs. A watcher from the old bash or Node versions is
+- `herdr-kit self-update` (or re-run the one-liner, or `cargo install` again), then `herdr-kit install --update --yes`:
+  it updates the plugins through their CLIs and re-copies changed mods and the pi extension. Then
+  `herdr-kit watch restart` if the watcher runs (`self-update --and-install` does the first part in one go). A watcher from the old bash or Node versions is
   replaced by `start` or `restart`.
 - Coming from the Node version (0.5): install the binary, then `herdr-kit install --update --yes` updates both plugins
   to hooks that run `herdr-kit`. Node is no longer needed.
@@ -196,8 +265,14 @@ ends; remove one with `hc label <t> bg=`.
   plugin CLIs, and records what it did so uninstall removes only that. Uninstall does not trust the record's paths:
   it removes files only inside the mod folders it would install to (no `..`, no symlinks on the way), the app home's
   own `keys.json`, the pi extension's own path and the old watcher's own folder.
-- Release archives come with a sha256 that the bootstrap scripts check; the checksum sits next to the archive, so it
-  protects against a broken download, not a compromised release.
+- Release archives come with a `SHA256SUMS` that the installers and `self-update` check; it sits next to the archives,
+  so on its own it protects against a broken download, not a compromised release. Releases of the public repo also
+  carry GitHub build provenance (made by the release workflow, signed through Sigstore): `self-update` checks it when
+  `gh` is logged in, and by hand `gh attestation verify herdr-kit-<version>-<target>.tar.gz --repo St0nefish/herdr-kit`
+  proves the archive came from this repo's release workflow. Private releases have none (GitHub's Free plan attests
+  public repos only).
+- Only the owner can cause a release: the `v*` tag ruleset, the `release` environment, the workflow's sender check, and
+  release archives that are byte for byte the ones CI built and tested (see "Releasing").
 - Mods are trusted code in Herdr: `agents-bg` runs `hc get`, `picker-names` runs `hc machine ls`; neither reaches the
   network or reads files outside the app home.
 
@@ -212,7 +287,8 @@ Nothing here has run on a real Windows machine or a Mac. If you have a few minut
 version:
 
 ```text
-1.  install.ps1 --dry-run  (macOS: sh install.sh --dry-run)    (binary downloaded, checksum ok, plan sane?)
+1.  the one-liner with --dry-run: ... | sh -s -- --dry-run
+    (Windows: & ([scriptblock]::Create((irm <url>))) --dry-run)  (binary downloaded, checksum ok, plan sane?)
 2.  herdr-kit version; herdr-kit list
 3.  herdr-kit doctor                                           (herdr-kit on PATH? app home found?)
 4.  herdr-kit install --only copilot-plugin --yes              (or claude-plugin)
@@ -229,11 +305,37 @@ version:
 ## Development
 
 See `CLAUDE.md`. In short: `./test.sh` runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-`cargo test`, and then whatever of node (the JavaScript tests of the mod and the pi extension; optional), shellcheck,
-rumdl, `claude plugin validate .` and `herdr-app check` is installed. `cargo deny check` and `cargo audit` cover the
-three dependencies (`serde_json`, `sha2`, `libc`). Before a release, run `docs/live-check.md`, bump the version in
-`Cargo.toml`, both plugin manifests and `package.json` (a test checks they agree), then tag `v<version>`: the release
-workflow builds and uploads the archives.
+`cargo test`, the version and Rust-pin checks, and then whatever of cargo deny, node (the JavaScript tests of the mod
+and the pi extension; optional), shellcheck, actionlint, rumdl, `claude plugin validate .` and `herdr-app check` is
+installed. `cargo deny check` and `cargo audit` cover the three dependencies (`serde_json`, `sha2`, `libc`).
+
+### Releasing (pr-manual-release)
+
+`master` is protected: every change is a PR, merged (merge commit) by auto-merge once two required checks pass:
+
+- **`ci-fast`** on every push: actionlint, shellcheck, rumdl, the version and Rust-pin checks, `claude plugin
+  validate`; when a code path changed, fmt, clippy (also for all six release targets), the test suite and cargo deny.
+- **`ci-slow`** once the PR is armed for auto-merge (the owner's PRs are armed on open): the PR merged onto master is
+  tested on Linux, macOS and Windows and built for all six release targets, each smoke-tested on its own OS where the
+  runner can run it, packed as `herdr-kit-<version>-<target>.tar.gz`/`.zip` + `SHA256SUMS`.
+
+A merge ships nothing. The master workflow attaches the tested archives to the merge commit (an Actions artifact,
+kept 90 days) and posts a `verified` status. **The owner releases by hand**:
+
+```bash
+gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-notes --latest=false
+```
+
+`X.Y.Z` must be `Cargo.toml`'s version at that commit. The release workflow checks the sender, the tag, the version,
+that it is the highest release and that the commit was verified, then attaches that commit's archives and
+`SHA256SUMS` (never rebuilt) plus build provenance when the repo is public, marks the release latest, fills empty notes,
+and opens the roll PR moving master to the next patch version. Details, recovery and the one-time GitHub setup:
+`docs/release-setup.md`.
+
+**The version rule.** `Cargo.toml` is the single source and on master it always names the **next** release.
+`scripts/set-version.sh` moves `Cargo.toml`, `Cargo.lock`, `package.json` and both plugin manifests together (a test
+checks they agree): `patch` is the roll PR's job; a minor or major bump is made by hand, `scripts/set-version.sh minor`,
+in the PR that needs it. Before a release, run `docs/live-check.md`.
 
 - Herdr overwrites shipped mods on start: never edit them. Clone (`mod.clone`), keep the clone here, and keep the exact
   shipped file it was cut from in `<folder>/upstream/` with `origin.json`, so `herdr-kit check-upstream` can tell when
