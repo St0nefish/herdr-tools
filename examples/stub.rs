@@ -194,9 +194,11 @@ fn cli(name: &str, args: &[String]) -> i32 {
                         "Built-in plugins:\n  \u{2022} computer-use (v0.1.102) [disabled]\n\nInstalled plugins:\n",
                     );
                     for p in s["plugins"].as_array().cloned().unwrap_or_default() {
-                        let en = if p["enabled"] == json!(false) { "disabled" } else { "enabled" };
+                        // Copilot CLI 1.0.129 marks nothing on an enabled plugin; a disabled one is assumed to read
+                        // like a disabled built-in.
+                        let en = if p["enabled"] == json!(false) { " [disabled]" } else { "" };
                         t.push_str(&format!(
-                            "  \u{2022} {} (v{}) ({en})\n",
+                            "  \u{2022} {} (v{}){en}\n",
                             p["id"].as_str().unwrap_or(""),
                             p["version"].as_str().unwrap_or("")
                         ));

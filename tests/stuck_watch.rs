@@ -249,6 +249,23 @@ fn the_notification_names_the_session_not_the_task_text_unless_asked() {
     assert!(n[0][2].contains("gh run watch"));
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn auto_notification_on_linux_passes_the_text_after_a_double_dash() {
+    // notify-send (GLib) reads options anywhere on its line: task text starting with `-` must stay text.
+    let s = Sw::new();
+    let bin = s.w.root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    fs::copy(stub("notify"), bin.join("notify-send")).unwrap();
+    let path = format!("{}:{}", bin.display(), s.w.env["PATH"]);
+    s.mk(Some("t2k"), T0, json!({}), "--wait");
+    s.to_escalation(&[("HERDR_STUCK_NOTIFY_CMD", "auto"), ("HERDR_STUCK_NOTIFY_TEXT", "1"), ("PATH", &path)]);
+    let n: Vec<Vec<String>> = s.w.calls().into_iter().filter(|c| c[0] == "notify-send").collect();
+    assert_eq!(n.len(), 1, "{n:?}");
+    assert_eq!(n[0][1], "--");
+    assert!(n[0][3].starts_with("--wait"), "{:?}", n[0]);
+}
+
 // pi interrupt
 
 #[test]

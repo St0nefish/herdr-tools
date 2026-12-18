@@ -257,7 +257,8 @@ fn notify(s: &Settings, title: &str, body: &str) {
             return;
         }
         if let Some(ns) = resolve_program("notify-send", env) {
-            run(&ns, &args(&[title, body]), false, 10000, &[]);
+            // `--`: GLib reads options anywhere on the line, and the body can start with `-` (task text).
+            run(&ns, &args(&["--", title, body]), false, 10000, &[]);
         }
         return;
     }
