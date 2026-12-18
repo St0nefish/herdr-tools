@@ -1,0 +1,29 @@
+{
+  "session_id": "6f84f98e-6b15-4981-904b-b13fe967bbbc",
+  "transcript_path": "/home/user/.claude/projects/-home-user-project/6f84f98e-6b15-4981-904b-b13fe967bbbc.jsonl",
+  "cwd": "/home/user/project",
+  "scratchpad_dir": "/tmp/scratch",
+  "prompt_id": "010e31d8-5d30-47ac-80ce-6589f91ac08f",
+  "permission_mode": "auto",
+  "effort": {
+    "level": "medium"
+  },
+  "model": "claude-haiku-5-5",
+  "context_window": {
+    "context_window_size": 1000000
+  },
+  "hook_event_name": "Stop",
+  "stop_hook_active": false,
+  "last_assistant_message": "(redacted)",
+  "background_tasks": [],
+  "session_crons": [
+    {
+      "id": "172f4197",
+      "schedule": "47 13 * * *",
+      "recurring": false,
+      "prompt": "(redacted)",
+      "loop": true,
+      "next_fire_at": 1797619620000
+    }
+  ]
+}

@@ -4,9 +4,12 @@ Mirrors a Claude Code session's background work into its hc (herdr-core) termina
 label, so a sidebar can show "idle, but waiting on background work" instead of a
 plain idle. It also tells a parent terminal when a child session has finished with nothing left running.
 
-```text
-/plugin install herdr --marketplace St0nefish/herdr-kit
+```bash
+claude plugin marketplace add St0nefish/herdr-kit   # private repo: needs your GitHub access
+claude plugin install herdr@herdr-kit
 ```
+
+Linux and macOS (bash, `jq`). Real payload samples from Claude Code 2.1.352 are in `tests/fixtures/`.
 
 ## How it works
 
