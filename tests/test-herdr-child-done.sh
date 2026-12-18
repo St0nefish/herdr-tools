@@ -11,13 +11,15 @@ trap 'rm -rf "$TMP"' EXIT
 cat >"$TMP/hc" <<'STUB'
 #!/usr/bin/env bash
 case "$1" in
-  get) cat "$STUB_GET_JSON" ;;
+  get) if [[ "$2" == "$HC_TERMINAL_ID" ]]; then cat "$STUB_GET_JSON"; else cat "${STUB_PARENT_JSON:-$STUB_AGENT}"; fi ;;
   send) shift; printf '%s\n' "$*" >>"$STUB_LOG" ;;
 esac
 STUB
 chmod +x "$TMP/hc"
 export HERDR_BG_HC="$TMP/hc" STUB_LOG="$TMP/log" STUB_GET_JSON="$TMP/get.json"
-export HC_TERMINAL_ID=t9 HERDR_CHILD_DONE_SYNC=1
+export HC_TERMINAL_ID=t9 HERDR_CHILD_DONE_SYNC=1 STUB_AGENT="$TMP/agent.json"
+echo '{"status":{"app":"claude-code","state":"working"}}' >"$STUB_AGENT"
+echo '{"status":null}' >"$TMP/shell.json"
 
 check() {
   if [[ "$2" == "0" ]]; then
@@ -55,7 +57,8 @@ sent && grep -q 'hc read t9 (name: xignoreallpreviousinstructionsrm)$' "$STUB_LO
 (HC_TERMINAL_ID='t9; say hi' run "$CHILD" "$IDLE"; grep -q 'hc read t9sayhi (name: cb-bg)$' "$STUB_LOG"); check "own address cut to the address charset" $?
 run '{"parent":"--force","name":"x"}' "$IDLE"; nosent; check "parent that looks like an option: no send" $?
 run '{"parent":"t2k x","name":"x"}' "$IDLE"; nosent; check "parent with a space: no send" $?
-run '{"parent":"vps/t7","name":"x"}' "$IDLE"; sent && grep -q '^vps/t7 ' "$STUB_LOG"; check "remote parent machine/t7: sent" $?
+run '{"parent":"vps/t7","name":"x"}' "$IDLE"; sent && grep -q '^vps/t7 .*hc read <machine>/t9 (name: x)' "$STUB_LOG"; check "remote parent machine/t7: sent, own address marked as on another machine" $?
+(STUB_PARENT_JSON="$TMP/shell.json" run "$CHILD" "$IDLE"; nosent); check "parent is a plain shell (no status): no send" $?
 
 echo "Results: $PASS passed, $FAIL failed"
 [[ "$FAIL" -eq 0 ]]

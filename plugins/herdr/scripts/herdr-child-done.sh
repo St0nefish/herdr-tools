@@ -33,13 +33,20 @@ main() {
   # An address (t7, machine/t7), never something hc could read as an option.
   [[ "$parent" =~ ^[A-Za-z0-9_][A-Za-z0-9/_.-]*$ ]] || return 0
   name=$(jq -r '.name // empty' <<<"$self" 2>/dev/null)
+  # Only an agent parent (it reports a status): text typed into a plain shell would run as a command.
+  "$HC" get "$parent" --json 2>/dev/null </dev/null | jq -e '(.status.app // "") != ""' >/dev/null 2>&1 || return 0
 
   # The text is typed into the parent's prompt: keep anything this session controls to an
   # address/name charset (hc names are 1-32 of a-z 0-9 - _), so it cannot smuggle in instructions.
   addr=$(LC_ALL=C tr -cd 'A-Za-z0-9/_-' <<<"$HC_TERMINAL_ID" | cut -c1-64)
   name=$(LC_ALL=C tr -cd 'a-z0-9_-' <<<"$name" | cut -c1-32)
   [[ -n "$addr" ]] || return 0
-  msg="finished with nothing left running. Result: hc read ${addr}${name:+ (name: $name)}"
+  if [[ "$parent" == */* ]]; then
+    # The parent is on another machine: our own address means a different terminal there.
+    msg="finished with nothing left running. Result: hc read <machine>/${addr}${name:+ (name: $name)}, <machine> as hc ls shows it"
+  else
+    msg="finished with nothing left running. Result: hc read ${addr}${name:+ (name: $name)}"
+  fi
   if [[ -n "${HERDR_CHILD_DONE_SYNC:-}" ]]; then
     "$HC" send "$parent" "$msg" || true
   else
