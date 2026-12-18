@@ -31,8 +31,8 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
   Otherwise the normal state, with bg rows still shown. (`since` from `agents()` is the core's `status_ms`;
   `terminals()` leaves `status_ms` null.) Child terminals follow the same rules; unless they are agents too they have no
   `since`, so the mod reads their `status_ms` with `hc get <addr> --json` every 4 s (only for working terminals carrying a
-  label and no `since`, top-level agents included; all started together, but the next round waits for the slowest
-  answer; skipped while the window is hidden; a `machine/t7` address works as is) and shows the plain
+  label and no `since`, top-level agents included; at most one request per terminal at a time, so an unreachable
+  machine holds up only its own terminals; skipped while the window is hidden; a `machine/t7` address works as is) and shows the plain
   spinner until the first answer. It re-reads on every tick, since a new turn moves `status_ms`, and forgets terminals
   that no longer need it.
 - A top-level row's section counts its descendants: a child that is waiting or orbiting makes an idle parent read Waiting.
@@ -65,10 +65,8 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - The orbit rule needs the status word and the label written in that order by the hook; clock skew or a hook that
   writes the label before the status changes shows a spinner instead. A wake-up turn that keeps the status word
   `working` does not move `since`, so the orbit stays until that turn's `Stop` writes a new `at`.
-- A pi `turn` item (a long pi run, `pi/herdr-kit.ts`) is foreground work, but the mod treats it like background work:
-  the pi row shows the orbit and sits in Waiting. Known; a fix is proposed, not applied.
-- Kept sub-agents that are `done` show the idle ring (the clone maps `done` to idle twice; the shipped mod keeps the
-  done dot for them). Known; a fix is proposed, not applied.
+- A pi `turn` item (a long pi run, `pi/herdr-kit.ts`) is foreground work: it never makes the orbit, the pi keeps its spinner.
+- Labels with a `v` other than 1 are ignored.
 - Tree connectors for items are drawn like helpers' (a `├`/`└` cell per row); they are not dashed, because dashed borders drew nothing.
 - `herdr-app check` prints a "stranded script tasks (1 cx.timer.every)" warning: check tears the mod down with its one
   `init()` timer still registered. The shipped `agents` mod prints the same warning; harmless.

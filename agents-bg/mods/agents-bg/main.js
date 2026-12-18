@@ -89,7 +89,7 @@ function parseBg(term) {
     const raw = term?.labels?.bg;
     if (typeof raw !== "string" || !raw) return null;
     const v = JSON.parse(raw);
-    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    if (!v || typeof v !== "object" || Array.isArray(v) || v.v !== 1) return null;
     const str = (x) => (typeof x === "string" ? x : x == null ? "" : String(x));
     const num = (x) => (Number.isFinite(x) ? x : 0);
     const items = [];
@@ -129,7 +129,7 @@ export default class Agents extends View {
     // terminals() leaves status_ms null, so a child terminal's status change time comes from `hc get`.
     this.sm = new Map();
     this.need = new Set();
-    this.fetching = false;
+    this.inflight = new Set();
     // One timer: the shipped 30 s redraw (ages), and the 4 s status_ms poll in between.
     this.ticks = 0;
     cx.timer.every(4000, (cx) => {
@@ -184,25 +184,18 @@ export default class Agents extends View {
   // Entries no longer needed are dropped, so the cache holds only what is on screen.
   refreshSm(cx) {
     for (const addr of this.sm.keys()) if (!this.need.has(addr)) this.sm.delete(addr);
-    if (this.fetching || !this.need.size || window()?.visible === false) return;
-    this.fetching = true;
-    const addrs = [...this.need];
-    cx.spawn(async (cx) => {
-      let changed = false;
-      try {
-        // In parallel: an unreachable machine's `hc get` waits for its timeout without holding up the rest.
-        await Promise.all(addrs.map(async (addr) => {
-          try {
-            const r = await hc(["get", addr, "--json"]);
-            const ms = JSON.parse(r.stdout)?.status_ms;
-            if (Number.isFinite(ms) && this.need.has(addr) && this.sm.get(addr) !== ms) { this.sm.set(addr, ms); changed = true; }
-          } catch {}
-        }));
-      } finally {
-        this.fetching = false;
-      }
-      if (changed) cx.notify();
-    });
+    if (!this.need.size || window()?.visible === false) return;
+    // One request per terminal at a time; an unreachable machine holds up only its own terminals.
+    for (const addr of this.need) {
+      if (this.inflight.has(addr)) continue;
+      this.inflight.add(addr);
+      cx.spawn(async (cx) => {
+        try {
+          const ms = JSON.parse((await hc(["get", addr, "--json"])).stdout)?.status_ms;
+          if (Number.isFinite(ms) && this.need.has(addr) && this.sm.get(addr) !== ms) { this.sm.set(addr, ms); cx.notify(); }
+        } catch {} finally { this.inflight.delete(addr); }
+      });
+    }
   }
 
   // Idle or done with background work is "waiting". Working with the status word unchanged since
@@ -215,15 +208,15 @@ export default class Agents extends View {
 
   // A child terminal's state by the same rules; its change time is a.since if it is an agent too, else status_ms from hc get.
   kidEff(k) {
-    const base = kidStatus(k, this.listed);
-    return this.effOf(k.address, base === "done" ? "idle" : base, this.agentSince?.get(k.address));
+    return this.effOf(k.address, kidStatus(k, this.listed), this.agentSince?.get(k.address));
   }
 
   effOf(addr, status, since) {
     const bg = this.bgOf(addr);
     if (!bg) return status;
     if (status === "idle" || status === "done") return "waiting";
-    if (status === "working") {
+    // A pi `turn` item is the foreground run itself, not background work: keep the spinner.
+    if (status === "working" && !bg.items.some((k) => k.kind === "turn")) {
       if (since == null) this.need.add(addr);
       const ms = since ?? this.sm.get(addr);
       if (ms != null && ms <= bg.at) return "bgwork";
@@ -442,7 +435,7 @@ export default class Agents extends View {
         .items_center()
         .rounded(4)
         .text_size(11)
-        .text_color(open ? t.dim : ((top === "waiting" ? t.accent : t[top]) ?? t.dim))
+        .text_color(open ? t.dim : ((top === "waiting" || top === "bgwork" ? t.accent : t[top]) ?? t.dim))
         .cursor_pointer()
         .hover((s) => s.bg(t.hover).text_color(t.foreground))
         .on_click((_e, cx) => {

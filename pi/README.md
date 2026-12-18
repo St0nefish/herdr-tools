@@ -39,5 +39,3 @@ pi -e /data/workspace/herdr-kit/pi/herdr-kit.ts "task"                          
 - pi settles (and alerts) after every run, so a parent that answers a child's alert gets a second one, as with Claude.
 - Unit tests: `tests/test-pi-herdr-kit.sh` drives the extension with a fake pi API (node `--experimental-strip-types`).
 - Not tested live: pi inside `pi-worker` (inert by design), remote machines, `session_shutdown` while a label is set.
-- The `agents-bg` sidebar treats a `turn` item like background work, so a long pi run shows the orbit and sits in
-  Waiting while it is really in its foreground run (fix proposed for the mod, not applied).
