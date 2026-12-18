@@ -70,3 +70,22 @@ waiting only on a cron looks finished. Top-level sessions (no parent) do nothing
 The line is typed into the parent's prompt, so the child's address and name are cut to `A-Za-z0-9/_-` and `a-z0-9_-`
 (32 chars) first, and a parent that is not a plain address gets nothing. A one-shot cron holds the alert until it has
 fired and its follow-up turn has ended (checked live).
+
+## Stuck-session poker
+
+`scripts/herdr-stuck-watch.sh` finds sessions whose background work has run too long (a hung monitor, a shell
+in an infinite loop) and asks them to check. It reads each live terminal's `bg` label via `hc get` (`hc ls --json`
+carries no labels), and for any task older than `HERDR_STUCK_AFTER_MIN` (30) types a prompt into that session
+(`hc send`): check each item, stop what is hung, otherwise reply `ok`. It repeats every `HERDR_STUCK_EVERY_MIN` (30),
+at most `HERDR_STUCK_MAX_POKES` (3) times, then escalates once: a message to the parent terminal, a `stuck=<ms>`
+label, and a desktop notification (`HERDR_STUCK_NOTIFY_CMD`, default `notify-send`). It never pokes a blocked
+terminal or one in a real turn (status changed after the label was written).
+
+```bash
+herdr-stuck-watch.sh start     # hidden hc terminal "stuck-watch", outlives its parent, kept across restarts
+herdr-stuck-watch.sh status | stop | restart | once | run
+```
+
+Scope defaults to child sessions (`HERDR_STUCK_SCOPE=all` for every session). `HERDR_STUCK_ONLY=t7,t9` limits it
+to listed terminals. Opt a terminal out with `hc label <t> herdr.nopoke=1` (long-running dev servers). It is not
+started automatically: run `start` yourself. After a plugin update, `restart` it (the path is versioned).
