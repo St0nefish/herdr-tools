@@ -1,0 +1,18 @@
+{
+  "name": "herdr-kit",
+  "description": "Herdr (herdr.dev) tooling for GitHub Copilot CLI: the herdr-copilot plugin, which reports background work and child completion to herdr-core terminals.",
+  "owner": {
+    "name": "Logan Gagne"
+  },
+  "plugins": [
+    {
+      "name": "herdr-copilot",
+      "source": "./plugins/herdr-copilot",
+      "category": "productivity",
+      "description": "Mirrors a Copilot CLI session's background shells and subagents into an hc (herdr-core) terminal label for the agents-bg sidebar mod, and alerts a parent terminal when a child session has really finished.",
+      "author": {
+        "name": "Logan Gagne"
+      }
+    }
+  ]
+}
