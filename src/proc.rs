@@ -377,6 +377,10 @@ pub fn spawn_detached(file: &str, args: &[String]) -> bool {
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
         let base = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+        // CreateProcess passes on every inheritable handle, and this process's own stdin/stdout/stderr (the host's
+        // pipes) are inheritable: the worker would hold the host's stdout open, and the host waits for its EOF, so
+        // the hook would not return until the worker ended. Stop them being inherited first (the worker gets NUL).
+        no_inherit_std_handles();
         cmd.creation_flags(base | CREATE_BREAKAWAY_FROM_JOB);
         if cmd.spawn().is_ok() {
             return true;
@@ -387,6 +391,28 @@ pub fn spawn_detached(file: &str, args: &[String]) -> bool {
     #[cfg(not(any(unix, windows)))]
     {
         cmd.spawn().is_ok()
+    }
+}
+
+#[cfg(windows)]
+fn no_inherit_std_handles() {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(which: u32) -> *mut c_void;
+        fn SetHandleInformation(handle: *mut c_void, mask: u32, flags: u32) -> i32;
+    }
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    // STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+    for which in [-10i32 as u32, -11i32 as u32, -12i32 as u32] {
+        // SAFETY: plain Win32 calls on this process's own standard handles; a null or invalid handle makes
+        // SetHandleInformation fail, which is harmless here.
+        unsafe {
+            let h = GetStdHandle(which);
+            if !h.is_null() && h as isize != -1 {
+                SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
     }
 }
 

@@ -352,7 +352,11 @@ fn source_a_path_is_made_absolute_and_must_be_a_herdr_kit_clone() {
     let w = w();
     let r = inst(&w, &["--yes", "--only", "claude-plugin", "--source", REPO], &[]);
     assert_eq!(r.status, 0, "{}", r.stdout);
-    assert!(w.cli("claude").iter().any(|a| a[2] == "add" && a[3] == REPO));
+    // On Windows a "/x/y" path has no drive, so it is made absolute against the current drive.
+    assert!(w
+        .cli("claude")
+        .iter()
+        .any(|a| a[2] == "add" && (a[3] == REPO || (cfg!(windows) && a[3].ends_with(&REPO.replace('/', "\\"))))));
     let empty = w.root.join("empty");
     fs::create_dir_all(&empty).unwrap();
     let bad = inst(&w, &["--yes", "--only", "copilot-plugin", "--source", &empty.display().to_string()], &[]);

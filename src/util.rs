@@ -221,6 +221,7 @@ pub fn iso(ms: f64) -> String {
 pub fn clock_hms() -> String {
     let secs = (real_now_ms() / 1000.0) as i64;
     #[cfg(unix)]
+    #[allow(deprecated)] // libc::time_t on musl: 64-bit since musl 1.2, which is what the Rust musl targets ship
     {
         let t: libc::time_t = secs as libc::time_t;
         // SAFETY: localtime_r writes into the zeroed struct we own and reads only `t`.

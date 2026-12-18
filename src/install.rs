@@ -557,6 +557,7 @@ fn read_keys(file: &Path) -> Keys {
 }
 
 fn write_keys(file: &Path, obj: &Obj, existed: bool) -> std::io::Result<()> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut mode = 0o644;
     #[cfg(unix)]
     if existed {

@@ -520,6 +520,7 @@ fn start_runs_this_binary_as_watch_run_in_a_hidden_hc_terminal_rw7() {
     assert_eq!(r[..6], ["--bg", "--no-notify", "--outlive-parent", "--name", "stuck-watch", "--cwd"].map(String::from));
     assert_eq!(r[6], s.w.dir("home").display().to_string());
     let exe = fs::canonicalize(BIN).unwrap().display().to_string();
+    let exe = exe.strip_prefix(r"\\?\").map(str::to_string).unwrap_or(exe); // Windows: canonicalize gives a verbatim path
     assert_eq!(r[7..], ["--".to_string(), exe, "watch".into(), "run".into()]);
     assert!(!r.contains(&"--keep".to_string()));
 }

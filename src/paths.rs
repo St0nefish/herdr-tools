@@ -114,7 +114,9 @@ pub fn expand_tilde(p: Platform, s: &str, home: &str) -> String {
         return home.to_string();
     }
     if let Some(rest) = s.strip_prefix("~/").or_else(|| s.strip_prefix("~\\")) {
-        return join(p, &[home, rest]);
+        // Like Node's path.join on Windows: the result uses backslashes throughout.
+        let rest = if p.is_windows() { rest.replace('/', "\\") } else { rest.to_string() };
+        return join(p, &[home, &rest]);
     }
     s.to_string()
 }
@@ -186,6 +188,7 @@ mod tests {
         assert_eq!(expand_tilde(Platform::Linux, "~/x", "/h"), "/h/x");
         assert_eq!(expand_tilde(Platform::Linux, "/a/~b", "/h"), "/a/~b");
         assert_eq!(expand_tilde(Platform::Windows, "~\\x", "C:\\h"), "C:\\h\\x");
+        assert_eq!(expand_tilde(Platform::Windows, "~/.config/herdr-app", "C:\\h"), "C:\\h\\.config\\herdr-app");
         assert!(is_absolute(Platform::Windows, "C:\\x") && !is_absolute(Platform::Windows, "x\\y"));
         assert!(is_absolute(Platform::Linux, "/x") && !is_absolute(Platform::Linux, "St0nefish/herdr-kit"));
     }

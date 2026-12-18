@@ -90,6 +90,7 @@ pub fn lock_dir(env: &Env) -> Option<PathBuf> {
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect();
     let dir = base.join(format!("herdr-kit-{who}"));
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut b = fs::DirBuilder::new();
     #[cfg(unix)]
     {
