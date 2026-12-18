@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh\"",
             "async": true,
             "timeout": 10
           }
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh\"",
             "async": true,
             "timeout": 10
           }
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash ${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh\"",
             "async": true,
             "timeout": 10
           }
