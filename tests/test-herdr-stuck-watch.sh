@@ -15,6 +15,7 @@ case "$1" in
   get) cat "$STUB_GET" ;;
   send) shift; printf 'send %s\n' "$*" >>"$STUB_LOG"; [[ -z "${STUB_SEND_FAIL:-}" ]] ;;
   label) shift; printf 'label %s\n' "$*" >>"$STUB_LOG" ;;
+  interrupt) shift; printf "interrupt %s\n" "$*" >>"$STUB_LOG" ;;
 esac
 STUB
 cat >"$TMP/notify" <<'STUB'
@@ -46,7 +47,7 @@ mk_ls() {
   jq -nc --arg p "$1" --argjson since "$2" --argjson extra "${3:-{\}}" '
     {address: "t7", name: "worker", state: "live", parent: (if $p == "null" then null else $p end),
      status: {state: "done"}, status_ms: 10000000400,
-     labels: ({bg: ({v: 1, at: 10000000500, tasks: [{id: "a1", type: "monitor", desc: "gh run watch 9", since: $since}], crons: []} | tojson)} + $extra)}' >"$STUB_GET"
+     labels: ({bg: ({v: 1, at: 10000000500, tasks: [{id: "a1", type: ($ENV.STUB_TYPE // "monitor"), desc: "gh run watch 9", since: $since}], crons: []} | tojson)} + $extra)}' >"$STUB_GET"
 }
 mk_get() { jq -c --arg s "$1" --argjson m "$2" '.status = {state: $s} | .status_ms = $m' "$STUB_GET" >"$STUB_GET.n" && mv "$STUB_GET.n" "$STUB_GET"; }
 reset() { : >"$STUB_LOG"; rm -f "$HERDR_STUCK_STATE"; }
@@ -88,6 +89,14 @@ export HERDR_STUCK_SCOPE=all
 pass_at 31; pass_at 62; pass_at 93; pass_at 124
 [[ "$(count send)" == 3 && "$(count notify)" == 1 ]] && grep -q 'label t7 stuck=' "$STUB_LOG" || rc=1; check "no parent: label and desktop notice only"
 unset HERDR_STUCK_SCOPE
+
+echo "pi interrupt"
+run_to_escalation() { pass_at 31; pass_at 62; pass_at 93; pass_at 124; }
+reset; STUB_TYPE=turn mk_ls t2k "$T0"; run_to_escalation
+[[ "$(count interrupt)" == 0 ]] && grep -q "^send t2k .*hc interrupt t7 stops the running tool call" "$STUB_LOG" || rc=1; check "pi run, option off: parent told how to interrupt, no interrupt sent"
+reset; STUB_TYPE=turn mk_ls t2k "$T0"; HERDR_STUCK_INTERRUPT=1 run_to_escalation
+[[ "$(count interrupt)" == 1 ]] && grep -q "^send t7 .*interrupted by the stuck watcher" "$STUB_LOG" && grep -q "^send t2k .*watcher interrupted the run" "$STUB_LOG" || rc=1; check "pi run, option on: interrupts once, tells the child and the parent"
+reset; mk_ls t2k "$T0"; HERDR_STUCK_INTERRUPT=1 run_to_escalation; [[ "$(count interrupt)" == 0 ]] || rc=1; check "non-pi task (monitor): never interrupted"
 
 echo "allowlist"
 reset; mk_ls t2k "$T0"; HERDR_STUCK_ONLY=t9,t3 pass_at 40; [[ "$(count send)" == 0 ]] || rc=1; check "HERDR_STUCK_ONLY excludes other terminals"

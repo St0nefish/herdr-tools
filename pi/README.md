@@ -31,7 +31,8 @@ pi -e /data/workspace/herdr-kit/pi/herdr-kit.ts "task"                          
 
 ## Limits
 
-- A steering message cannot interrupt a single tool call that never returns (pi's bash tool has its own timeout, 30s in the
-  test run). The watcher escalates to the parent after its pokes as usual.
+- A steering message cannot interrupt a single tool call that never returns. `hc interrupt <t>` can (it aborts the run:
+  "Command aborted", pi goes idle). The stuck watcher tells the parent this at escalation, and with
+  `HERDR_STUCK_INTERRUPT=1` does it itself; see plugins/herdr/README.md.
 - pi settles (and alerts) after every run, so a parent that answers a child's alert gets a second one, as with Claude.
 - Not tested: pi inside `pi-worker` (inert by design), remote machines, `session_shutdown` while a label is set.

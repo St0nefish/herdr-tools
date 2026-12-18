@@ -86,6 +86,11 @@ herdr-stuck-watch.sh start     # hidden hc terminal "stuck-watch", outlives its 
 herdr-stuck-watch.sh status | stop | restart | once | run
 ```
 
+Long `pi` runs (task type `turn`, written by `pi/herdr-kit.ts`) get one extra step at escalation: the parent message says
+`hc interrupt <t>` stops the running tool call, and with `HERDR_STUCK_INTERRUPT=1` (off by default) the watcher does that
+itself and tells the child what happened. A message typed into a `pi` cannot interrupt a tool call that never returns,
+but `hc interrupt` (Esc) can. Verified live on a `pi` stuck in a 90s `sleep`.
+
 Scope defaults to child sessions (`HERDR_STUCK_SCOPE=all` for every session). `HERDR_STUCK_ONLY=t7,t9` limits it
 to listed terminals. Opt a terminal out with `hc label <t> herdr.nopoke=1` (long-running dev servers). Settings can live in `~/.config/herdr-kit/stuck.env` (`KEY=VALUE` lines for the `HERDR_STUCK_*` names; the
 environment wins; only those keys are read, the file is never executed). `start` needs it, because a hidden `hc`

@@ -17,6 +17,7 @@
 # Env (defaults): HERDR_STUCK_AFTER_MIN=30  HERDR_STUCK_EVERY_MIN=30  HERDR_STUCK_MAX_POKES=3
 #   HERDR_STUCK_POLL_S=60  HERDR_STUCK_SCOPE=children (children | all)
 #   HERDR_STUCK_ONLY=t7,t9 (only these terminals; empty = all in scope)
+#   HERDR_STUCK_INTERRUPT=1 (off): at escalation, `hc interrupt` a pi run (task type turn) that never returned
 #   HERDR_STUCK_STATE=${XDG_STATE_HOME:-~/.local/state}/herdr-kit/stuck.json
 # Settings may also live in ${XDG_CONFIG_HOME:-~/.config}/herdr-kit/stuck.env (KEY=VALUE; env wins; needed for `start`).
 #   HERDR_STUCK_NOTIFY_CMD=notify-send   HERDR_BG_HC=hc   HERDR_BG_NOW_MS (tests)
@@ -36,7 +37,7 @@ load_conf() {
     v=$(printf '%s' "$v" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
     [[ "$v" == \"*\" && ${#v} -ge 2 ]] && v=${v:1:${#v}-2}
     case "$k" in
-      HERDR_STUCK_AFTER_MIN | HERDR_STUCK_EVERY_MIN | HERDR_STUCK_MAX_POKES | HERDR_STUCK_POLL_S | HERDR_STUCK_SCOPE | HERDR_STUCK_ONLY | HERDR_STUCK_NOTIFY_CMD | HERDR_STUCK_STATE)
+      HERDR_STUCK_AFTER_MIN | HERDR_STUCK_EVERY_MIN | HERDR_STUCK_MAX_POKES | HERDR_STUCK_POLL_S | HERDR_STUCK_SCOPE | HERDR_STUCK_ONLY | HERDR_STUCK_NOTIFY_CMD | HERDR_STUCK_STATE | HERDR_STUCK_INTERRUPT)
         [[ -n "${!k:-}" ]] || export "$k=$v" ;;
     esac
   done <"$CONF"
@@ -151,8 +152,18 @@ pass() {
       fi
     elif [[ "$pokes" -ge "$MAX_POKES" && "$escalated" != "true" && $((now - last)) -ge "$every_ms" ]]; then
       "$HC" label "$addr" "stuck=$now" >/dev/null 2>&1 || true
+      # A long pi run (task type "turn"): a tool call that never returns cannot be steered, but hc interrupt stops it.
+      local hint=""
+      if [[ "$(jq -r '[.tasks[] | select(.type == "turn")] | length' <<<"$c")" -gt 0 ]]; then
+        hint=" It is a pi run: hc interrupt ${addr} stops the running tool call."
+        if [[ "${HERDR_STUCK_INTERRUPT:-}" == "1" ]] && timeout 20 "$HC" interrupt "$addr" >/dev/null 2>&1; then
+          hint=" The stuck watcher interrupted the run."
+          timeout 75 "$HC" send "$addr" "[herdr stuck-check] Your run was interrupted by the stuck watcher after ${MAX_POKES} stuck-checks: ${summary}. Decide what to do next: retry with a shorter limit, skip it, or report." >/dev/null 2>&1 || true
+          log "interrupted $addr"
+        fi
+      fi
       if [[ "$parent" =~ ^[A-Za-z0-9/_-]+$ ]]; then
-        timeout 75 "$HC" send "$parent" "${addr}${name:+ ($name)} still has long-running background work after ${MAX_POKES} stuck-checks: ${summary}. Look: hc read ${addr}" >/dev/null 2>&1 || true
+        timeout 75 "$HC" send "$parent" "${addr}${name:+ ($name)} still has long-running background work after ${MAX_POKES} stuck-checks: ${summary}.${hint} Look: hc read ${addr}" >/dev/null 2>&1 || true
       fi
       command -v "$NOTIFY" >/dev/null 2>&1 && "$NOTIFY" "herdr: ${addr}${name:+ ($name)} may be stuck" "$summary" >/dev/null 2>&1 || true
       escalated=true
