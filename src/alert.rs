@@ -77,8 +77,12 @@ pub fn mentions_hc_send(c: &str) -> bool {
     hc_sends(c).into_iter().any(|e| e >= b.len() || !is_word(b[e]))
 }
 
+/// Options skipped before the target: a real `hc send` has a few; a transcript line can be anything, and each
+/// option is one level of recursion, so a long chain of them must not overflow the stack (the hook would abort).
+const MAX_OPTIONS: usize = 32;
+
 // After `send`: \s+ (?:--?[A-Za-z-]+(?:[ =]\d+)?\s+)* ['"]? <who> (?![\w/.-]); every way the options can match.
-fn target_after(s: &str, i: usize, who: &str, memo: &mut HashMap<usize, bool>) -> bool {
+fn target_after(s: &str, i: usize, who: &str, memo: &mut HashMap<usize, bool>, depth: usize) -> bool {
     if let Some(&r) = memo.get(&i) {
         return r;
     }
@@ -93,7 +97,7 @@ fn target_after(s: &str, i: usize, who: &str, memo: &mut HashMap<usize, bool>) -
             hit = true;
         }
     }
-    if !hit && i < b.len() && b[i] == b'-' {
+    if !hit && depth < MAX_OPTIONS && i < b.len() && b[i] == b'-' {
         // An option: one or two dashes, letters and dashes, an optional [ =]digits, then spaces.
         for dash in [2usize, 1] {
             if dash == 2 && !(i + 1 < b.len() && b[i + 1] == b'-') {
@@ -124,7 +128,7 @@ fn target_after(s: &str, i: usize, who: &str, memo: &mut HashMap<usize, bool>) -
                     let mut k = c;
                     while k < sp {
                         k += space_len(s, k);
-                        if target_after(s, k, who, memo) {
+                        if target_after(s, k, who, memo, depth + 1) {
                             hit = true;
                             break;
                         }
@@ -161,7 +165,7 @@ pub fn sent_to(commands: &[String], who: &[&str]) -> bool {
                 let mut k = after;
                 while k < sp {
                     k += space_len(c, k);
-                    if target_after(c, k, w, &mut memo) {
+                    if target_after(c, k, w, &mut memo, 0) {
                         return true;
                     }
                 }
@@ -298,6 +302,18 @@ mod tests {
         assert!(!sent_to(&c("hc sendx t2k"), &["t2k"]));
         assert!(!sent_to(&c("hc send t2k"), &[""]));
         assert!(sent_to(&c("echo; hc  send\tt2k"), &["t2k"]));
+    }
+
+    #[test]
+    fn a_long_option_chain_neither_overflows_nor_counts() {
+        // A transcript line is arbitrary text: 200k options would recurse 200k deep (a stack overflow aborts the
+        // hook with output on stderr). Past MAX_OPTIONS the target is not looked for (no report: the alert goes).
+        let chain = |n: usize| format!("hc send {}t2k x", "-a ".repeat(n));
+        assert!(sent_to(&c(&chain(MAX_OPTIONS)), &["t2k"]));
+        assert!(!sent_to(&c(&chain(MAX_OPTIONS + 1)), &["t2k"]));
+        let t =
+            std::thread::Builder::new().stack_size(256 * 1024).spawn(move || sent_to(&c(&chain(200_000)), &["t2k"]));
+        assert_eq!(t.unwrap().join().ok(), Some(false));
     }
 
     #[test]
