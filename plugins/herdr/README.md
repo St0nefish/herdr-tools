@@ -53,3 +53,10 @@ from the end of the last turn, not live state. A task that finishes while the
 session sits idle is not reflected until the next turn ends (finishing normally
 wakes the session, which produces a new `Stop`). Consumers should use `at` to judge
 staleness and should not treat a missing refresh as proof the work is still running.
+
+## Child completion alert
+
+`scripts/herdr-child-done.sh` (Stop hook): when a session that has a parent terminal ends a turn with no background
+tasks and no scheduled crons, it sends the parent one line (`hc send <parent> …`) naming the child and pointing at
+`hc read <child>`. `hc` itself pushes only blocked/error/exit, so a plain finish is otherwise silent, and a session
+waiting only on a cron looks finished. Top-level sessions (no parent) do nothing. Opt out with `HERDR_NO_CHILD_ALERT=1`.

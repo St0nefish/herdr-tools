@@ -9,6 +9,12 @@
             "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/herdr-bg-report.sh\"",
             "async": true,
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/scripts/herdr-child-done.sh\"",
+            "async": true,
+            "timeout": 10
           }
         ]
       }
