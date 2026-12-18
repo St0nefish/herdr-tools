@@ -295,6 +295,51 @@ fn uninstall_never_touches_what_the_record_does_not_list() {
     assert_eq!(w.cli_count("claude", &["plugin", "uninstall"]), 0);
 }
 
+// The record is a plain file: whatever it names, uninstall stays inside the mod folder and the app home's keys.json.
+#[test]
+fn uninstall_never_follows_a_tampered_record_outside_the_mod_folder() {
+    let w = w();
+    inst(&w, &["--yes", "--only", "mod-agents-bg,mod-picker-names"], &[]);
+    let victim = w.dir("app").join("victim.txt");
+    fs::write(&victim, "precious").unwrap();
+    let other = w.dir("home").join("other.json");
+    fs::write(&other, r#"{"global":{"ctrl-p":"mod.open:picker-names"}}"#).unwrap();
+    let mut rec = record(&w);
+    let h = sha2_free::sha256_hex(b"precious");
+    rec["components"]["mod-agents-bg"]["files"]["../../victim.txt"] = json!(h);
+    rec["components"]["mod-agents-bg"]["files"]["..\\..\\victim.txt"] = json!(h);
+    rec["components"]["mod-picker-names"]["keys"]["file"] = json!(other.display().to_string());
+    fs::write(rec_file(&w), rec.to_string()).unwrap();
+    for force in [false, true] {
+        let mut a = vec!["uninstall", "--yes"];
+        if force {
+            a.push("--force");
+        }
+        let (r, j) = json_out(&w, &a, &[]);
+        assert_eq!(r.status, 1, "{}", r.stdout);
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "precious");
+        assert!(other.exists(), "a keys file the record names elsewhere is not touched");
+        let msgs: Vec<String> =
+            j["results"].as_array().unwrap().iter().map(|x| x["message"].as_str().unwrap().to_string()).collect();
+        assert!(msgs.iter().any(|m| m.contains("victim.txt") && m.contains("not removed")), "{msgs:?}");
+        assert!(msgs.iter().any(|m| m.contains("other.json") && m.contains("not touched")), "{msgs:?}");
+    }
+    assert!(!mod_dir(&w, "agents-bg").join("main.js").exists(), "its own files still go");
+}
+
+#[cfg(unix)]
+#[test]
+fn uninstall_leaves_a_mod_folder_that_became_a_symlink_alone() {
+    let w = w();
+    inst(&w, &["--yes", "--only", "mod-agents-bg"], &[]);
+    let clone = w.root.join("my-clone");
+    fs::rename(mod_dir(&w, "agents-bg"), &clone).unwrap();
+    std::os::unix::fs::symlink(&clone, mod_dir(&w, "agents-bg")).unwrap();
+    let r = inst(&w, &["uninstall", "--yes", "--force"], &[]);
+    assert_eq!(r.status, 1, "{}", r.stdout);
+    assert!(clone.join("main.js").exists() && clone.join("mod.json").exists(), "the linked clone keeps its files");
+}
+
 #[test]
 fn update_a_recorded_mod_whose_repo_copy_changed_is_copied_only_with_update() {
     let w = w();
@@ -544,6 +589,18 @@ fn keys_json_ctrl_p_bound_elsewhere_is_never_changed_not_even_with_force() {
         assert_eq!(fs::read_to_string(keys_file(&w)).unwrap(), orig);
     }
     assert!(mod_dir(&w, "picker-names").join("main.js").exists(), "the mod itself is still installed");
+}
+
+#[test]
+fn keys_json_saved_with_a_byte_order_mark_is_merged() {
+    // Notepad and PowerShell 5 write UTF-8 with a BOM; serde_json alone rejects it.
+    let w = w();
+    fs::write(keys_file(&w), "\u{feff}{\"global\":{\"alt-1\":\"a\"}}\r\n").unwrap();
+    let r = inst(&w, &["--yes", "--only", "mod-picker-names"], &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    let k = read_json(keys_file(&w));
+    assert_eq!(k["global"]["ctrl-p"], "mod.open:picker-names");
+    assert_eq!(k["global"]["alt-1"], "a");
 }
 
 #[test]

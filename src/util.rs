@@ -10,8 +10,14 @@ pub type Obj = Map<String, Value>;
 /// The `bg` label value stays under this many bytes (plugins/herdr/README.md, "Label contract").
 pub const LABEL_MAX: usize = 3500;
 
+/// JSON text to a value; a leading UTF-8 byte order mark is skipped (Windows tools write one: Notepad, PowerShell's
+/// `Out-File -Encoding utf8`), since serde_json rejects it.
 pub fn parse_json(s: &str) -> Option<Value> {
-    serde_json::from_str(s).ok()
+    serde_json::from_str(strip_bom(s)).ok()
+}
+
+pub fn strip_bom(s: &str) -> &str {
+    s.strip_prefix('\u{feff}').unwrap_or(s)
 }
 
 pub fn obj(v: Option<&Value>) -> Option<&Obj> {
@@ -301,6 +307,13 @@ mod tests {
         assert_eq!(iso(0.0), "1970-01-01T00:00:00.000Z");
         assert_eq!(iso(1797611383755.0), "2026-12-18T16:29:43.755Z");
         assert_eq!(iso(951782400000.0), "2000-02-29T00:00:00.000Z");
+    }
+
+    #[test]
+    fn a_byte_order_mark_is_not_a_parse_error() {
+        assert_eq!(parse_json("\u{feff}{\"a\":1}\r\n"), Some(json!({"a": 1})));
+        assert_eq!(parse_json("{\"a\":\"\u{feff}\"}"), Some(json!({"a": "\u{feff}"})));
+        assert_eq!(parse_json("\u{feff}\u{feff}{}"), None);
     }
 
     #[test]

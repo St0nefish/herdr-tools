@@ -302,7 +302,8 @@ fn confs(s: &Sw) -> (String, String) {
     let conf = s.w.root.join("stuck.env");
     let conf2 = s.w.root.join("stuck2.env");
     fs::write(&conf, "# comment\nHERDR_STUCK_ONLY = \"t9,t3\"\nPATH=/evil\nHERDR_STUCK_AFTER_MIN=30\n").unwrap();
-    fs::write(&conf2, "HERDR_STUCK_AFTER_MIN=99\r\n").unwrap();
+    // A Windows editor's byte order mark and CRLF line ends.
+    fs::write(&conf2, "\u{feff}HERDR_STUCK_AFTER_MIN=99\r\n").unwrap();
     (conf.display().to_string(), conf2.display().to_string())
 }
 
@@ -325,7 +326,7 @@ fn environment_wins_over_the_config_file() {
 }
 
 #[test]
-fn config_after_min_raises_the_threshold_crlf_line_ends_too() {
+fn config_after_min_raises_the_threshold_bom_and_crlf_line_ends_too() {
     let s = Sw::new();
     let (_, c2) = confs(&s);
     s.mk1(T0);

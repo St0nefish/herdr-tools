@@ -83,7 +83,8 @@ pub fn load_conf(file: &str, env: &Env) -> Conf {
     let mut out = env.clone();
     let mut errors = Vec::new();
     let Ok(text) = std::fs::read_to_string(file) else { return Conf { env: out, errors, found: false } };
-    let lines: Vec<&str> = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+    let lines: Vec<&str> =
+        crate::util::strip_bom(&text).split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
     for (i, line) in lines.iter().enumerate() {
         let Some(eq) = line.find('=') else {
             let t = line.trim();

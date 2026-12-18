@@ -548,7 +548,7 @@ fn read_keys(file: &Path) -> Keys {
     }
     match fs::read_to_string(file)
         .map_err(|e| e.to_string())
-        .and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string()))
+        .and_then(|t| serde_json::from_str::<Value>(crate::util::strip_bom(&t)).map_err(|e| e.to_string()))
     {
         Ok(Value::Object(o)) => Keys::Obj(o),
         Ok(_) => Keys::Error("top level is not an object".into()),
@@ -581,7 +581,7 @@ fn plan_mod(ctx: &Ctx, id: &str, o: &Opts, rec: &Record, app: Option<&AppHome>, 
     };
     let dst = Path::new(&app.path).join("mods").join(m.name);
     if uninstall {
-        return plan_mod_uninstall(id, rec, &dst, out);
+        return plan_mod_uninstall(id, rec, &dst, &Path::new(&app.path).join("keys.json"), out);
     }
     let Some(src) = ctx.source.tree(m.src) else {
         out.results.push(res(id, "error", format!("{} is missing", ctx.source.show(m.src))));
@@ -900,7 +900,28 @@ fn plan_layout(o: &Opts, app: &AppHome, out: &mut Plan) {
     }));
 }
 
-fn plan_mod_uninstall(id: &'static str, rec: &Record, dst: &Path, mut out: Plan) -> Plan {
+/// A file the install record names under `dst`, or None when the name could reach outside it (the record is a file
+/// anyone running as this user can edit): plain names only, no `..`, no drive or stream (`:`), no `\`, and no
+/// symlink on the way (a mod folder linked to a clone must not lose the clone's files).
+pub fn recorded_file(dst: &Path, rel: &str) -> Option<PathBuf> {
+    let parts: Vec<&str> = rel.split('/').collect();
+    if parts.iter().any(|p| p.is_empty() || *p == "." || *p == ".." || p.contains(['\\', ':', '\0'])) {
+        return None;
+    }
+    let mut cur = dst.to_path_buf();
+    if fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
+        return None;
+    }
+    for (i, part) in parts.iter().enumerate() {
+        cur.push(part);
+        if i + 1 < parts.len() && fs::symlink_metadata(&cur).is_ok_and(|m| m.file_type().is_symlink()) {
+            return None;
+        }
+    }
+    Some(cur)
+}
+
+fn plan_mod_uninstall(id: &'static str, rec: &Record, dst: &Path, keys_json: &Path, mut out: Plan) -> Plan {
     let dst_s = dst.display().to_string();
     let Some(mine) = comp(rec, id).cloned() else {
         let msg = if dst.is_dir() {
@@ -916,10 +937,14 @@ fn plan_mod_uninstall(id: &'static str, rec: &Record, dst: &Path, mut out: Plan)
         out.steps.push(step(
             id,
             format!("remove the {} recorded files under {dst_s} (edited ones are kept unless --force)", files.len()),
-            move |_c, rec, o| {
+            move |c, rec, o| {
                 let (mut kept, mut removed) = (0, 0);
+                let mut refused = Vec::new();
                 for (rel, h) in &files {
-                    let f = rel_path(&dst, rel);
+                    let Some(f) = recorded_file(&dst, rel) else {
+                        refused.push(rel.clone());
+                        continue;
+                    };
                     if !f.exists() {
                         continue;
                     }
@@ -929,6 +954,21 @@ fn plan_mod_uninstall(id: &'static str, rec: &Record, dst: &Path, mut out: Plan)
                     }
                     let _ = fs::remove_file(&f);
                     removed += 1;
+                }
+                if !refused.is_empty() {
+                    return vec![res(
+                        id,
+                        "error",
+                        format!(
+                            "the install record names {} outside {} or through a symlink: not removed ({removed} files removed). Check {} and remove the rest by hand",
+                            refused.iter().map(|r| to_json(&json!(r))).collect::<Vec<_>>().join(", "),
+                            dst.display(),
+                            c.paths.install
+                        ),
+                    )];
+                }
+                if fs::symlink_metadata(&dst).is_ok_and(|m| m.file_type().is_symlink()) {
+                    return vec![res(id, "error", format!("{} is a symlink now; nothing under it was removed", dst.display()))];
                 }
                 prune_dir(&dst);
                 let c = comp_mut(rec, id);
@@ -955,7 +995,9 @@ fn plan_mod_uninstall(id: &'static str, rec: &Record, dst: &Path, mut out: Plan)
         ));
     }
     if let Some(keys) = mine.get("keys").and_then(Value::as_object).cloned() {
-        let file = PathBuf::from(keys.get("file").and_then(Value::as_str).unwrap_or(""));
+        // Only the app home's own keys.json, whatever file the record names.
+        let named = keys.get("file").and_then(Value::as_str).unwrap_or("").to_string();
+        let file = keys_json.to_path_buf();
         let added = keys.get("added").and_then(Value::as_object).cloned().unwrap_or_default();
         let created_file = crate::util::truthy(keys.get("created_file"));
         let created_sections: Vec<String> = keys
@@ -969,6 +1011,17 @@ fn plan_mod_uninstall(id: &'static str, rec: &Record, dst: &Path, mut out: Plan)
             file.display()
         );
         out.steps.push(step(id, text, move |_c, rec, _o| {
+            if Path::new(&named) != file {
+                return vec![res(
+                    id,
+                    "error",
+                    format!(
+                        "the install record names {} as keys.json, not {}: not touched; remove the binding by hand",
+                        to_json(&json!(named)),
+                        file.display()
+                    ),
+                )];
+            }
             let mut obj = match read_keys(&file) {
                 Keys::Error(e) => {
                     return vec![res(
