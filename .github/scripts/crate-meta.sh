@@ -36,7 +36,8 @@ fi
 initialised=true
 if [[ -n "${GITHUB_REPOSITORY:-}" ]]; then
   here_url="${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY}"
-  if [[ "${repository,,}" != "${here_url,,}" ]]; then
+  lc() { printf "%s" "$1" | tr "[:upper:]" "[:lower:]"; }  # macOS runners ship bash 3.2: no case-conversion expansion
+  if [[ "$(lc "$repository")" != "$(lc "$here_url")" ]]; then
     initialised=false
     echo "::warning::Cargo.toml's repository '${repository}' is not ${here_url}: a fork or copy; nothing is attached or released here." >&2
   fi
