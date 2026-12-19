@@ -74,6 +74,23 @@
         "powershell": "herdr-tools hook copilot agentStop",
         "timeoutSec": 5
       }
+    ],
+    "permissionRequest": [
+      {
+        "type": "command",
+        "bash": "herdr-tools hook copilot permissionRequest || true",
+        "powershell": "herdr-tools hook copilot permissionRequest; exit 0",
+        "timeoutSec": 5
+      }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "bash": "herdr-tools hook copilot preToolUse || true",
+        "powershell": "herdr-tools hook copilot preToolUse; exit 0",
+        "matcher": "ask_user",
+        "timeoutSec": 5
+      }
     ]
   }
 }

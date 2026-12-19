@@ -35,6 +35,50 @@ use crate::util::{
 use super::terminal_id;
 
 const MAX_SENDS: usize = 20;
+/// How much of the end of Copilot's events.jsonl is read to find the last assistant message.
+const TAIL_BYTES: u64 = 8 << 20;
+
+/// The child's final reply from a Copilot `events.jsonl` (one `{type, data}` object per line): the last
+/// `assistant.message` with `data.phase == "final_answer"`, else the last `assistant.message` of any phase. Empty when
+/// the file is missing, unreadable or holds no such message.
+pub fn last_assistant_text(path: &str) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else { return String::new() };
+    let size = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = size.saturating_sub(TAIL_BYTES);
+    let mut buf = Vec::new();
+    if f.seek(SeekFrom::Start(start)).is_err() || f.read_to_end(&mut buf).is_err() {
+        return String::new();
+    }
+    let mut text = String::from_utf8_lossy(&buf).into_owned();
+    if start > 0 {
+        text = text.find('\n').map(|i| text[i + 1..].to_string()).unwrap_or_default();
+    }
+    let (mut fin, mut any) = (String::new(), String::new());
+    for o in text.split('\n').filter_map(parse_json) {
+        match o.get("type").and_then(Value::as_str) {
+            // A new user message starts a new turn: an answer seen before it belongs to an earlier turn.
+            Some("user.message") => {
+                fin.clear();
+                any.clear();
+                continue;
+            }
+            Some("assistant.message") => {}
+            _ => continue,
+        }
+        let Some(d) = o.get("data") else { continue };
+        let Some(c) = d.get("content").and_then(Value::as_str).filter(|c| !c.trim().is_empty()) else { continue };
+        any = c.to_string();
+        if d.get("phase").and_then(Value::as_str) == Some("final_answer") {
+            fin = c.to_string();
+        }
+    }
+    if fin.is_empty() {
+        any
+    } else {
+        fin
+    }
+}
 
 fn ledger_file(env: &Env, tid: &str) -> PathBuf {
     let dir = env.get("COPILOT_PLUGIN_DATA").map(str::to_string).unwrap_or_else(|| tools_paths(env).copilot);
@@ -403,6 +447,8 @@ fn handle(env: &Env, event: &str, p: &Obj, tid: &str) {
                     }
                     l.insert("idle".into(), json!(true));
                     l.insert("at".into(), num_value(now));
+                    let tp = p.get("transcriptPath").and_then(Value::as_str).unwrap_or("");
+                    l.insert("transcript".into(), json!(tp));
                     label = true;
                 }
             }
@@ -455,6 +501,22 @@ fn handle(env: &Env, event: &str, p: &Obj, tid: &str) {
     }
 }
 
+/// `last_assistant_text`, retried for a moment: Copilot writes its transcript in batches, after the agentStop hook has
+/// returned, so the detached alert can start before the final message is on disk (seen live with Copilot 1.0.129).
+fn last_assistant_text_waiting(env: &Env, path: &str) -> String {
+    let tries = if env.get("HERDR_CHILD_DONE_SYNC").is_some() { 3 } else { 40 };
+    for i in 0..tries {
+        let t = last_assistant_text(path);
+        if !t.is_empty() || !std::path::Path::new(path).exists() {
+            return t;
+        }
+        if i + 1 < tries {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    String::new()
+}
+
 /// The parent alert, run detached: only if the turn that stopped is still the latest and nothing started since.
 fn alert(env: &Env, tid: &str, key: &str) {
     let l = load(env, tid);
@@ -463,7 +525,11 @@ fn alert(env: &Env, tid: &str, key: &str) {
     }
     let sends: Vec<String> = arr(&l, "sends").into_iter().map(js_string).collect();
     let reported = |who: &[&str]| sent_to(&sends, who);
-    let Some(target) = alert_target(env, tid, &reported) else { return };
+    let last = match l.get("transcript").and_then(Value::as_str) {
+        Some(t) if !t.is_empty() => last_assistant_text_waiting(env, t),
+        _ => String::new(),
+    };
+    let Some(target) = alert_target(env, tid, &last, &reported) else { return };
     if !claim_once(env, &format!("copilot:{tid}"), key) {
         return;
     }
@@ -491,7 +557,50 @@ pub fn run(env: &Env, event: &str, extra: Option<&str>, read_stdin: impl FnOnce(
     }
     let Some(tid) = terminal_id(env) else { return };
     let Some(Value::Object(p)) = parse_json(&raw) else { return };
+    if event == "permissionRequest" || event == "preToolUse" {
+        if env.get("HERDR_NO_CHILD_ALERT").is_none() {
+            if let Some(ask) = blocked_ask(event, &p) {
+                crate::hooks::claude::send_blocked(env, &tid, &ask);
+            }
+        }
+        return;
+    }
     handle(env, event, &p, &tid);
+}
+
+/// What a blocked Copilot child asks a person: a permission request (`permissionRequest`: toolName, toolInput), or the
+/// ask_user question form (`preToolUse` for the ask_user tool: toolArgs.message and a schema whose properties may
+/// carry an `enum` of choices). None for any other tool.
+fn blocked_ask(event: &str, p: &Obj) -> Option<String> {
+    use crate::hooks::claude::{tool_summary, SUMMARY_MAX};
+    let tool = p.get("toolName").and_then(Value::as_str).unwrap_or("");
+    match event {
+        "permissionRequest" if !tool.is_empty() => {
+            let ti = p.get("toolInput").cloned().unwrap_or(Value::Null);
+            Some(
+                format!("it asks permission to use {}: {}", clip(tool, 64), tool_summary(&ti))
+                    .trim_end_matches('.')
+                    .to_string(),
+            )
+        }
+        "preToolUse" if tool == "ask_user" => {
+            let args = p.get("toolArgs")?;
+            let q = clip(args.get("message").and_then(Value::as_str)?, SUMMARY_MAX).replace('"', "'");
+            let choices: Vec<String> = args
+                .get("requestedSchema")
+                .and_then(|s| s.get("properties"))
+                .and_then(Value::as_object)
+                .and_then(|props| props.values().find_map(|v| v.get("enum").and_then(Value::as_array)))
+                .map(|e| e.iter().filter_map(Value::as_str).map(|l| clip(l, 80).replace('"', "'")).collect())
+                .unwrap_or_default();
+            let mut s = format!("it asks: \"{q}\"");
+            if !choices.is_empty() {
+                s.push_str(&format!(" Options: {}", choices.join(" | ")));
+            }
+            Some(s.trim_end_matches('.').to_string())
+        }
+        _ => None,
+    }
 }
 
 fn append_private(file: &str, text: &str) {

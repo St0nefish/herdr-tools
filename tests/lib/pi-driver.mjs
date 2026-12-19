@@ -1,9 +1,12 @@
 // Drives pi/herdr-tools.ts with a fake pi ExtensionAPI and a fake hc. Run: node --experimental-strip-types
 // pi-driver.mjs <extension> <scenario>. Prints one line per hc call ("label t9 bg=...", "send t2k ..."), in order;
-// "warn <text>" is a warning pi's UI would show. Env for the fake hc: SELF, PARENT, LS, LABEL_DELAY_MS.
+// "fmt" prints a pure helper (env ARGS). "warn <text>" is a warning pi's UI would show. Env for the fake hc: SELF, PARENT, LS, LABEL_DELAY_MS.
 import { pathToFileURL } from "node:url";
 
-const ext = (await import(pathToFileURL(process.argv[2]).href)).default;
+const mod = await import(pathToFileURL(process.argv[2]).href);
+const ext = mod.default;
+// Pure helpers: "fmt" prints alertMessage(...JSON.parse($ARGS)).
+if (process.argv[3] === "fmt") { console.log(mod.alertMessage(...JSON.parse(process.env.ARGS))); process.exit(0); }
 const handlers = {};
 const calls = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -33,6 +36,10 @@ switch (process.argv[3]) {
   case "race": await emit("agent_start"); await sleep(5); await emit("agent_settled"); break;
   case "reported": await emit("agent_start"); await bash("hc send t2k \"done: see /tmp/x\""); await emit("agent_settled"); break;
   case "reported-other": await emit("agent_start"); await bash("hc send t2kx hi; hc read t2k"); await emit("agent_settled"); break;
+  case "tell-parent": await emit("agent_start"); await bash("cd x && herdr-tools agent tell parent \"done\""); await emit("agent_settled"); break;
+  case "tell-worker": await emit("agent_start"); await bash("herdr-tools agent tell worker hi"); await emit("agent_settled"); break;
+  // MSGS: JSON arrays, one per agent_end (the messages pi sends); then one settle.
+  case "ends": await emit("agent_start"); for (const m of JSON.parse(process.env.MSGS)) await emit("agent_end", { messages: m }); await emit("agent_settled"); break;
   case "repeat-start": await emit("agent_start"); await sleep(20); await emit("agent_start"); await sleep(25); await emit("agent_settled"); break;
   case "shutdown": await emit("agent_start"); await sleep(60); await emit("session_shutdown"); break;
   case "no-settled": await emit("agent_start"); await emit("agent_end"); await emit("input", {}); await emit("agent_start"); await emit("agent_end"); await emit("input", {}); break;

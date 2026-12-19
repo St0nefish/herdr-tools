@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
-const COPILOT_EVENTS: [&str; 9] = [
+const COPILOT_EVENTS: [&str; 11] = [
     "sessionStart",
     "sessionEnd",
     "userPromptSubmitted",
@@ -16,6 +16,8 @@ const COPILOT_EVENTS: [&str; 9] = [
     "subagentStart",
     "subagentStop",
     "agentStop",
+    "permissionRequest",
+    "preToolUse",
 ];
 
 #[test]
@@ -29,14 +31,26 @@ fn claude_hooks_run_herdr_tools_in_exec_form() {
                 assert_eq!(h["command"], "herdr-tools", "{event}: no shell, no interpreter, found on PATH");
                 let args: Vec<&str> = h["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
                 assert_eq!(args[0], "hook");
-                assert!(["bg-report", "child-done"].contains(&args[1]), "{args:?}");
+                assert!(["bg-report", "child-done", "child-blocked"].contains(&args[1]), "{args:?}");
                 assert_eq!(args.len(), 2);
                 seen.push(format!("{event}:{}", args[1]));
             }
         }
     }
     seen.sort();
-    assert_eq!(seen, ["SessionEnd:bg-report", "Stop:bg-report", "Stop:child-done", "SubagentStop:bg-report"]);
+    assert_eq!(
+        seen,
+        [
+            "PermissionRequest:child-blocked",
+            "PreToolUse:child-blocked",
+            "SessionEnd:bg-report",
+            "Stop:bg-report",
+            "Stop:child-done",
+            "SubagentStop:bg-report"
+        ]
+    );
+    assert_eq!(j["hooks"]["PermissionRequest"][0]["matcher"], "*");
+    assert_eq!(j["hooks"]["PreToolUse"][0]["matcher"], "AskUserQuestion");
     // SessionEnd is synchronous with a short budget; the others are async.
     assert!(j["hooks"]["SessionEnd"][0]["hooks"][0].get("async").is_none());
     assert_eq!(j["hooks"]["Stop"][0]["hooks"][0]["async"], true);
@@ -54,11 +68,17 @@ fn copilot_hooks_run_herdr_tools_for_each_event_on_both_shells() {
     assert_eq!(events, want);
     for (event, list) in hooks {
         for h in list.as_array().unwrap() {
-            assert_eq!(h["bash"], format!("herdr-tools hook copilot {event}"));
-            assert_eq!(h["powershell"], format!("herdr-tools hook copilot {event}"));
+            // A failing preToolUse hook denies the tool call, so the two blocked-alert hooks always exit 0.
+            let (bash, ps) = match event.as_str() {
+                "permissionRequest" | "preToolUse" => (" || true", "; exit 0"),
+                _ => ("", ""),
+            };
+            assert_eq!(h["bash"], format!("herdr-tools hook copilot {event}{bash}"));
+            assert_eq!(h["powershell"], format!("herdr-tools hook copilot {event}{ps}"));
             assert!(h["timeoutSec"].as_u64().unwrap() <= 5);
         }
     }
+    assert_eq!(hooks["preToolUse"][0]["matcher"], "ask_user");
     assert_eq!(hooks["postToolUse"][0]["matcher"], "bash|powershell|stop_bash|stop_powershell|task|stop_agent");
 }
 
@@ -107,9 +127,11 @@ fn the_plugins_hold_no_code_and_no_symlinks() {
             "plugins/herdr-copilot/README.md",
             "plugins/herdr-copilot/hooks/hooks.json",
             "plugins/herdr-copilot/plugin.json",
+            "plugins/herdr-copilot/skills/agent/SKILL.md",
             "plugins/herdr/.claude-plugin/plugin.json",
             "plugins/herdr/README.md",
             "plugins/herdr/hooks/hooks.json",
+            "plugins/herdr/skills/agent/SKILL.md",
         ]
     );
 }

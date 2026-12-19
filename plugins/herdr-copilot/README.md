@@ -43,7 +43,29 @@ and at most one `hc label`; the parent alert (several `hc` calls and an `hc send
 process. Tool hooks are limited to the tools above by a `matcher`.
 
 The parent alert follows the Claude rules (`plugins/herdr/README.md`, "Child completion alert"): only to an agent parent,
-not while a child terminal of ours works, not when this turn already ran `hc send <parent>`, once per turn.
+not while a child terminal of ours works, not when this turn already ran `hc send <parent>` or `herdr-tools agent tell parent`, once per turn. The alert quotes
+the child's last message (up to 1500 characters, then `[cut]`): at `agentStop` the hook stores the payload's
+`transcriptPath` (Copilot's `events.jsonl`) in the ledger, and the detached worker reads the end of that file for the
+last `assistant.message` with `phase: final_answer` (else the last one of any phase). A missing or unreadable file gives
+the alert without a quote.
+
+## Blocked alert
+
+`herdr-tools hook copilot permissionRequest` and `... preToolUse` (the plugin registers the second only for the
+`ask_user` tool) tell the parent terminal what a person is being asked, like the Claude plugin's `child-blocked` hook: the
+tool and its command or path for a permission request (`toolName`, `toolInput`), or the question and its choices for the
+`ask_user` form (`toolArgs.message`, an `enum` in `toolArgs.requestedSchema`). Both are passive (no output, exit 0), and
+their commands end in `|| true` (`; exit 0` on PowerShell) because Copilot denies a tool call when a `preToolUse` hook
+fails. Seen live with Copilot 1.0.129: a permission prompt reports hc status `blocked` (kind `permission`) and a question
+form `blocked` (kind `question`), so hc's own generic note arrives too. Copilot's folder-trust dialog is not like that: it
+reports `idle`, so nothing says the child is stuck on it.
+
+## Skill
+
+The plugin ships the `agent` skill (`skills/agent/SKILL.md`, a copy of the Claude plugin's): how a parent starts,
+messages and reads child sessions with `herdr-tools agent`, and how a child reports back. Copilot loads `skills/` from an
+installed plugin by convention; `plugin.json` declares no path (same layout as the `agent-toolkit` plugins in
+`~/.copilot/installed-plugins`). Not verified live that Copilot lists this skill.
 
 ## Not tracked
 

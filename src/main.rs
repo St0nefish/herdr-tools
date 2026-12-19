@@ -1,6 +1,7 @@
 // herdr-tools: Herdr tooling for coding agents in one program. The Claude Code and Copilot CLI plugins call its `hook`
 // subcommands from PATH; `watch` is the stuck-session watcher; `install`, `doctor` and `check-upstream` set up and
 // check a machine. No runtime (Node, Python, bash, jq) is needed.
+mod agent;
 mod alert;
 mod doctor;
 mod env;
@@ -21,9 +22,10 @@ use std::io::Read;
 use env::Env;
 
 const USAGE: &str = "usage: herdr-tools <command>
-  hook bg-report | hook child-done      Claude Code hooks (payload on stdin; silent, always exit 0)
+  hook bg-report | hook child-done | hook child-blocked      Claude Code hooks (payload on stdin; silent, always exit 0)
   hook copilot <event>                  Copilot CLI hooks (agentStop, subagentStart, subagentStop, notification,
                                         postToolUse, postToolUseFailure, sessionStart, sessionEnd, userPromptSubmitted)
+  agent spawn|tell|read|ls|wait|close   talk to this session's parent and children by relative name, no terminal addresses
   watch run|once|start|stop|restart|status|config
                                         the stuck-session watcher
   install [install|uninstall|list] [options]
@@ -50,6 +52,7 @@ fn hook(args: &[String], env: &Env) -> i32 {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match args.first().map(String::as_str) {
         Some("bg-report") => hooks::claude::bg_report(env, &read_stdin()),
         Some("child-done") => hooks::claude::child_done(env, &read_stdin()),
+        Some("child-blocked") => hooks::claude::child_blocked(env, &read_stdin()),
         Some("copilot") => {
             let event = args.get(1).map(String::as_str).unwrap_or("");
             hooks::copilot::run(env, event, args.get(2).map(String::as_str), read_stdin);
@@ -66,6 +69,7 @@ fn main() {
     let rest = args.get(1..).unwrap_or(&[]).to_vec();
     let code = match cmd {
         "hook" => hook(&rest, &env),
+        "agent" => agent::main(&rest, &env),
         "watch" => watch::main(rest.first().map(String::as_str).unwrap_or(""), &env, &mut watch::Stdout),
         "install" => {
             if cfg!(windows) {

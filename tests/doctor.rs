@@ -322,6 +322,17 @@ fn pi_extension_counted_once_twice_or_none_warns_old_pi_warns() {
 }
 
 #[test]
+fn pi_skill_missing_warns_and_names_the_fix() {
+    let w = w();
+    assert_eq!(st(&state(&w, &[])["pi"]), "pass");
+    fs::remove_file(w.dir("pi").join("skills").join("agent").join("SKILL.md")).unwrap();
+    let s = state(&w, &[]);
+    assert_eq!(st(&s["pi"]), "warn");
+    assert!(msg(&s["pi"]).contains("pi skill"), "{}", msg(&s["pi"]));
+    assert!(s["pi"].to_string().contains("--only pi-skill"), "{}", s["pi"]);
+}
+
+#[test]
 fn stale_labels_bg_on_a_terminal_with_no_agent_stuck_while_the_watcher_is_down() {
     let w = w();
     let mut t3 = agent();
