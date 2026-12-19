@@ -47,6 +47,10 @@ concurrency:
   group: master-${{ inputs.sha || github.sha }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
@@ -121,9 +125,10 @@ jobs:
               out mode fallback
             fi
           else
+            # no awk `exit`: it would close the pipe on git show, a SIGPIPE under pipefail
             ver() { git show "${1}:Cargo.toml" | awk '
               /^\[/ { in_package = ($0 == "[package]") }
-              in_package && /^version *=/ { sub(/^version *= *"/, ""); sub(/".*$/, ""); print; exit }'; }
+              in_package && !done && /^version *=/ { sub(/^version *= *"/, ""); sub(/".*$/, ""); print; done = 1 }'; }
             if [[ "$(ver HEAD)" == "$(ver HEAD^1)" ]]; then
               echo "no code path changed and the version is unchanged: inheriting ${parent}'s archives."
               out mode inherit

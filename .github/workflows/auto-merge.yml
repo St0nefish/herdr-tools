@@ -17,6 +17,10 @@ on:
     branches: [master]
     types: [opened, reopened, ready_for_review]
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 

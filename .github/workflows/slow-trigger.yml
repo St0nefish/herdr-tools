@@ -20,6 +20,10 @@ on:
     workflows: [CI fast]
     types: [completed]
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   actions: write
   pull-requests: read

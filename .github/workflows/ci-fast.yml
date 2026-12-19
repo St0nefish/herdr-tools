@@ -27,6 +27,10 @@ concurrency:
   group: ci-fast-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
