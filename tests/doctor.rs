@@ -201,6 +201,22 @@ fn plugins_not_installed_disabled_and_wrong_version_warn_absent_cli_skips() {
 }
 
 #[test]
+fn copilot_plugin_is_matched_by_its_whole_id_like_the_installer_does() {
+    // A plugin whose id only starts with ours (a fork's marketplace) is not ours: it must neither stand in for the
+    // real one nor hide it.
+    let w = w();
+    let _ = fs::remove_file(format!("{}.copilot.state.json", w.conf_file.display()));
+    let fork = json!({"id": "herdr-copilot@herdr-tools-dev", "version": "0.1.0", "enabled": false});
+    let ours = json!({"id": "herdr-copilot@herdr-tools", "version": env!("CARGO_PKG_VERSION"), "enabled": true});
+    w.set(json!({"copilot": {"initial": {"plugins": [fork, ours], "marketplaces": ["herdr-tools"]}}}));
+    let s = state(&w, &[]);
+    assert_eq!(st(&s["plugin-copilot"]), "pass", "{}", msg(&s["plugin-copilot"]));
+    let _ = fs::remove_file(format!("{}.copilot.state.json", w.conf_file.display()));
+    w.set(json!({"copilot": {"initial": {"plugins": [fork], "marketplaces": []}}}));
+    assert!(msg(&state(&w, &[])["plugin-copilot"]).contains("not installed"));
+}
+
+#[test]
 fn mods_edited_copy_warns_an_error_file_fails_a_failing_check_fails_no_layout_warns() {
     let w = w();
     let f = w.dir("app").join("mods").join("picker-names").join("main.js");

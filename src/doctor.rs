@@ -246,7 +246,8 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
         add("plugin-copilot", "skip", "copilot not found".into(), "");
     } else {
         let r = ctx.run("copilot", &["plugin", "list"], 30000);
-        let line = r.stdout.split('\n').find(|l| l.contains(COPILOT_PLUGIN)).map(str::to_string);
+        // The same reading as the installer's: our whole id, then the rest of that line.
+        let line = crate::install::copilot_line_rest(&r.stdout);
         if r.code != 0 {
             add("plugin-copilot", "warn", format!("copilot plugin list failed (exit {})", r.code), "run it by hand");
         } else if let Some(line) = line {
@@ -383,7 +384,7 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                         m.id,
                         "fail",
                         format!("herdr-app check {ds} failed: {}", first(&format!("{}{}", c.stdout, c.stderr), 3)),
-                        "reinstall the mod: herdr-tools install --only <mod> --update --yes",
+                        &format!("reinstall the mod: herdr-tools install --only {} --update --yes", m.id),
                     );
                 } else if !same {
                     add(
