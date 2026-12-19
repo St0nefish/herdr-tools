@@ -55,10 +55,11 @@ with `actions/cache` (nothing else survives an ephemeral container):
 
 | Cache (key) | Written by | Holds | Size (zstd, measured locally) |
 | --- | --- | --- | --- |
-| `v0-rust-<kind>-…` (`Swatinem/rust-cache`, kinds `unit`, `release-linux-musl`, `native-macos`, `native-windows`) | master-ref jobs, when `Cargo.lock`, the toolchain or `CARGO_*` env changed | `~/.cargo/registry`, `~/.cargo/git`, `target/` without this crate's own artifacts | `unit` 70 MB plus the registry; each release kind well under that |
+| `v0-rust-<kind>-…` (`Swatinem/rust-cache`, kinds `unit`, `release-linux-musl`, `native-macos`, `native-windows`) | `master.yml` jobs, when `Cargo.lock`, the toolchain or `CARGO_*` env changed | `~/.cargo/registry`, `~/.cargo/git`, `target/` without this crate's own artifacts | `unit` 70 MB plus the registry; each release kind well under that |
 | `ci-tools-v1-Linux-<set>-<hash of ci-tools.sh>` | `master.yml` `tools` (`lint`), `checks.yml` `unit` (`deny`) | pinned actionlint, shellcheck, rumdl, claude / cargo-deny (`.github/scripts/ci-tools.sh`) | `lint` 165 MB (claude is most of it), `deny` 4 MB |
 
-Only runs on the `master` ref save (`slow.yml` and `master.yml` run there); `ci-fast` runs on `refs/pull/<n>/merge`,
+Only `master.yml` saves: the ref must be `master` and the workflow not `CI slow` (`slow.yml` also runs on the master
+ref but builds merged PR code, so its caches would hold PR-built content). `ci-fast` runs on `refs/pull/<n>/merge`,
 reads master's caches and writes none, so PRs never fill the 10 GB per-repo limit or evict master's entries. A
 `rust-cache` miss restores the newest cache of the same kind (an older
 `Cargo.lock`), so only the changed crates rebuild. `CARGO_INCREMENTAL=0` (incremental data is useless to a fresh

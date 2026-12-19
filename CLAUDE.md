@@ -29,7 +29,8 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
   runners). `.github/scripts/check-runners.sh` enforces it; never add a GitHub-hosted job without the
   owner's say. Self-hosted jobs install what the image lacks: Rust via `.github/actions/rust` (pin from
   `rust-toolchain.toml`, installed by rustup each run, not cached), tools via `.github/actions/ci-tools` (pins in `.github/scripts/ci-tools.sh`). Only
-  master-ref runs (`slow.yml`, `master.yml`) write caches.
+  `master.yml` writes caches (`slow.yml` runs on the master ref but builds merged PR code: the cache-save conditions
+  require `github.workflow != 'CI slow'`).
 - **Releasing is the owner's act**, never a merge or a version change:
   `gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-notes --latest=false`.
   `release.yml` never builds: it promotes the archives `master.yml` attached to that commit (`herdr-tools-sha-<commit>`)

@@ -1,7 +1,7 @@
 name: CI tools
 description: >-
   A set of .github/scripts/ci-tools.sh's pinned tools on the self-hosted Linux runner, cached under a key holding the
-  script's hash, and on PATH. Only master-ref runs write the cache; a PR run restores master's.
+  script's hash, and on PATH. Only master.yml writes the cache (not `CI slow`: it runs on the master ref but builds PR code); other runs restore master's.
 
 inputs:
   set:
@@ -44,7 +44,7 @@ runs:
       run: .github/scripts/ci-tools.sh install "$SET" "$DIR"
 
     - name: Save the tools (master only)
-      if: steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master'
+      if: steps.restore.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master' && github.workflow != 'CI slow'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ steps.key.outputs.dir }}
