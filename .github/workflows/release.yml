@@ -191,7 +191,14 @@ jobs:
         env:
           PRIVATE: ${{ github.event.repository.private }}
         run: |
-          if [[ "$PRIVATE" == false ]]; then echo "public=true"; else echo "public=false"; fi | tee -a "$GITHUB_OUTPUT"
+          # Anything but true/false is an unknown answer: stop rather than skip the attestation on a guess.
+          # (No pipe into tee: the default shell has no pipefail, so an exit inside one would be lost.)
+          case "$PRIVATE" in
+            false) public=true ;;
+            true) public=false ;;
+            *) echo "::error::unknown repository visibility '${PRIVATE}'"; exit 1 ;;
+          esac
+          echo "public=${public}" | tee -a "$GITHUB_OUTPUT"
 
   attest:
     needs: [check]

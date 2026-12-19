@@ -41,10 +41,6 @@ host_triple() {
   esac
 }
 
-# The space-separated list $1, sorted and joined with "+" (empty for an empty list).
-# shellcheck disable=SC2086 # $1 is split on purpose
-sorted() { printf '%s\n' $1 | sed '/^$/d' | sort | paste -sd+ -; }
-
 host=$(host_triple)
 cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
 
