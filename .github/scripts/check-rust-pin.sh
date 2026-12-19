@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fails if any tracked file other than rust-toolchain.toml hard-codes a Rust version.
 # rust-toolchain.toml is the only place it appears: rustup reads it for every cargo command,
-# in CI too. Cargo.toml's rust-version must name its major.minor.
+# and CI reads its channel (rust-toolchain.sh). Cargo.toml's rust-version must name its major.minor.
 # Usage: check-rust-pin.sh   (from the repo root)
 set -euo pipefail
 

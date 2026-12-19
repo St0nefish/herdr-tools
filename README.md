@@ -315,9 +315,15 @@ installed. `cargo deny check` and `cargo audit` cover the three dependencies (`s
 
 - **`ci-fast`** on every push: actionlint, shellcheck, rumdl, the version and Rust-pin checks, `claude plugin
   validate`; when a code path changed, fmt, clippy (also for all six release targets), the test suite and cargo deny.
-- **`ci-slow`** once the PR is armed for auto-merge (the owner's PRs are armed on open): the PR merged onto master is
-  tested on Linux, macOS and Windows and built for all six release targets, each smoke-tested on its own OS where the
-  runner can run it, packed as `herdr-tools-<version>-<target>.tar.gz`/`.zip` + `SHA256SUMS`.
+- **`ci-slow`** once the PR is armed for auto-merge (the owner's PRs are armed on open) and `ci-fast` passed: the PR
+  merged onto master is tested on Linux, macOS and Windows and built for all six release targets, each smoke-tested on
+  its own OS where the runner can run it, packed as `herdr-tools-<version>-<target>.tar.gz`/`.zip` + `SHA256SUMS`.
+
+Every job runs on the owner's self-hosted Linux runners (label `self-hosted`) except one GitHub-hosted job per OS for
+macOS and Windows (their test suite and two release builds, only for a tree with a code change that has no archives
+yet) and the jobs that hold a publish credential or mint the App token (`ubuntu-latest`: `attest`, `binaries`, `roll`,
+`auto-merge`). `.github/scripts/check-runners.sh`
+(in `test.sh` and `ci-fast`) fails any other GitHub-hosted runner.
 
 A merge ships nothing. The master workflow attaches the tested archives to the merge commit (an Actions artifact,
 kept 90 days) and posts a `verified` status. **The owner releases by hand**:

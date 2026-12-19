@@ -5,15 +5,18 @@ name: CI fast
 # armed for auto-merge, and only after `ci-fast` passed on the same head).
 #
 #   changes  did the PR touch a code path? (.github/scripts/code-paths.sh)
-#   lint     always: actionlint and rumdl (pinned, checksum-verified), shellcheck of
-#            every tracked .sh (install.sh included), the Rust-version single-source
-#            check, every manifest naming Cargo.toml's version, `claude plugin validate`
-#   checks   checks.yml fast tier (fmt, clippy on all six targets, the test suite,
-#            cargo deny), only when a code path changed — a docs-only or version-only
-#            PR still gets `ci-fast`
+#   lint     always: actionlint, shellcheck, rumdl and claude (pinned in
+#            .github/scripts/ci-tools.sh), shellcheck of every tracked .sh (install.sh
+#            included), the runner-label policy (check-runners.sh), the Rust-version
+#            single-source check, every manifest naming Cargo.toml's version,
+#            `claude plugin validate`
+#   checks   checks.yml (fmt, clippy on all six targets, the test suite, cargo deny),
+#            only when a code path changed — a docs-only or version-only PR still gets
+#            `ci-fast`
 #   ci-fast  the required check; never skipped, every needed job named explicitly
 #
-# Runs the PR's own copy of this file, on GitHub-hosted runners.
+# Runs the PR's own copy of this file, every job on the self-hosted Linux runners. A PR
+# run only restores caches (master-ref runs write them).
 
 on:
   pull_request:
@@ -29,7 +32,7 @@ permissions:
 
 jobs:
   changes:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
@@ -50,12 +53,17 @@ jobs:
           echo "code=${code}" | tee -a "$GITHUB_OUTPUT"
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
+
+      # actionlint, shellcheck, rumdl and claude, pinned in .github/scripts/ci-tools.sh.
+      - uses: ./.github/actions/ci-tools
+        with:
+          set: lint
 
       - name: shellcheck
         run: |
@@ -63,18 +71,12 @@ jobs:
           git ls-files -z '*.sh' | xargs -0 shellcheck -x
 
       - name: actionlint
-        env:
-          ACTIONLINT_VERSION: 1.7.12
-          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
         run: |
-          tmp=$(mktemp -d)
-          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -fsSL -o "${tmp}/${archive}" \
-            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
-          echo "${ACTIONLINT_SHA256}  ${tmp}/${archive}" | sha256sum -c -
-          tar -xzf "${tmp}/${archive}" -C "${tmp}" actionlint
-          "${tmp}/actionlint" -version
-          "${tmp}/actionlint"
+          actionlint -version
+          actionlint
+
+      - name: Runner labels (paid GitHub-hosted minutes only where allowed)
+        run: .github/scripts/check-runners.sh
 
       - name: Rust version only in rust-toolchain.toml
         run: .github/scripts/check-rust-pin.sh
@@ -83,42 +85,24 @@ jobs:
         run: scripts/set-version.sh --check
 
       - name: rumdl
-        env:
-          RUMDL_VERSION: 0.4.0
-          RUMDL_SHA256: f88de483f2cf9c5938c4fae7193ee225f01bfa2d6e2e5d6de8ba20f04ac2b497
         run: |
-          tmp=$(mktemp -d)
-          archive="rumdl-v${RUMDL_VERSION}-x86_64-unknown-linux-musl.tar.gz"
-          curl -fsSL -o "${tmp}/${archive}" \
-            "https://github.com/rvben/rumdl/releases/download/v${RUMDL_VERSION}/${archive}"
-          echo "${RUMDL_SHA256}  ${tmp}/${archive}" | sha256sum -c -
-          tar -xzf "${tmp}/${archive}" -C "${tmp}"
-          rumdl=$(find "$tmp" -type f -name rumdl | head -n1)
-          [[ -n "$rumdl" ]] || { echo "::error::no rumdl binary in ${archive}"; exit 1; }
-          "$rumdl" --version
-          "$rumdl" check .
+          rumdl --version
+          rumdl check .
 
-      # The native installer checks the binary's checksum against its release manifest.
       - name: claude plugin validate
-        env:
-          CLAUDE_VERSION: 2.1.353
         run: |
-          curl -fsSL https://claude.ai/install.sh | bash -s "$CLAUDE_VERSION"
-          "$HOME/.local/bin/claude" --version
-          "$HOME/.local/bin/claude" plugin validate .
+          claude --version
+          claude plugin validate .
 
   checks:
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/checks.yml
-    with:
-      fast: true
-      slow: false
 
   ci-fast:
     needs: [changes, lint, checks]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 5
     steps:
       - name: Require every job to have passed

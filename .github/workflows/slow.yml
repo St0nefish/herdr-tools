@@ -3,19 +3,22 @@ run-name: CI slow (PR #${{ inputs.pr }})
 
 # The slow tier for ONE armed PR, reported as the `ci-slow` commit status (a required
 # check). Dispatched by slow-trigger.yml (`--ref master`) when the PR is armed for
-# auto-merge or an armed PR gets a new head. Re-test a head by hand (a flaky failure, or
-# a `ci-fast` re-run that went green after this failed on it):
+# auto-merge, an armed PR gets a new head, or `ci-fast` finishes on an armed PR. Re-test
+# a head by hand (a flaky failure): `gh run rerun <run id> --failed` re-runs only what
+# failed (a macOS or Windows job that passed is not paid for twice); a fresh run:
 #   gh workflow run slow.yml --ref master -f pr=<n>
 #
 #   prepare      refuse any ref but master; the PR must be open, into master and armed;
-#                pin its head; skip a head that already has `ci-slow` success; WAIT for
-#                `ci-fast` on that head (red -> `ci-slow` failure, nothing built); pin
-#                master and merge the head onto it (.github/scripts/merge-tree.sh — the
-#                tree GitHub's merge commit will have); post `ci-slow` pending
-#   integration  checks.yml slow tier on that merge (tests on   } only when a code
-#                Linux, macOS, Windows)                         } path changed
+#                pin its head; skip a head that already has `ci-slow` success; require
+#                `ci-fast` on that head (red -> `ci-slow` failure, nothing built; not
+#                finished -> nothing, the run its completion dispatches does the work);
+#                pin master and merge the head onto it (.github/scripts/merge-tree.sh —
+#                the tree GitHub's merge commit will have); post `ci-slow` pending
+#   integration  checks.yml on that merge (Linux: fmt, clippy,  } only when a code
+#                tests, deny)                                    } path changed
 #   binaries     build-binaries.yml: every release target built, }
-#                smoke-tested, packed as herdr-tools-tree-<tree>   }
+#                smoke-tested, packed as herdr-tools-tree-<tree>; } (no hosted job when
+#                the macOS and Windows test suites on their runners } the tree has one)
 #   report       the head did not move -> `ci-slow` success "... tree <tree>" (master.yml
 #                reads the tree from it) or failure plus a PR comment
 #
@@ -40,13 +43,10 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  CI_FAST_TIMEOUT: "1800"
-
 jobs:
   prepare:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
+    runs-on: self-hosted
+    timeout-minutes: 15
     permissions:
       contents: read
       statuses: write
@@ -101,31 +101,24 @@ jobs:
             exit 0
           fi
 
-          # ci-fast first: no slow run on a head that fails the fast tier.
-          deadline=$((SECONDS + CI_FAST_TIMEOUT))
-          while :; do
-            run=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${head}/check-runs?check_name=ci-fast&filter=latest" \
-              --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last // empty
-                    | "\(.status) \(.conclusion)"')
-            case "$run" in
-              "completed success") echo "ci-fast passed on ${head}"; break ;;
-              completed*)
-                post_status "$head" ci-slow failure "ci-fast ${run#completed } on ${head:0:7}; slow tier not run"
-                echo "::error::ci-fast is '${run#completed }' on ${head}."
-                exit 1
-                ;;
-            esac
-            if ((SECONDS >= deadline)); then
-              post_status "$head" ci-slow failure "ci-fast did not finish on ${head:0:7} within ${CI_FAST_TIMEOUT}s"
+          # ci-fast first: no slow run on a head that fails the fast tier. Never waited
+          # for here (a waiting job would hold one of the few self-hosted runners that
+          # ci-fast itself needs): slow-trigger.yml dispatches this again when it ends.
+          run=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${head}/check-runs?check_name=ci-fast&filter=latest" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last // empty
+                  | "\(.status) \(.conclusion)"')
+          case "$run" in
+            "completed success") echo "ci-fast passed on ${head}" ;;
+            completed*)
+              post_status "$head" ci-slow failure "ci-fast ${run#completed } on ${head:0:7}; slow tier not run"
+              echo "::error::ci-fast is '${run#completed }' on ${head}."
               exit 1
-            fi
-            if [[ "$(pr_json | jq -r '.head.sha')" != "$head" ]]; then
-              echo "::notice::#${PR} moved off ${head}; the new head has its own run."
+              ;;
+            *)
+              echo "::notice::ci-fast has not finished on ${head} (${run:-not started}); its completion dispatches the slow tier again."
               exit 0
-            fi
-            echo "waiting for ci-fast on ${head} (${run:-not started})"
-            sleep 15
-          done
+              ;;
+          esac
 
           git fetch --quiet --no-tags origin "+refs/heads/master:refs/remotes/origin/master"
           base=$(git rev-parse origin/master)
@@ -159,8 +152,6 @@ jobs:
       base-sha: ${{ needs.prepare.outputs.base }}
       head-sha: ${{ needs.prepare.outputs.head }}
       expected-tree: ${{ needs.prepare.outputs.tree }}
-      fast: false
-      slow: true
 
   binaries:
     needs: [prepare]
@@ -173,6 +164,7 @@ jobs:
       base-sha: ${{ needs.prepare.outputs.base }}
       head-sha: ${{ needs.prepare.outputs.head }}
       tree: ${{ needs.prepare.outputs.tree }}
+      test: true
 
   report:
     needs:
@@ -180,7 +172,7 @@ jobs:
       - integration
       - binaries
     if: always() && needs.prepare.outputs.found == 'true'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     permissions:
       contents: read
