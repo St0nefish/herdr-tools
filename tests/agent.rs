@@ -186,7 +186,7 @@ fn a_file_stdin_long_or_multiline_brief_goes_to_a_file_not_the_command_line() {
     let f = w.dir("app").join("brief.md");
     std::fs::write(&f, "line one\nline two").unwrap();
     assert_eq!(agent(&w, &["spawn", "a", "--brief-file", f.to_str().unwrap()]).status, 0);
-    let kept = format!("{state}/herdr-tools/briefs/a.md");
+    let kept = std::path::Path::new(&state).join("herdr-tools").join("briefs").join("a.md").display().to_string();
     assert_eq!(std::fs::read_to_string(&kept).unwrap(), "line one\nline two");
     let p = &w.of("run")[0][5];
     assert!(p.starts_with(&format!("Your task is written in the file {kept}.")), "{p}");
