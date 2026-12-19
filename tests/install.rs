@@ -39,6 +39,9 @@ fn record(w: &World) -> Value {
 fn pi_file(w: &World) -> PathBuf {
     w.dir("pi").join("extensions").join("herdr-tools.ts")
 }
+fn skill_file(w: &World) -> PathBuf {
+    w.dir("pi").join("skills").join("agent").join("SKILL.md")
+}
 fn status(j: &Value, c: &str) -> Vec<String> {
     j["results"]
         .as_array()
@@ -120,6 +123,7 @@ fn default_selection_never_includes_the_watcher_only_watcher_does() {
             ("mod-agents-bg", true),
             ("mod-picker-names", true),
             ("pi-extension", true),
+            ("pi-skill", true),
             ("watcher", false)
         ]
         .map(|(a, b)| (a.to_string(), b))
@@ -180,6 +184,7 @@ fn full_install_then_a_second_run_is_up_to_date_and_calls_nothing() {
     }
     assert_eq!(read_json(keys_file(&w)), json!({"global": {"ctrl-p": "mod.open:picker-names"}}));
     assert_eq!(fs::read(pi_file(&w)).unwrap(), fs::read(repo("pi/herdr-tools.ts")).unwrap());
+    assert_eq!(fs::read(skill_file(&w)).unwrap(), fs::read(repo("pi/skills/agent/SKILL.md")).unwrap());
     let rec = record(&w);
     assert_eq!(rec["v"], 1);
     assert_eq!(rec["components"]["claude-plugin"]["marketplace_added"], true);
@@ -192,7 +197,7 @@ fn full_install_then_a_second_run_is_up_to_date_and_calls_nothing() {
     assert_eq!(w.snapshot(), before);
     assert_eq!(mutating(&w), n);
     assert!(j["plan"].as_array().unwrap().iter().all(|p| p.get("note").is_some()), "{}", j["plan"]);
-    for id in ["claude-plugin", "copilot-plugin", "mod-agents-bg", "mod-picker-names", "pi-extension"] {
+    for id in ["claude-plugin", "copilot-plugin", "mod-agents-bg", "mod-picker-names", "pi-extension", "pi-skill"] {
         assert!(status(&j, id).iter().all(|s| s == "up-to-date"), "{id}: {:?}", status(&j, id));
     }
 }
@@ -903,6 +908,44 @@ fn a_running_watcher_is_up_to_date_and_update_restarts_it() {
     let r = inst(&w, &["--yes", "--only", "watcher", "--update"], &[]);
     assert_eq!(r.status, 0, "{}", r.stdout);
     assert_eq!(w.of("kill").len(), 1);
+}
+
+// pi skill
+
+#[test]
+fn pi_skill_is_copied_idempotent_and_uninstall_removes_only_its_own_copy() {
+    let w = w();
+    assert_eq!(inst(&w, &["--yes", "--only", "pi-skill"], &[]).status, 0);
+    assert_eq!(fs::read(skill_file(&w)).unwrap(), fs::read(repo("pi/skills/agent/SKILL.md")).unwrap());
+    assert!(record(&w)["components"]["pi-skill"]["sha256"].is_string());
+    assert!(inst(&w, &["--yes", "--only", "pi-skill"], &[]).stdout.contains("up to date"));
+    assert_eq!(inst(&w, &["uninstall", "--yes", "--only", "pi-skill"], &[]).status, 0);
+    assert!(!skill_file(&w).exists());
+    assert!(!skill_file(&w).parent().unwrap().exists(), "the empty agent folder goes too");
+    assert!(!rec_file(&w).exists() || record(&w)["components"].get("pi-skill").is_none());
+    // An edited copy is kept on uninstall.
+    inst(&w, &["--yes", "--only", "pi-skill"], &[]);
+    fs::write(skill_file(&w), "// mine").unwrap();
+    let r = inst(&w, &["uninstall", "--yes", "--only", "pi-skill"], &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert_eq!(fs::read_to_string(skill_file(&w)).unwrap(), "// mine");
+}
+
+#[test]
+fn pi_skill_a_foreign_file_is_refused_without_force_and_list_reports_it() {
+    let w = w();
+    fs::create_dir_all(skill_file(&w).parent().unwrap()).unwrap();
+    fs::write(skill_file(&w), "mine").unwrap();
+    let (r, _) = json_out(&w, &["--yes", "--only", "pi-skill"], &[]);
+    assert_eq!(r.status, 1);
+    assert_eq!(fs::read_to_string(skill_file(&w)).unwrap(), "mine");
+    let (_, l) = json_out(&w, &["list"], &[]);
+    let c = l["components"].as_array().unwrap().iter().find(|c| c["id"] == "pi-skill").unwrap().clone();
+    assert_eq!(c["installed"], true);
+    assert_eq!(c["target"], skill_file(&w).display().to_string());
+    assert_eq!(c["detail"], "differs from the repo");
+    assert_eq!(json_out(&w, &["--yes", "--only", "pi-skill", "--force"], &[]).0.status, 0);
+    assert_eq!(fs::read(skill_file(&w)).unwrap(), fs::read(repo("pi/skills/agent/SKILL.md")).unwrap());
 }
 
 // list and wrappers

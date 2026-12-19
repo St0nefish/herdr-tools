@@ -1,0 +1,511 @@
+// `herdr-tools agent`: messaging by relative name, with the stub hc. A target outside this session's tree is refused.
+mod common;
+use common::*;
+use serde_json::{json, Value};
+
+fn v(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+fn terms() -> Value {
+    json!({"terminals": [
+        {"address": "t5", "name": "worker", "parent": "t9", "state": "live", "status": "idle"},
+        {"address": "t6", "parent": "t9", "state": "live", "status": "working"},
+        {"address": "t7", "name": "other", "parent": "t8", "state": "live", "status": "idle"},
+        {"address": "t4", "name": "gone", "parent": "t9", "state": "finished"},
+        {"address": "t3", "name": "booting", "parent": "t9", "state": "live"},
+        {"address": "t2", "name": "stuck", "parent": "t9", "state": "live", "status": "blocked"},
+        {"address": "t1", "name": "fresh", "parent": "t9", "state": "live", "status": "idle", "turn": 0},
+        {"address": "t0", "name": "busy", "parent": "t9", "state": "live", "status": "idle", "turn": 3}
+    ]})
+}
+
+/// t9 is this session (parent t2k, an agent). Children: t5 "worker" (idle), t6 (unnamed, working), t4 "gone" (exited),
+/// t3 "booting" (no status yet), t2 "stuck" (blocked). t7 "other" belongs to t8.
+fn w() -> World {
+    let w = World::new("ag");
+    w.conf(json!({
+        "get": {"t9": {"parent": "t2k", "state": "live"}, "t2k": {"status": {"app": "claude-code", "state": "idle"}}, "*": {}},
+        "ls": terms()
+    }));
+    w
+}
+
+fn agent(w: &World, args: &[&str]) -> Out {
+    let mut a = vec!["agent"];
+    a.extend_from_slice(args);
+    w.run(&a, "", &[])
+}
+
+// tell
+
+#[test]
+fn tell_parent_sends_to_the_real_parent() {
+    let w = w();
+    let o = agent(&w, &["tell", "parent", "all done"]);
+    assert_eq!(o.status, 0, "{}", o.stderr);
+    assert_eq!(w.of("send"), vec![v(&["t2k", "--", "all done"])]);
+}
+
+#[test]
+fn tell_joins_unquoted_words() {
+    let w = w();
+    assert_eq!(agent(&w, &["tell", "parent", "hello", "big", "world"]).status, 0);
+    assert_eq!(w.of("send"), vec![v(&["t2k", "--", "hello big world"])]);
+}
+
+#[test]
+fn tell_a_child_by_name_or_address() {
+    let w = w();
+    assert_eq!(agent(&w, &["tell", "worker", "go"]).status, 0);
+    assert_eq!(agent(&w, &["tell", "t6", "stop"]).status, 0);
+    assert_eq!(w.of("send"), vec![v(&["t5", "--", "go"]), v(&["t6", "--", "stop"])]);
+}
+
+#[test]
+fn tell_outside_the_tree_is_refused() {
+    let w = w();
+    for who in ["other", "t7", "t1d", "t2k", ""] {
+        let o = agent(&w, &["tell", who, "hi"]);
+        assert_eq!(o.status, 2, "{who}: {}", o.stderr);
+        assert!(o.stderr.contains("not a child of this session"), "{who}: {}", o.stderr);
+    }
+    assert!(w.of("send").is_empty(), "{:?}", w.of("send"));
+}
+
+#[test]
+fn tell_a_child_that_cannot_take_text_says_why() {
+    let w = w();
+    for (who, why) in [
+        ("gone", "has exited"),
+        ("stuck", "is blocked: it needs a person"),
+        ("booting", "has not reported an agent status yet"),
+    ] {
+        let o = agent(&w, &["tell", who, "hi"]);
+        assert_eq!(o.status, 2, "{who}");
+        assert!(o.stderr.contains(why), "{who}: {}", o.stderr);
+    }
+    assert!(w.of("send").is_empty());
+}
+
+#[test]
+fn tell_parent_without_a_parent_or_with_a_shell_parent_is_refused() {
+    let w = w();
+    w.set(json!({"get": {"t9": {"state": "live"}, "*": {}}}));
+    let o = agent(&w, &["tell", "parent", "hi"]);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("no parent"), "{}", o.stderr);
+    // A parent with no agent status is a shell: the text would run as a command.
+    w.set(json!({"get": {"t9": {"parent": "t2k", "state": "live"}, "t2k": {"status": null}, "*": {}}}));
+    let o = agent(&w, &["tell", "parent", "hi"]);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("not an agent"), "{}", o.stderr);
+    assert!(w.of("send").is_empty());
+}
+
+#[test]
+fn tell_dash_leading_text_goes_after_a_double_dash() {
+    let w = w();
+    assert_eq!(agent(&w, &["tell", "worker", "- done"]).status, 0);
+    assert_eq!(w.of("send"), vec![v(&["t5", "--", "- done"])]);
+}
+
+#[test]
+fn an_hc_failure_shows_hcs_own_message() {
+    let w = w();
+    w.set(json!({"fail": {"send": true}, "err": {"send": "{\"error\":{\"kind\":\"not_found\",\"message\":\"no terminal t5\",\"hint\":\"see hc ls\"}}"}}));
+    let o = agent(&w, &["tell", "worker", "x"]);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("hc send: no terminal t5 (see hc ls)"), "{}", o.stderr);
+    w.set(json!({"fail": {"send": true}, "err": {}}));
+    let o = agent(&w, &["tell", "worker", "x"]);
+    assert!(o.stderr.contains("hc send failed (exit 1)"), "{}", o.stderr);
+}
+
+#[test]
+fn outside_a_terminal_nothing_runs() {
+    let w = w();
+    let mut env = w.env.clone();
+    env.remove("HC_TERMINAL_ID");
+    let o = w.run_env(&["agent", "tell", "parent", "hi"], "", &env);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("only works inside a Herdr terminal"), "{}", o.stderr);
+    assert!(w.calls().is_empty(), "{:?}", w.calls());
+}
+
+#[test]
+fn unknown_terminal_for_self_is_refused() {
+    let w = w();
+    w.set(json!({"get": {"t9": null}}));
+    let o = agent(&w, &["tell", "parent", "hi"]);
+    assert_eq!(o.status, 2);
+    assert!(w.of("send").is_empty());
+}
+
+// spawn
+
+#[test]
+fn spawn_runs_hc_in_the_background_with_the_footer_and_no_address() {
+    let w = w();
+    let o = agent(&w, &["spawn", "fixer", "Fix the test.", "--cwd", "/tmp/x", "--ask", "did it pass?"]);
+    assert_eq!(o.status, 0, "{}", o.stderr);
+    assert!(o.stdout.contains("started child fixer") && !o.stdout.contains("t9"), "{}", o.stdout);
+    let runs = w.of("run");
+    assert_eq!(runs.len(), 1, "{runs:?}");
+    let r = &runs[0];
+    assert_eq!(&r[..7], &v(&["--bg", "--name", "fixer", "--cwd", "/tmp/x", "--", "claude"])[..7]);
+    let brief = &r[7];
+    assert!(brief.starts_with("Fix the test."), "{brief}");
+    assert!(brief.contains("Your last message must answer: did it pass?"), "{brief}");
+    assert!(brief.contains("delivered to it automatically"), "{brief}");
+    assert!(!brief.contains("t9") && !brief.contains("hc send"), "{brief}");
+    assert!(!r.iter().any(|a| a == "--parent"), "the parent is hc's default, never typed: {r:?}");
+}
+
+#[test]
+fn spawn_another_program_and_dash_leading_values() {
+    let w = w();
+    let o = agent(&w, &["spawn", "dash", "- fix it", "--", "claude", "--model", "opus"]);
+    assert_eq!(o.status, 0, "{}", o.stderr);
+    let r = &w.of("run")[0];
+    assert_eq!(&r[..6], &v(&["--bg", "--name", "dash", "--", "claude", "--model"])[..6]);
+    assert_eq!(r[6], "opus");
+    assert!(r[7].starts_with("- fix it"), "{r:?}");
+    // A program with no Stop-style hook must report itself.
+    let o = agent(&w, &["spawn", "sh", "do it", "--", "bash"]);
+    assert_eq!(o.status, 0);
+    assert!(o.stdout.contains("agent tell parent"), "{}", o.stdout);
+    let r = &w.of("run")[1];
+    assert!(r[5].contains("herdr-tools agent tell parent"), "{r:?}");
+}
+
+#[test]
+fn a_file_stdin_long_or_multiline_brief_goes_to_a_file_not_the_command_line() {
+    let w = w();
+    let state = w.env["XDG_STATE_HOME"].clone();
+    let f = w.dir("app").join("brief.md");
+    std::fs::write(&f, "line one\nline two").unwrap();
+    assert_eq!(agent(&w, &["spawn", "a", "--brief-file", f.to_str().unwrap()]).status, 0);
+    let kept = format!("{state}/herdr-tools/briefs/a.md");
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), "line one\nline two");
+    let p = &w.of("run")[0][5];
+    assert!(p.starts_with(&format!("Your task is written in the file {kept}.")), "{p}");
+    assert!(!p.contains("line one") && p.contains("delivered to it automatically"), "{p}");
+    // Piped text is read only when asked for with `--brief-file -`: an open pipe must never hang a forgotten brief.
+    let o = w.run(&["agent", "spawn", "b", "--brief-file", "-"], "piped brief", &[]);
+    assert_eq!(o.status, 0, "{}", o.stderr);
+    assert_eq!(std::fs::read_to_string(format!("{state}/herdr-tools/briefs/b.md")).unwrap(), "piped brief");
+    // Multi-line and long briefs given as an argument go to a file too; a short one-liner stays inline.
+    assert_eq!(agent(&w, &["spawn", "c", "one\ntwo"]).status, 0);
+    assert!(std::fs::read_to_string(format!("{state}/herdr-tools/briefs/c.md")).unwrap().starts_with("one\ntwo"));
+    assert_eq!(agent(&w, &["spawn", "d", &"x".repeat(900)]).status, 0);
+    assert!(w.of("run")[3][5].starts_with("Your task is written in the file"), "{:?}", w.of("run")[3]);
+    assert_eq!(agent(&w, &["spawn", "e", "short brief"]).status, 0);
+    assert!(w.of("run")[4][5].starts_with("short brief"), "{:?}", w.of("run")[4]);
+    assert!(!std::path::Path::new(&format!("{state}/herdr-tools/briefs/e.md")).exists());
+    // Both an argument and a file is ambiguous; a missing file is an error.
+    assert_eq!(agent(&w, &["spawn", "g", "x", "--brief-file", f.to_str().unwrap()]).status, 2);
+    assert_eq!(agent(&w, &["spawn", "h", "--brief-file", "/nonexistent/zz"]).status, 2);
+}
+
+#[test]
+fn close_removes_the_brief_file() {
+    let w = w();
+    let state = w.env["XDG_STATE_HOME"].clone();
+    let kept = format!("{state}/herdr-tools/briefs/worker.md");
+    std::fs::create_dir_all(format!("{state}/herdr-tools/briefs")).unwrap();
+    std::fs::write(&kept, "old").unwrap();
+    assert_eq!(agent(&w, &["close", "worker"]).status, 0);
+    assert!(!std::path::Path::new(&kept).exists());
+}
+
+fn copilot_run(w: &World, extra: &[&str]) -> Vec<String> {
+    let mut a = vec!["spawn", "cp", "do it"];
+    a.extend_from_slice(extra);
+    let o = agent(w, &a);
+    assert_eq!(o.status, 0, "{extra:?}: {}{}", o.stdout, o.stderr);
+    w.of("run").pop().unwrap()
+}
+
+#[test]
+fn copilot_gets_its_prompt_as_dash_i_and_starts_in_autopilot_with_model_auto() {
+    let w = w();
+    let r = copilot_run(&w, &["--", "copilot"]);
+    assert_eq!(
+        &r[..9],
+        &v(&["--bg", "--name", "cp", "--", "copilot", "--model", "auto", "--autopilot", "-i"])[..9],
+        "{r:?}"
+    );
+    assert!(r[9].starts_with("do it"), "{r:?}");
+    assert!(!r.iter().any(|a| a.contains("allow-tool") || a.contains("deny-tool") || a.contains("credits")), "{r:?}");
+}
+
+#[test]
+fn copilot_defaults_are_replaced_by_the_options_the_callers_flags_or_dropped() {
+    let w = w();
+    let r = copilot_run(&w, &["--model", "gpt-x", "--allow", "shell(git:*)", "--deny", "shell(rm:*)", "--", "copilot"]);
+    assert_eq!(
+        &r[4..11],
+        &v(&[
+            "copilot",
+            "--model",
+            "gpt-x",
+            "--autopilot",
+            "--allow-tool=shell(git:*)",
+            "--deny-tool=shell(rm:*)",
+            "-i"
+        ])[..],
+        "{r:?}"
+    );
+    // The caller's own copilot flags after `--` win: their model, and no autopilot when they pick a mode themselves.
+    let r = copilot_run(&w, &["--", "copilot", "--model", "foo", "--yolo"]);
+    assert_eq!(&r[4..9], &v(&["copilot", "--model", "foo", "--yolo", "-i"])[..], "{r:?}");
+    let r = copilot_run(&w, &["--", "copilot", "--mode", "plan"]);
+    assert_eq!(&r[4..10], &v(&["copilot", "--model", "auto", "--mode", "plan", "-i"])[..], "{r:?}");
+    // --no-defaults starts clean.
+    let r = copilot_run(&w, &["--no-defaults", "--", "copilot"]);
+    assert_eq!(&r[4..6], &v(&["copilot", "-i"])[..], "{r:?}");
+    // Misuse.
+    for args in [
+        vec!["spawn", "x", "b", "--approve", "bogus", "--", "copilot"],
+        vec!["spawn", "x", "b", "--approve", "all", "--no-defaults", "--", "copilot"],
+        vec!["spawn", "x", "b", "--approve", "all", "--", "copilot", "--yolo"],
+        vec!["spawn", "x", "b", "--model", "m"],
+        vec!["spawn", "x", "b", "--allow", "write"],
+        vec!["spawn", "x", "b", "--approve", "smart"],
+        vec!["spawn", "x", "b", "--no-defaults"],
+    ] {
+        let o = agent(&w, &args);
+        assert_eq!(o.status, 2, "{args:?}: {}", o.stdout);
+    }
+}
+
+fn settle_run(w: &World, args: &[&str], screen: &str, turn: u64) -> Out {
+    let row = json!({"address": "t8", "name": "cpx", "parent": "t9", "state": "live", "status": "idle", "turn": turn});
+    // `hc ls` is empty for the duplicate-name check, then shows the new child.
+    w.set(json!({"ls_seq": [{"terminals": []}, {"terminals": [row]}], "read": screen}));
+    let _ = std::fs::remove_file(format!("{}.lsn", w.conf_file.display()));
+    let mut a = vec!["agent", "spawn", "cpx", "do it"];
+    a.extend_from_slice(args);
+    w.run(&a, "", &[("HERDR_AGENT_SETTLE_S", "1")])
+}
+
+const AUTOPILOT_DIALOG: &str =
+    " Enable autopilot mode\n 1. Use Allow All for this session\n 2. Use Assisted Permissions for this session\n";
+const TRUST_DIALOG: &str = " Do you trust the files in this folder?\n 1. Yes\n";
+
+#[test]
+fn the_autopilot_dialog_is_answered_with_the_chosen_approval() {
+    let w = w();
+    // Default: smart approve is the second choice. The child stays idle at turn 0 here (the stub never starts it).
+    let _ = settle_run(&w, &["--", "copilot"], AUTOPILOT_DIALOG, 0);
+    assert_eq!(w.of("keys"), vec![v(&["t8", "down", "enter"])], "{:?}", w.calls());
+    let w = self::w();
+    let _ = settle_run(&w, &["--approve", "all", "--", "copilot"], AUTOPILOT_DIALOG, 0);
+    assert_eq!(w.of("keys"), vec![v(&["t8", "enter"])]);
+    let w = self::w();
+    let _ = settle_run(&w, &["--approve", "manual", "--", "copilot"], AUTOPILOT_DIALOG, 0);
+    assert_eq!(w.of("keys"), vec![v(&["t8", "down", "down", "enter"])]);
+    // Nothing is pressed without the dialog on screen, with the trust dialog up, with no autopilot, or once started.
+    for (args, screen, turn) in [
+        (vec!["--", "copilot"], "some other screen", 0),
+        (vec!["--", "copilot"], TRUST_DIALOG, 0),
+        (vec!["--no-defaults", "--", "copilot"], AUTOPILOT_DIALOG, 0),
+        (vec!["--", "copilot"], AUTOPILOT_DIALOG, 2),
+    ] {
+        let w = self::w();
+        let _ = settle_run(&w, &args, screen, turn);
+        assert!(w.of("keys").is_empty(), "{args:?} {screen:?}: {:?}", w.of("keys"));
+    }
+}
+
+#[test]
+fn a_child_stuck_at_turn_zero_says_which_dialog_and_a_started_one_is_not_reported() {
+    let w = w();
+    let o = settle_run(&w, &["--", "copilot"], TRUST_DIALOG, 0);
+    assert_eq!(o.status, 3, "{}", o.stdout);
+    assert!(o.stdout.contains("folder-trust dialog, which a person has to answer"), "{}", o.stdout);
+    assert!(o.stdout.contains("agent read cpx") && o.stdout.contains("choose Assisted Permissions"), "{}", o.stdout);
+    let o = settle_run(&w, &["--", "copilot"], "something else", 0);
+    assert_eq!(o.status, 3);
+    assert!(o.stdout.contains("probably waiting on a startup dialog"), "{}", o.stdout);
+    let o = settle_run(&w, &["--", "copilot"], "", 1);
+    assert_eq!(o.status, 0, "{}", o.stdout);
+    assert!(o.stdout.starts_with("started child cpx."), "{}", o.stdout);
+    // A child that cannot be found in hc ls yet is not reported as stuck.
+    w.set(json!({"ls_seq": [{"terminals": []}]}));
+    let o = w.run(&["agent", "spawn", "gone-cp", "x", "--", "copilot"], "", &[("HERDR_AGENT_SETTLE_S", "1")]);
+    assert_eq!(o.status, 0, "{}", o.stdout);
+}
+
+#[test]
+fn a_child_at_turn_zero_cannot_be_told_and_wait_says_it_has_not_started() {
+    let w = w();
+    let o = agent(&w, &["tell", "fresh", "hi"]);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("has not started its first turn"), "{}", o.stderr);
+    assert!(w.of("send").is_empty());
+    w.set(json!({"wait": {"ended": true}}));
+    let o = agent(&w, &["wait", "fresh"]);
+    assert_eq!(o.status, 3, "{}", o.stdout);
+    assert!(o.stdout.contains("has not started its first turn"), "{}", o.stdout);
+    // The same idle status after real turns is a finished child.
+    let o = agent(&w, &["wait", "busy"]);
+    assert_eq!(o.status, 0, "{}", o.stdout);
+}
+
+#[test]
+fn spawn_misuse_is_refused_with_a_hint() {
+    let w = w();
+    for (args, hint) in [
+        (vec!["spawn", "worker", "x"], "pick another name"),
+        (vec!["spawn", "Bad Name", "x"], "not a valid name"),
+        (vec!["spawn", "-h2", "x"], "not a valid name"),
+        (vec!["spawn", "parent", "x"], "not a valid name"),
+        (vec!["spawn", "x", "two", "words"], "ONE quoted argument"),
+        (vec!["spawn", "x", "--cwd", "--ask", "q", "b"], "--cwd needs a value"),
+        (vec!["spawn", "x", "b", "--bogus"], "unknown option"),
+        (vec!["spawn", "x", "   "], "brief is empty"),
+        (vec!["spawn", "x"], "spawn needs a brief"),
+        (vec!["spawn", "x", "--fix it"], "must go in --brief-file"),
+    ] {
+        let o = agent(&w, &args);
+        assert_eq!(o.status, 2, "{args:?}");
+        assert!(o.stderr.contains(hint), "{args:?}: {}", o.stderr);
+    }
+    // No brief and a terminal on stdin cannot be tested here (stdin is a pipe): a closed pipe is an empty brief.
+    assert!(w.of("run").is_empty());
+}
+
+#[test]
+fn a_name_clash_from_hc_says_pick_another() {
+    let w = w();
+    w.set(json!({"fail": {"run": true}, "err": {"run": "{\"error\":{\"message\":\"name \\\"fixer\\\" is not unique among live terminals\"}}"}}));
+    let o = agent(&w, &["spawn", "fixer", "x"]);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("pick another name"), "{}", o.stderr);
+}
+
+// read, ls, close, wait
+
+#[test]
+fn ls_lists_my_children_with_plain_statuses() {
+    let w = w();
+    let o = agent(&w, &["ls"]);
+    assert_eq!(o.status, 0);
+    assert_eq!(
+        o.stdout,
+        "worker\tidle\nt6\tworking\ngone\texited\nbooting\tstarting\nstuck\tblocked\nfresh\tnot started\nbusy\tidle\n"
+    );
+    assert_eq!(agent(&w, &["ls", "extra"]).status, 2);
+}
+
+#[test]
+fn read_a_child_only_with_history() {
+    let w = w();
+    w.set(json!({"read": "screen text"}));
+    let o = agent(&w, &["read", "worker"]);
+    assert_eq!((o.status, o.stdout.as_str()), (0, "screen text\n"));
+    assert_eq!(w.of("read"), vec![v(&["t5", "--lines", "200"])]);
+    assert_eq!(agent(&w, &["read", "other"]).status, 2);
+    assert_eq!(agent(&w, &["read", "worker", "extra"]).status, 2);
+    assert_eq!(w.of("read").len(), 1);
+}
+
+#[test]
+fn close_kills_a_live_child_and_removes_it_and_refuses_others() {
+    let w = w();
+    assert_eq!(agent(&w, &["close", "worker"]).stdout, "closed worker\n");
+    assert_eq!(w.of("kill"), vec![v(&["t5"])]);
+    assert_eq!(w.of("rm"), vec![v(&["t5"])]);
+    // An already finished child is only removed.
+    assert_eq!(agent(&w, &["close", "gone"]).status, 0);
+    assert_eq!(w.of("kill").len(), 1);
+    assert_eq!(w.of("rm").len(), 2);
+    assert_eq!(agent(&w, &["close", "other"]).status, 2);
+    assert_eq!(w.of("rm").len(), 2);
+}
+
+#[test]
+fn wait_outcomes() {
+    let w = w();
+    w.set(json!({"wait": {"ended": true, "reason": "status", "terminal": "t5"}}));
+    let o = agent(&w, &["wait", "worker"]);
+    assert_eq!((o.status, o.stdout.contains("worker finished")), (0, true), "{}{}", o.stdout, o.stderr);
+    assert_eq!(w.of("wait"), vec![v(&["t5", "--timeout", "110", "--json"])]);
+    // Timeout: hc says not ended and the child is still working.
+    w.set(json!({"wait": {"ended": false, "reason": "timeout", "terminal": "t6"}}));
+    let o = agent(&w, &["wait", "t6", "--timeout", "7"]);
+    assert_eq!(o.status, 3);
+    assert!(o.stdout.contains("still working after 7 s"), "{}", o.stdout);
+    assert_eq!(w.of("wait")[1], v(&["t6", "--timeout", "7", "--json"]));
+    // Blocked and exited children return at once with their own exit codes.
+    w.set(json!({"wait": {"ended": true}}));
+    let o = agent(&w, &["wait", "stuck"]);
+    assert_eq!(o.status, 4);
+    assert!(o.stdout.contains("needs a person"), "{}", o.stdout);
+    let o = agent(&w, &["wait", "gone"]);
+    assert_eq!((o.status, o.stdout.as_str()), (5, "gone exited\n"));
+    assert_eq!(w.of("wait").len(), 3, "no hc wait for an exited child");
+}
+
+#[test]
+fn wait_unknown_child_and_any_child() {
+    let w = w();
+    let o = agent(&w, &["wait", "wrker"]);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("not a child"), "{}", o.stderr);
+    w.set(json!({"wait": {"ended": true, "reason": "children"}}));
+    let o = agent(&w, &["wait"]);
+    assert_eq!(o.status, 0);
+    assert!(o.stdout.contains("worker\tidle"), "{}", o.stdout);
+    assert_eq!(w.of("wait"), vec![v(&["--children", "any", "--timeout", "110", "--json"])]);
+}
+
+#[test]
+fn every_verb_answers_help() {
+    let w = w();
+    for verb in ["spawn", "tell", "read", "ls", "wait", "close"] {
+        let o = agent(&w, &[verb, "--help"]);
+        assert_eq!(o.status, 0, "{verb}");
+        assert!(o.stdout.contains("usage: herdr-tools agent"), "{verb}: {}", o.stdout);
+    }
+    assert!(w.calls().is_empty(), "help needs no hc");
+}
+
+#[test]
+fn wait_woken_early_while_the_child_still_works_is_not_finished() {
+    let w = w();
+    // hc wait also ends when a message arrives for the caller: t6 is still working.
+    w.set(json!({"wait": {"ended": true, "reason": "message", "terminal": "t6"}}));
+    let o = agent(&w, &["wait", "t6"]);
+    assert_eq!(o.status, 3, "{}", o.stdout);
+    assert!(o.stdout.contains("still working") && !o.stdout.contains("finished"), "{}", o.stdout);
+    let o = agent(&w, &["wait", "booting"]);
+    assert_eq!(o.status, 3, "{}", o.stdout);
+    assert!(o.stdout.contains("still starting"), "{}", o.stdout);
+}
+
+#[test]
+fn wait_timeout_is_capped_and_no_children_says_so() {
+    let w = w();
+    let o = agent(&w, &["wait", "worker", "--timeout", "18446744073709551600"]);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("at most 86400"), "{}", o.stderr);
+    w.set(json!({"ls": {"terminals": []}, "wait": {"ended": true}}));
+    let o = agent(&w, &["wait"]);
+    assert_eq!((o.status, o.stdout.as_str()), (0, "no children\n"));
+}
+
+#[test]
+fn spawn_says_so_when_hc_did_not_deliver_the_brief() {
+    let w = w();
+    w.set(json!({"run": {"address": "t8", "first_message": {"sent": false, "reason": "child not ready"}}}));
+    let o = agent(&w, &["spawn", "late", "do it"]);
+    assert_eq!(o.status, 3, "{}", o.stdout);
+    assert!(o.stdout.contains("brief was NOT delivered: it never reported ready"), "{}", o.stdout);
+    assert!(!o.stdout.contains("child not ready") && !o.stdout.contains("hc send"), "{}", o.stdout);
+    assert!(o.stdout.contains("agent tell late"), "{}", o.stdout);
+    w.set(json!({"run": {"address": "t8", "first_message": {"sent": true}}}));
+    assert_eq!(agent(&w, &["spawn", "ok1", "do it"]).status, 0);
+}

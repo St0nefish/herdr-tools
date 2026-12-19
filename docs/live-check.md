@@ -42,7 +42,7 @@ hc send lc-cp 'Run `sleep 20` in async (background) mode, then reply "done". Do 
 hc get lc-cp --json | jq -r .labels.bg      # one shell task
 ```
 
-About 25 s later the label is gone and `/tmp/lc-parent.log` has exactly one `finished with nothing left running` line
+About 25 s later the label is gone and `/tmp/lc-parent.log` has exactly one `ended its turn with nothing left running` line
 from `lc-cp`, none earlier. Pick a model your account has (`--model`, or `/model` typed with `hc keys`); a slash command
 sent with `hc send` arrives wrapped in `<hc from=...>` and is not a command.
 

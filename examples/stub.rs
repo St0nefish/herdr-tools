@@ -6,6 +6,9 @@
 // Behaviour comes from the JSON file $STUB_CONF, re-read on every call:
 //   hc:   get:   {"<addr>": <object | raw string | null (fails)>, "*": default}
 //         ls:    <object | raw string>   (absent: `hc ls` fails)
+//         ls_seq: [<object>, ...]        (answers `hc ls` one per call, the last repeats; $STUB_CONF.lsn counts)
+//         wait, read, run: <object | raw string> printed by `hc wait` / `hc read` / `hc run` (absent: nothing)
+//         err:   {"run": "text"}         (stderr text when that subcommand is made to fail)
 //         fail:  {"send": true, ...}     (that subcommand exits 1)
 //         hang:  {"send": true, ...}     (that subcommand hangs: writes its pid to $STUB_CONF.hang.pid, exits after
 //                                         hang_max_s, default 30 s, so a caller that fails to kill it leaves no straggler)
@@ -87,6 +90,9 @@ fn hc(args: &[String]) -> i32 {
         std::thread::sleep(Duration::from_millis(d["ms"].as_u64().unwrap_or(0)));
     }
     if conf["fail"][&cmd] == json!(true) {
+        if let Some(m) = conf["err"][&cmd].as_str() {
+            eprintln!("{m}");
+        }
         return 1;
     }
     let store = conf["store"] == json!(true);
@@ -113,6 +119,20 @@ fn hc(args: &[String]) -> i32 {
                     out(&o.to_string());
                 }
             }
+        }
+        // wait / read: print the configured answer (`wait`: an object or raw string; `read`: text).
+        "wait" | "read" | "run" => match &conf[cmd.as_str()] {
+            Value::Null => {}
+            Value::String(t) => out(t),
+            v => out(&v.to_string()),
+        },
+        // ls_seq: [answer, answer, ...] one per call (the last repeats), for tests that need `hc ls` to change over time.
+        "ls" if conf["ls_seq"].is_array() => {
+            let counter = format!("{}.lsn", env("STUB_CONF"));
+            let n: usize = fs::read_to_string(&counter).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+            let _ = fs::write(&counter, (n + 1).to_string());
+            let seq = conf["ls_seq"].as_array().unwrap();
+            out(&seq[n.min(seq.len() - 1)].to_string());
         }
         "ls" => match &conf["ls"] {
             Value::Null => return 1,

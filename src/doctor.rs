@@ -550,6 +550,15 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
             } else {
                 parts.push(format!("one extension in {ds}"));
             }
+            // The agent skill: a copy under <pi agent dir>/skills, put there by `herdr-tools install` (the pi package route does not carry it).
+            let skill = Path::new(&pi_dir(ctx)).join("skills").join("agent").join("SKILL.md");
+            if ctx.tool("pi").is_some() && !skill.exists() {
+                status = "warn";
+                parts.push(format!("the pi skill is not at {}", skill.display()));
+                if fix.is_empty() {
+                    fix = "herdr-tools install --only pi-skill --yes".into();
+                }
+            }
             if ctx.tool("pi").is_some() {
                 let r = ctx.run("pi", &["--version"], 10000);
                 match parse_version(&format!("{}{}", r.stdout, r.stderr)) {

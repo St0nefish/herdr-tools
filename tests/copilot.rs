@@ -113,7 +113,7 @@ fn real_bg_shell_plus_a_subagent_label_while_the_shell_runs_cleared_after_one_al
     assert!(stops[0].sends.is_empty(), "no alert while the shell runs");
     assert_eq!(stops[1].labels, vec![String::new()], "label removed once the shell finished");
     assert_eq!(stops[1].sends.len(), 1, "one alert after the real end");
-    assert_eq!(stops[1].sends[0][1], "finished with nothing left running. Result: hc read t9 (name: cp-child)");
+    assert_eq!(stops[1].sends[0][1], "Child cp-child ended its turn with nothing left running (it finished, or is waiting for your reply). More: herdr-tools agent read cp-child. Reply: herdr-tools agent tell cp-child \"<text>\"");
     let sub_stop = log.iter().find(|x| x.event == "agentStop" && x.sub).unwrap();
     assert!(sub_stop.labels.is_empty(), "a subagent's own agentStop is ignored");
     assert!(sub_stop.sends.is_empty());
@@ -495,6 +495,131 @@ fn detached_the_hook_returns_at_once_the_alert_still_arrives_rc4() {
     sleep_ms(1600); // let the detached worker finish before the world is removed
 }
 
+fn events(c: &Cp, lines: &[Value]) -> String {
+    let f = c.w.root.join("events.jsonl");
+    let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    fs::write(&f, body).unwrap();
+    f.display().to_string()
+}
+
+fn msg(phase: Option<&str>, content: &str) -> Value {
+    let mut d = json!({"messageId": "m", "content": content});
+    if let Some(p) = phase {
+        d["phase"] = json!(p);
+    }
+    json!({"type": "assistant.message", "data": d, "id": "e", "timestamp": "2026-01-01T00:00:00Z"})
+}
+
+fn stop_with(c: &Cp, transcript: &str) {
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev("agentStop", &c.main(json!({"transcriptPath": transcript, "stopReason": "end_turn"})), &[]);
+}
+
+#[test]
+fn the_alert_quotes_the_final_answer_from_the_transcript() {
+    let c = Cp::new();
+    let t = events(
+        &c,
+        &[
+            json!({"type": "user.message", "data": {"content": "go"}}),
+            msg(Some("commentary"), "working on it"),
+            msg(Some("final_answer"), "All done: 3 files changed."),
+            json!({"type": "session.idle", "data": {}}),
+        ],
+    );
+    stop_with(&c, &t);
+    let s = c.sends();
+    assert_eq!(s.len(), 1);
+    assert!(s[0][1].contains("\"All done: 3 files changed.\" More: herdr-tools agent read cp-child"), "{:?}", s[0]);
+    assert!(!s[0][1].contains("working on it"));
+}
+
+#[test]
+fn a_long_final_answer_is_cut_at_1500() {
+    let c = Cp::new();
+    let t = events(&c, &[msg(Some("final_answer"), &"x".repeat(1600))]);
+    stop_with(&c, &t);
+    let m = c.sends()[0][1].clone();
+    assert!(m.contains(&format!("\"{}\" [cut]", "x".repeat(1500))), "{m}");
+}
+
+#[test]
+fn without_a_final_answer_the_last_assistant_message_is_quoted() {
+    let c = Cp::new();
+    let t = events(
+        &c,
+        &[msg(None, "first"), msg(Some("commentary"), "second"), json!({"type": "tool.execution_complete"})],
+    );
+    stop_with(&c, &t);
+    let m = c.sends()[0][1].clone();
+    assert!(m.contains("\"second\""), "{m}");
+}
+
+#[test]
+fn an_answer_from_an_earlier_turn_is_not_quoted() {
+    let c = Cp::new();
+    let t = events(
+        &c,
+        &[
+            json!({"type": "user.message", "data": {"content": "first"}}),
+            msg(Some("final_answer"), "old answer"),
+            json!({"type": "user.message", "data": {"content": "second"}}),
+        ],
+    );
+    stop_with(&c, &t);
+    let m = c.sends()[0][1].clone();
+    assert!(!m.contains("old answer") && !m.contains("Its last message"), "{m}");
+}
+
+#[test]
+fn a_transcript_written_after_the_hook_returned_is_still_quoted() {
+    // Copilot flushes events.jsonl in batches after the agentStop hook has returned (seen live): the alert waits for it.
+    let c = Cp::new();
+    let t = events(&c, &[json!({"type": "user.message", "data": {"content": "go"}})]);
+    let (path, line) = (t.clone(), format!("{}\n", msg(Some("final_answer"), "late pong")));
+    let h = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        use std::io::Write;
+        fs::OpenOptions::new().append(true).open(path).unwrap().write_all(line.as_bytes()).unwrap();
+    });
+    stop_with(&c, &t);
+    h.join().unwrap();
+    let m = c.sends()[0][1].clone();
+    assert!(m.contains("\"late pong\""), "{m}");
+}
+
+#[test]
+fn a_missing_or_garbage_transcript_gives_an_alert_without_a_quote() {
+    let c = Cp::new();
+    stop_with(&c, &c.w.root.join("nope.jsonl").display().to_string());
+    let m = c.sends()[0][1].clone();
+    assert!(!m.contains("Its last message"), "{m}");
+    assert!(
+        m.starts_with(
+            "Child cp-child ended its turn with nothing left running (it finished, or is waiting for your reply)."
+        ),
+        "{m}"
+    );
+    let c = Cp::new();
+    let f = c.w.root.join("garbage.jsonl");
+    fs::write(&f, "not json\n{\"type\":\n\u{0}\u{1}\n").unwrap();
+    stop_with(&c, &f.display().to_string());
+    assert!(!c.sends()[0][1].contains("Its last message"));
+}
+
+#[test]
+fn a_turn_that_ran_agent_tell_parent_still_sends_the_final_alert() {
+    let c = Cp::new();
+    c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
+    c.ev(
+        "postToolUse",
+        &c.main(json!({"toolName": "bash", "toolArgs": {"command": "herdr-tools agent tell parent hi"}, "toolResult": "{}"})),
+        &[],
+    );
+    c.ev("agentStop", &c.main(json!({})), &[]);
+    assert_eq!(c.sends().len(), 1, "a mid-turn note must not cancel the final report");
+}
+
 // alert worker
 
 #[test]
@@ -548,4 +673,52 @@ fn capture_appends_every_payload_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(fs::metadata(&cap).unwrap().permissions().mode() & 0o777, 0o600);
     }
+}
+
+// blocked alert (permissionRequest, and preToolUse for ask_user): what a person is being asked, typed into the parent
+
+fn blocked(c: &Cp, event: &str, payload: Value) {
+    c.ev(event, &payload, &[]);
+}
+
+#[test]
+fn a_permission_request_tells_the_parent_the_tool_and_command() {
+    let c = Cp::new();
+    blocked(
+        &c,
+        "permissionRequest",
+        c.main(json!({"hookName": "permissionRequest", "toolName": "bash", "toolInput": {"command": "touch /tmp/x"}, "permissionSuggestions": []})),
+    );
+    let s = c.sends();
+    assert_eq!(s.len(), 1, "{s:?}");
+    assert_eq!(s[0][0], "t2k");
+    assert!(
+        s[0][1].starts_with("Child cp-child is blocked and needs a person: it asks permission to use bash: touch /tmp/x. (That is what it asks"),
+        "{:?}",
+        s[0]
+    );
+}
+
+#[test]
+fn ask_user_tells_the_parent_the_question_and_choices_and_other_tools_are_ignored() {
+    let c = Cp::new();
+    let args = json!({"message": "Which \"color\"?", "requestedSchema": {"properties": {"color": {"type": "string", "enum": ["Red", "Blue"]}}}});
+    blocked(&c, "preToolUse", c.main(json!({"toolName": "ask_user", "toolArgs": args})));
+    blocked(&c, "preToolUse", c.main(json!({"toolName": "bash", "toolArgs": {"command": "ls"}})));
+    // Another tool whose arguments also carry a `message` is not a question for a person.
+    blocked(&c, "preToolUse", c.main(json!({"toolName": "report_progress", "toolArgs": {"message": "50% done"}})));
+    let s = c.sends();
+    assert_eq!(s.len(), 1, "{s:?}");
+    assert!(s[0][1].contains("it asks: \"Which 'color'?\" Options: Red | Blue. (That is"), "{:?}", s[0]);
+}
+
+#[test]
+fn the_blocked_hooks_stay_silent_without_a_parent_or_when_opted_out() {
+    let c = Cp::new();
+    let p = c.main(json!({"toolName": "bash", "toolInput": {"command": "ls"}}));
+    c.ev("permissionRequest", &p, &[("HERDR_NO_CHILD_ALERT", "1")]);
+    assert!(c.sends().is_empty());
+    c.w.set(json!({"get": {"t9": {"name": "cp-child"}, "*": {}}}));
+    c.ev("permissionRequest", &p, &[]);
+    assert!(c.sends().is_empty());
 }

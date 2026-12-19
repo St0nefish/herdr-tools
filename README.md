@@ -16,7 +16,7 @@ Python, no bash, no jq). The plugins only tell the agent to run it.
 | `agents-bg/` | Herdr mod (JavaScript, runs inside Herdr): the Agents sidebar plus background work under each agent |
 | `picker-names/` | Herdr mod: the ctrl-p "go to a tab" popup, with rows named like the tab bar |
 
-The mods and the pi extension are built into the binary, so `herdr-tools install` can put them in place without a clone.
+The mods, the pi extension and the pi skill are built into the binary, so `herdr-tools install` can put them in place without a clone.
 
 ## Quick start
 
@@ -148,7 +148,7 @@ Or by hand: `claude plugin marketplace add St0nefish/herdr-tools --scope user` a
 ### pi
 
 ```bash
-herdr-tools install --only pi-extension --yes    # or, from a clone: pi install "$PWD"
+herdr-tools install --only pi-extension,pi-skill --yes    # or, from a clone: pi install "$PWD"
 ```
 
 Details: `pi/README.md`.
@@ -223,7 +223,7 @@ herdr-tools uninstall --yes     # removes exactly what the installer recorded, n
 ```
 
 It runs the plugin CLIs' own uninstall, deletes the mod files it copied (a file you changed since is kept unless
-`--force`), takes out the `ctrl-p` binding only if it is still the one it added, removes the pi extension if it is still
+`--force`), takes out the `ctrl-p` binding only if it is still the one it added, removes the pi extension and skill if still
 its copy, and stops the watcher if it started it. Then delete the binary itself (`~/.local/bin/herdr-tools`,
 `%LOCALAPPDATA%\herdr-tools\bin`, or `cargo uninstall herdr-tools`) and, on Windows, its Path entry if you added one.
 
@@ -297,7 +297,7 @@ version:
 6.  While it waits:  hc get <its terminal> --json     (labels.bg lists one shell?)
 7.  After it is done: hc get <its terminal> --json    (labels.bg gone?)
 8.  Start it as a child of another agent session (hc run --bg <agent> from inside one): the parent gets one
-    "finished with nothing left running" line when the child is done? Does any console window flash up?
+    "ended its turn with nothing left running" line when the child is done? Does any console window flash up?
 9.  herdr-tools watch start; herdr-tools watch status; herdr-tools watch stop
 10. herdr-tools uninstall --yes
 ```

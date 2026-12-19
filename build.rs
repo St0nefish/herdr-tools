@@ -11,6 +11,7 @@ const ROOTS: &[&str] = &[
     "picker-names/upstream",
     "picker-names/keys.json",
     "pi/herdr-tools.ts",
+    "pi/skills/agent/SKILL.md",
 ];
 
 fn is_generated(rel: &str) -> bool {

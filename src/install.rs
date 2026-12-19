@@ -1285,6 +1285,136 @@ fn plan_pi(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
     out
 }
 
+// The `agent` skill for pi: <pi agent dir>/skills/agent/SKILL.md (pi's documented user skills folder), a plain copy.
+const PI_SKILL_SRC: &str = "pi/skills/agent/SKILL.md";
+
+fn pi_skill_dst(ctx: &Ctx) -> PathBuf {
+    PathBuf::from(pi_dir(ctx)).join("skills").join("agent").join("SKILL.md")
+}
+
+fn plan_pi_skill(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
+    let id = "pi-skill";
+    let mut out = Plan::default();
+    let Some(src) = ctx.source.file(PI_SKILL_SRC) else {
+        out.results.push(res(id, "error", format!("{} is missing", ctx.source.show(PI_SKILL_SRC))));
+        return out;
+    };
+    let dst = pi_skill_dst(ctx);
+    let dst_s = dst.display().to_string();
+    let mine = comp(rec, id).cloned();
+    let st = fs::symlink_metadata(&dst).ok();
+    let src_hash = sha256_hex(&src);
+    if uninstall {
+        let Some(mine) = mine else {
+            let msg = if st.is_none() {
+                "not installed".into()
+            } else {
+                format!("{dst_s} was not installed by this tool (no record); not touched")
+            };
+            out.results.push(res(id, "skipped", msg));
+            return out;
+        };
+        let want = mine.get("sha256").and_then(Value::as_str).unwrap_or("").to_string();
+        out.steps.push(step(
+            id,
+            format!("remove {dst_s} (only if it is still the copy this tool made)"),
+            move |_c, rec, o| {
+                match fs::symlink_metadata(&dst) {
+                    Err(_) => {
+                        rec.components.shift_remove(id);
+                    }
+                    Ok(m) if m.is_file() && (file_hash(&dst).as_deref() == Some(want.as_str()) || o.force) => {
+                        let _ = fs::remove_file(&dst);
+                        if let Some(d) = dst.parent() {
+                            let _ = fs::remove_dir(d); // only when empty
+                        }
+                        rec.components.shift_remove(id);
+                    }
+                    Ok(_) => {
+                        return vec![res(
+                            id,
+                            "ok",
+                            format!("{} was changed since install; kept (--force removes it)", dst.display()),
+                        )]
+                    }
+                }
+                vec![res(id, "ok", format!("removed {}", dst.display()))]
+            },
+        ));
+        return out;
+    }
+    let copy = |why: &str| {
+        let (dst, src, src_hash, replace) =
+            (dst.clone(), src.clone(), src_hash.clone(), st.as_ref().is_some_and(|m| !m.is_file()));
+        step(id, format!("copy {} -> {} ({why})", ctx.source.show(PI_SKILL_SRC), dst.display()), move |_c, rec, _o| {
+            let r = (|| {
+                if let Some(d) = dst.parent() {
+                    fs::create_dir_all(d)?;
+                }
+                if replace {
+                    fs::remove_file(&dst)?;
+                }
+                write_atomic(&dst, &src, 0o644)
+            })();
+            if let Err(e) = r {
+                return vec![res(id, "error", format!("copy failed: {e}"))];
+            }
+            rec.components
+                .insert(id.into(), json!({"at": now_iso(), "path": dst.display().to_string(), "sha256": src_hash}));
+            vec![res(id, "ok", format!("copied to {}; /reload in a running pi", dst.display()))]
+        })
+    };
+    let Some(m) = &st else {
+        out.steps.push(copy("new"));
+        return out;
+    };
+    if !m.is_file() {
+        if o.force {
+            out.steps.push(copy("--force"));
+        } else {
+            out.results.push(res(
+                id,
+                "conflict",
+                format!("{dst_s} is not a regular file; not touched (--force replaces it)"),
+            ));
+        }
+        return out;
+    }
+    let have = file_hash(&dst);
+    if have.as_deref() == Some(src_hash.as_str()) {
+        out.results.push(res(id, "up-to-date", format!("{dst_s} is already up to date")));
+        if mine.as_ref().and_then(|m| m.get("sha256")).and_then(Value::as_str) != Some(src_hash.as_str()) {
+            let (dst_s2, h) = (dst_s.clone(), src_hash.clone());
+            out.steps.push(step(
+                id,
+                format!("record the identical copy at {dst_s} as installed"),
+                move |_c, rec, _o| {
+                    rec.components
+                        .insert(id.into(), json!({"at": now_iso(), "path": dst_s2, "sha256": h, "adopted": true}));
+                    vec![]
+                },
+            ));
+        }
+        return out;
+    }
+    let stale =
+        mine.is_some() && have.as_deref() == mine.as_ref().and_then(|m| m.get("sha256")).and_then(Value::as_str);
+    if stale && (o.update || o.force) {
+        out.steps.push(copy("update"));
+    } else if stale {
+        out.results.push(res(id, "skipped", format!("update available for {dst_s}; re-run with --update")));
+    } else if o.force {
+        out.steps.push(copy("--force"));
+    } else {
+        out.results.push(res(
+            id,
+            "conflict",
+            format!("{dst_s} differs from the repo copy and was not installed by this tool (or was edited); not touched (--force replaces it)"),
+        ));
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Watcher.
 
@@ -1413,6 +1543,17 @@ fn live_state(ctx: &Ctx, id: &str, app: Option<&AppHome>, source: &str, rec: &Re
             k => format!("{k:?}").to_ascii_lowercase(),
         };
         return wrap(Some(st.kind != PiKind::Absent), st.dst.display().to_string(), detail);
+    }
+    if id == "pi-skill" {
+        let dst = pi_skill_dst(ctx);
+        let src = ctx.source.file(PI_SKILL_SRC).map(|s| sha256_hex(&s));
+        let have = file_hash(&dst);
+        let detail = match (&have, &src) {
+            (None, _) => String::new(),
+            (Some(h), Some(s)) if h == s => "matches the repo".into(),
+            _ => "differs from the repo".into(),
+        };
+        return wrap(Some(fs::symlink_metadata(&dst).is_ok()), dst.display().to_string(), detail);
     }
     let running = if ctx.tool("hc").is_some() { Some(watch_cmd(ctx, "status").0 == 0) } else { None };
     wrap(
@@ -1557,6 +1698,7 @@ pub fn main(argv: &[String], env: Env) -> i32 {
         let p = match id {
             "claude-plugin" | "copilot-plugin" => plan_plugin(&ctx, id, &o, &rec, &source, uninstall),
             "pi-extension" => plan_pi(&ctx, &o, &rec, uninstall),
+            "pi-skill" => plan_pi_skill(&ctx, &o, &rec, uninstall),
             "watcher" => plan_watcher(&ctx, &o, &rec, uninstall),
             _ => plan_mod(&ctx, id, &o, &rec, app.as_ref(), uninstall),
         };

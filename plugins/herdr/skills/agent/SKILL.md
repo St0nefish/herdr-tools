@@ -1,0 +1,57 @@
+---
+name: agent
+description: Hand work to a child agent session and talk to your parent or children by name with `herdr-tools agent`, never by terminal address and never with raw `hc`. Use when you need to delegate a task to another agent, report to the session that started you, or check on, message or close the sessions you started.
+---
+
+# Working with other agent sessions
+
+Use `herdr-tools agent` for all of this. Do not use `hc`, and never write a terminal address (like `t7`) anywhere: you
+name things, and the tool finds the session. It refuses any target that is not your parent or one of your children.
+
+## If you started the work (you are the parent)
+
+1. Start a child. Give it the whole task in the brief; it has none of your context.
+
+   ```sh
+   herdr-tools agent spawn fixer "Fix the failing test in src/x.rs. Do not edit other files." --cwd /path/to/repo
+   ```
+
+   - `fixer` is its name: lowercase letters, digits, `-` and `_`, up to 32. It must not clash with a name a session is
+     already using; if it does the tool says so, so pick another.
+   - Add `--ask "Did all tests pass?"` to say what its last message must answer.
+   - A long or multi-line brief is fine: it is kept in a file that the child reads, not put on the command line. If your
+     brief starts with `--`, or is already in a file, use `--brief-file /tmp/brief.md` (`--brief-file -` reads piped text).
+   - A `copilot` child starts in autopilot with `--model auto` and Copilot's smart (assisted) approval, so it works
+     without asking; its startup permission choice is answered for you. Change that with `--model <m>`,
+     `--approve smart|all|manual`, `--allow <rule>` / `--deny <rule>` (Copilot rules like `shell(git:*)`), or
+     `--no-defaults`.
+   - If it says the child has not started its first turn, or `ls` shows `not started` for a while, it is waiting on a
+     startup dialog (Copilot's folder-trust prompt looks idle): `read` it; a person has to answer it.
+   - If it says the brief was NOT delivered (exit code 3), the child never became ready (often a trust prompt on its
+     screen). Look with `read fixer`, then `tell fixer "<brief>"` once it is ready, or `close fixer` and spawn again.
+   - It starts `claude` by default. For another program: `... spawn fixer "<brief>" -- copilot` (`copilot` and `pi`
+     report back by themselves; other programs are told to run `agent tell parent` when done).
+
+2. Then carry on with other work, or end your turn. When a child ends its turn, its last message is typed into your prompt as
+   "Child fixer ended its turn ...". It has either finished, or is waiting for your reply (`tell` it). Do not poll.
+
+3. If you must wait: `herdr-tools agent wait fixer` (returns when it finishes, needs a person, or exits; add
+   `--timeout 100` to change the default 110 s). `herdr-tools agent wait` with no name returns on the next news from any child.
+
+4. Other verbs: `ls` (your children and their status), `read fixer` (its screen), `tell fixer "<text>"` (send it a
+   message), `close fixer` (end it and free its name; do this when you are done with a child).
+
+   You may also see notes typed into your prompt by `hc` itself, like `<hc>t61 fixer exited. Read: hc read t61</hc>`.
+   They are for you, but do not run the `hc` command they show: use `herdr-tools agent read fixer`.
+
+A child that is `blocked` is waiting for a person (a permission or a question). Do not try to answer for it: tell your
+own user what it needs. Its message to you says what it asks.
+
+## If you were started by a parent (you are the child)
+
+- Do the task. When you finish, your last message reaches your parent by itself: make it the answer or the result.
+  Do not message anyone yourself and do not start other agents unless your brief says so.
+- You can reach your parent at any time with `herdr-tools agent tell parent "<text>"` (a progress note, for example).
+  It does not replace your final message, which is still delivered by itself. If you need an answer, end your turn
+  with your question; the reply arrives as a new message.
+- Say "parent" for your parent, never an address.

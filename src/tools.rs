@@ -345,7 +345,7 @@ pub struct Component {
     pub what: &'static str,
 }
 
-pub const COMPONENTS: [Component; 6] = [
+pub const COMPONENTS: [Component; 7] = [
     Component { id: "claude-plugin", tool: "claude", deflt: true, what: "Claude Code plugin herdr@herdr-tools" },
     Component {
         id: "copilot-plugin",
@@ -361,6 +361,7 @@ pub const COMPONENTS: [Component; 6] = [
         what: "Herdr mod picker-names (ctrl-p) and its key",
     },
     Component { id: "pi-extension", tool: "pi", deflt: true, what: "pi extension herdr-tools.ts" },
+    Component { id: "pi-skill", tool: "pi", deflt: true, what: "pi skill agent (herdr-tools agent)" },
     Component { id: "watcher", tool: "hc", deflt: false, what: "stuck-session watcher (hidden hc terminal)" },
 ];
 
