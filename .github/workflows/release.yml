@@ -50,6 +50,10 @@ concurrency:
   group: release-${{ github.event.release.tag_name }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 
@@ -191,7 +195,14 @@ jobs:
         env:
           PRIVATE: ${{ github.event.repository.private }}
         run: |
-          if [[ "$PRIVATE" == false ]]; then echo "public=true"; else echo "public=false"; fi | tee -a "$GITHUB_OUTPUT"
+          # Anything but true/false is an unknown answer: stop rather than skip the attestation on a guess.
+          # (No pipe into tee: the default shell has no pipefail, so an exit inside one would be lost.)
+          case "$PRIVATE" in
+            false) public=true ;;
+            true) public=false ;;
+            *) echo "::error::unknown repository visibility '${PRIVATE}'"; exit 1 ;;
+          esac
+          echo "public=${public}" | tee -a "$GITHUB_OUTPUT"
 
   attest:
     needs: [check]
@@ -277,7 +288,7 @@ jobs:
 
   notes:
     needs: [check]
-    runs-on: self-hosted
+    runs-on: ubuntu-latest # holds a contents: write token: GitHub-hosted only (see the header)
     timeout-minutes: 10
     permissions:
       contents: write

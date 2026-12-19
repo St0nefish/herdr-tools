@@ -509,6 +509,27 @@ fn a_different_mod_folder_that_is_not_ours_is_refused_without_force() {
 }
 
 #[test]
+fn a_conflict_fails_a_plan_only_run_whether_or_not_other_steps_are_planned() {
+    // Exit 1 on a conflict must not depend on whether something else happens to be planned beside it.
+    let w = w();
+    fs::create_dir_all(mod_dir(&w, "agents-bg")).unwrap();
+    fs::write(mod_dir(&w, "agents-bg").join("main.js"), "// somebody else's").unwrap();
+    let before = w.snapshot();
+    for args in [
+        &["--dry-run", "--only", "mod-agents-bg"][..],
+        &["--dry-run", "--only", "mod-agents-bg,pi-extension"],
+        &["--only", "mod-agents-bg,pi-extension"],
+    ] {
+        let (r, j) = json_out(&w, args, &[]);
+        assert_eq!(r.status, 1, "{args:?}: {}", r.stdout);
+        assert_eq!(status(&j, "mod-agents-bg"), ["conflict"], "{args:?}");
+    }
+    assert_eq!(w.snapshot(), before);
+    let (r, _) = json_out(&w, &["--dry-run", "--only", "pi-extension"], &[]);
+    assert_eq!(r.status, 0, "a clean plan is still 0: {}", r.stdout);
+}
+
+#[test]
 fn a_file_where_the_mod_folder_should_be_is_a_conflict() {
     let w = w();
     fs::create_dir_all(w.dir("app").join("mods")).unwrap();
@@ -767,7 +788,7 @@ fn pi_a_symlink_to_this_repos_file_counts_as_installed() {
 }
 
 #[test]
-fn pi_warns_when_another_extension_also_contains_the_kits_marker() {
+fn pi_warns_when_another_extension_also_contains_our_marker() {
     let w = w();
     let ext = w.dir("pi").join("extensions");
     fs::create_dir_all(&ext).unwrap();

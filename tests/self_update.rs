@@ -376,3 +376,39 @@ fn doctor_checks_the_release_only_when_asked() {
     let v = ids(&r).into_iter().find(|c| c["id"] == "version").unwrap();
     assert_eq!(v["status"], "skip", "{v}");
 }
+
+#[test]
+fn a_failed_visibility_lookup_is_not_reported_as_a_private_repo() {
+    // gh logged in, the release downloads through it, but `gh api repos/<repo>` fails: provenance is not checked,
+    // and the output must say why, not claim the repo is private.
+    let Some(f) = Fixture::new("su-gh") else { return };
+    let next = bump(V, 1);
+    let name = f.publish(&next, &format!("herdr-tools {next}"), None, false);
+    let dl = f.root.join("mirror").join("download").join(format!("v{next}"));
+    let gh = f.root.join("gh");
+    fs::write(
+        &gh,
+        format!(
+            "#!/bin/sh\ncase \"$1 $2\" in\n\
+             'auth status') exit 0 ;;\n\
+             'release view') echo '{{\"tagName\":\"v{next}\",\"assets\":[{{\"name\":\"{name}\"}},{{\"name\":\"SHA256SUMS\"}}]}}' ;;\n\
+             'release download') while [ $# -gt 0 ]; do case \"$1\" in --pattern) p=$2 ;; --dir) d=$2 ;; esac; shift; done; /bin/cp \"{dl}/$p\" \"$d/$p\" ;;\n\
+             *) echo 'HTTP 502: Bad Gateway' >&2; exit 1 ;;\n\
+             esac\n",
+            dl = dl.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let env = f.env(&[("HERDR_TOOLS_BASE_URL", ""), ("HERDR_TOOLS_GH", &gh.display().to_string())]);
+    let r = f.run(&["self-update", "--yes"], &env);
+    assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("via gh"), "{}", r.stdout);
+    assert!(!r.stdout.contains("private"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("provenance: not checked (could not ask GitHub") && r.stdout.contains("HTTP 502"),
+        "{}",
+        r.stdout
+    );
+    assert_eq!(f.version(), format!("herdr-tools {next}"));
+}

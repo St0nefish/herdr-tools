@@ -43,6 +43,10 @@ on:
         required: false
         default: true
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 

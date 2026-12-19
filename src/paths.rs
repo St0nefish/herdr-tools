@@ -73,7 +73,8 @@ pub fn base_dirs(env: &Env, home: &str) -> BaseDirs {
 
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
-pub struct KitPaths {
+/// herdr-tools's own folders and files (state, config, data), resolved for one environment.
+pub struct ToolsPaths {
     pub data: String,
     pub state: String,
     pub config: String,
@@ -87,14 +88,14 @@ pub struct KitPaths {
     pub legacy_watcher: String,
 }
 
-pub fn kit_paths(env: &Env) -> KitPaths {
+pub fn tools_paths(env: &Env) -> ToolsPaths {
     let p = env.platform();
     let h = home(env);
     let b = base_dirs(env, &h);
     let data = join(p, &[&b.data, "herdr-tools"]);
     let state = join(p, &[&b.state, "herdr-tools"]);
     let config = join(p, &[&b.config, "herdr-tools"]);
-    KitPaths {
+    ToolsPaths {
         drift: join(p, &[&state, "drift.json"]),
         alerts: join(p, &[&state, "child-alert.json"]),
         stuck_state: join(p, &[&state, "stuck.json"]),
@@ -142,24 +143,24 @@ mod tests {
     #[test]
     fn linux_xdg_defaults_and_overrides() {
         let e = env(Platform::Linux, &[("HOME", "/home/u")]);
-        let k = kit_paths(&e);
+        let k = tools_paths(&e);
         assert_eq!(k.state, "/home/u/.local/state/herdr-tools");
         assert_eq!(k.data, "/home/u/.local/share/herdr-tools");
         assert_eq!(k.stuck_conf, "/home/u/.config/herdr-tools/stuck.env");
         assert_eq!(k.install, "/home/u/.local/state/herdr-tools/install.json");
         let e = env(Platform::Linux, &[("HOME", "/home/u"), ("XDG_STATE_HOME", "/s"), ("XDG_CONFIG_HOME", "/c")]);
-        let k = kit_paths(&e);
+        let k = tools_paths(&e);
         assert_eq!(k.drift, "/s/herdr-tools/drift.json");
         assert_eq!(k.stuck_conf, "/c/herdr-tools/stuck.env");
         // An empty XDG variable is unset (XDG spec; Node's `||`).
         let e = env(Platform::Linux, &[("HOME", "/home/u"), ("XDG_STATE_HOME", "")]);
-        assert_eq!(kit_paths(&e).state, "/home/u/.local/state/herdr-tools");
+        assert_eq!(tools_paths(&e).state, "/home/u/.local/state/herdr-tools");
     }
 
     #[test]
     fn macos_application_support() {
         let e = env(Platform::Mac, &[("HOME", "/Users/u")]);
-        let k = kit_paths(&e);
+        let k = tools_paths(&e);
         assert_eq!(k.state, "/Users/u/Library/Application Support/herdr-tools");
         assert_eq!(k.config, "/Users/u/Library/Application Support/herdr-tools");
         assert_eq!(k.copilot, "/Users/u/Library/Application Support/herdr-tools/copilot");
@@ -175,12 +176,12 @@ mod tests {
                 ("APPDATA", "C:\\Users\\u\\AppData\\Roaming"),
             ],
         );
-        let k = kit_paths(&e);
+        let k = tools_paths(&e);
         assert_eq!(k.state, "C:\\Users\\u\\AppData\\Local\\herdr-tools");
         assert_eq!(k.stuck_conf, "C:\\Users\\u\\AppData\\Roaming\\herdr-tools\\stuck.env");
         let e = env(Platform::Windows, &[("USERPROFILE", "C:\\Users\\u")]);
-        assert_eq!(kit_paths(&e).data, "C:\\Users\\u\\AppData\\Local\\herdr-tools");
-        assert_eq!(kit_paths(&e).config, "C:\\Users\\u\\AppData\\Roaming\\herdr-tools");
+        assert_eq!(tools_paths(&e).data, "C:\\Users\\u\\AppData\\Local\\herdr-tools");
+        assert_eq!(tools_paths(&e).config, "C:\\Users\\u\\AppData\\Roaming\\herdr-tools");
     }
 
     #[test]

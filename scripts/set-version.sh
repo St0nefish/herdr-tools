@@ -18,7 +18,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 
 # Files holding the version as a top-level "version" key, two-space indented. Marketplace manifests hold a version
-# only inside a plugin entry (four or more spaces): those are matched separately.
+# only inside a plugin entry (six or more spaces): those are matched separately.
 json_files=(package.json plugins/herdr/.claude-plugin/plugin.json plugins/herdr-copilot/plugin.json)
 market_files=(.claude-plugin/marketplace.json .github/plugin/marketplace.json)
 
@@ -44,7 +44,7 @@ lock_version() {
 semver='^([0-9]+)\.([0-9]+)\.([0-9]+)$'
 
 check() {
-  local want bad=0 f got
+  local want bad=0 f got versions
   want=$(cargo_version)
   [[ "$want" =~ $semver ]] || {
     echo "Cargo.toml's [package] version '${want}' is not x.y.z" >&2
@@ -63,12 +63,19 @@ check() {
     fi
   done
   for f in "${market_files[@]}"; do
+    # Not a process substitution: its exit status is lost, so a manifest jq cannot parse would pass the check.
+    versions=$(jq -r '.plugins[]? | .version // empty' "$f") || {
+      echo "${f}: not valid JSON" >&2
+      bad=1
+      continue
+    }
     while IFS= read -r got; do
+      [[ -n "$got" ]] || continue
       if [[ "$got" != "$want" ]]; then
         echo "${f}: a plugin entry names version ${got}, Cargo.toml ${want}" >&2
         bad=1
       fi
-    done < <(jq -r '.plugins[]? | .version // empty' "$f")
+    done <<<"$versions"
   done
   if ((bad)); then
     echo "versions disagree: run scripts/set-version.sh ${want}" >&2

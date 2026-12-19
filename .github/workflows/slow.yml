@@ -40,6 +40,10 @@ concurrency:
   group: slow-${{ inputs.pr }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 permissions:
   contents: read
 

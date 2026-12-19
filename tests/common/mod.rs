@@ -80,7 +80,8 @@ fn uniq(name: &str) -> String {
 }
 
 impl World {
-    /// A scratch world; `kit` adds a Herdr app home, a pi agent dir, COPILOT_HOME and the installer seams.
+    /// A scratch world: per-user folders, a Herdr app home, a pi agent dir, COPILOT_HOME, the stub hc and the installer
+    /// seams (HERDR_TOOLS_*) pointing at the stub CLIs.
     pub fn new(name: &str) -> World {
         let root = tmp_root().join(uniq(name));
         let _ = fs::remove_dir_all(&root);

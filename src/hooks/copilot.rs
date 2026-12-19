@@ -25,7 +25,7 @@ use crate::alert::{alert_target, claim_once, deliver, mentions_hc_send, sent_to,
 use crate::env::Env;
 use crate::fsx::{read_json, with_lock, write_json_atomic};
 use crate::label::build_bg;
-use crate::paths::kit_paths;
+use crate::paths::tools_paths;
 use crate::proc::{hc, hc_program, self_exe, spawn_detached};
 use crate::util::{
     as_num, clip, coalesce, js_keys, js_number_str, js_string, now_ms, num_value, parse_json, real_now_ms, to_json,
@@ -37,7 +37,7 @@ use super::terminal_id;
 const MAX_SENDS: usize = 20;
 
 fn ledger_file(env: &Env, tid: &str) -> PathBuf {
-    let dir = env.get("COPILOT_PLUGIN_DATA").map(str::to_string).unwrap_or_else(|| kit_paths(env).copilot);
+    let dir = env.get("COPILOT_PLUGIN_DATA").map(str::to_string).unwrap_or_else(|| tools_paths(env).copilot);
     let safe: String =
         tid.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
     PathBuf::from(dir).join(format!("ledger-{safe}.json"))

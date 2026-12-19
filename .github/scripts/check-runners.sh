@@ -7,6 +7,7 @@
 #                                 test suites and release builds, which need a real macOS or Windows
 #   release.yml         attest    ubuntu-latest: the jobs that obtain a publish credential (the attestation's OIDC
 #   release.yml         binaries  ubuntu-latest   token; contents: write on the release) stay GitHub-hosted
+#   release.yml         notes     ubuntu-latest   (contents: write on the release, to fill its notes)
 #   release.yml         roll      ubuntu-latest   the jobs that mint the stonefish-ci App token: its private key
 #   auto-merge.yml      auto-merge ubuntu-latest  works on every repo the App is installed on, so it never reaches the
 #                                                 shared self-hosted runners
@@ -23,7 +24,7 @@ for f in "$dir"/*.yml "$dir"/*.yaml; do
   awk -v file="$(basename "$f")" '
     function allowed(job, label) {
       if (file == "build-binaries.yml" && job == "native") return label == "macos-latest" || label == "windows-latest"
-      if (file == "release.yml" && (job == "attest" || job == "binaries" || job == "roll")) return label == "ubuntu-latest"
+      if (file == "release.yml" && (job == "attest" || job == "binaries" || job == "notes" || job == "roll")) return label == "ubuntu-latest"
       if (file == "auto-merge.yml" && job == "auto-merge") return label == "ubuntu-latest"
       return 0
     }

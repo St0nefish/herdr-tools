@@ -18,7 +18,7 @@ const LONG_MS =
   (Number.isFinite(LONG_MIN) && LONG_MIN >= 0 ? LONG_MIN : 10) * 60_000;
 // A terminal address (t7, machine/t7, 10.0.0.5/t7) that cannot be read as an option.
 const SAFE_ADDR = /^[A-Za-z0-9_][A-Za-z0-9/_.-]*$/;
-// Text typed into another terminal's prompt: the hc name charset only (1-32 of a-z 0-9 - _), as herdr-child-done.mjs.
+// Text typed into another terminal's prompt: the hc name charset only (1-32 of a-z 0-9 - _), as clean_name in src/util.rs.
 const cleanName = (s: string) => s.replace(/[^a-z0-9_-]/g, "").slice(0, 32);
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // Child statuses that mean work is still going on below this terminal.

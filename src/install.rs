@@ -286,13 +286,16 @@ pub fn paren_version(s: &str) -> Option<String> {
     None
 }
 
-/// The rest of the line after `herdr-copilot@herdr-tools` in `copilot plugin list`, if listed.
+/// The rest of the line after `herdr-copilot@herdr-tools` in `copilot plugin list`, if listed. The id must end
+/// there: `herdr-copilot@herdr-tools-dev` (another marketplace) is not ours.
 pub fn copilot_line_rest(text: &str) -> Option<String> {
+    let id_char = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '@');
     for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
-        if let Some(i) = line.find(COPILOT_PLUGIN) {
+        for (i, _) in line.match_indices(COPILOT_PLUGIN) {
             let rest = &line[i + COPILOT_PLUGIN.len()..];
-            if rest.chars().next().is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '_')) {
+            let before = line[..i].chars().next_back();
+            if rest.chars().next().is_none_or(|c| !id_char(c)) && before.is_none_or(|c| !id_char(c)) {
                 return Some(rest.to_string());
             }
         }
@@ -1595,22 +1598,21 @@ pub fn main(argv: &[String], env: Env) -> i32 {
         }
         code
     };
+    // An error or conflict found while planning fails the run however it ends: nothing to do, a dry run, a plan not
+    // applied, or applied.
     let bad = |rs: &[Res]| i32::from(rs.iter().any(|r| r.status == "error" || r.status == "conflict"));
-    if steps.is_empty() {
+    if steps.is_empty() || o.dry_run {
         return finish(bad(&results), &results);
-    }
-    if o.dry_run {
-        return finish(0, &results);
     }
     if !o.yes {
         if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && !o.json {
             if !confirm() {
                 say("Not applied.");
-                return finish(0, &results);
+                return finish(bad(&results), &results);
             }
         } else {
             say("Not applied: re-run with --yes to apply this plan.");
-            return finish(0, &results);
+            return finish(bad(&results), &results);
         }
     }
     // Apply, component by component; an error stops that component's remaining steps.
@@ -1670,6 +1672,10 @@ mod tests {
         assert_eq!(paren_version(&rest).as_deref(), Some("0.6.0"));
         assert!(!rest.contains("disabled"));
         assert!(copilot_line_rest("herdr-copilot@herdr-toolsx (v1.0.0)").is_none());
+        assert!(copilot_line_rest("  \u{2022} herdr-copilot@herdr-tools-dev (v1.0.0)").is_none());
+        assert!(copilot_line_rest("  \u{2022} my-herdr-copilot@herdr-tools (v1.0.0)").is_none());
+        let two = "  \u{2022} herdr-copilot@herdr-tools-dev (v0.1.0) [disabled]\n  \u{2022} herdr-copilot@herdr-tools (v0.6.0)\n";
+        assert_eq!(copilot_line_rest(two).as_deref(), Some(" (v0.6.0)"));
         assert!(copilot_has_marketplace("Registered marketplaces:\n  \u{2022} herdr-tools (GitHub: x/y)\n"));
         assert!(!copilot_has_marketplace("  \u{2022} herdr-tools-other (GitHub: x/y)\n"));
         assert!(!copilot_has_marketplace("herdr-tools\n"));
