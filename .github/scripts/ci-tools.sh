@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # The CI tools the self-hosted Linux runners need and their image lacks, pinned and checksum-verified, in one place.
+# Exception: `claude` is version-pinned only. Its installer script is fetched live (not hash-pinned) and verifies the
+# binary against the release manifest from the same origin, so that tool trusts claude.ai, not a checksum kept here.
 # .github/actions/ci-tools caches the folder under a key holding this file's hash, so a version bump here is a new
 # cache and an unchanged file never downloads again.
 #
@@ -19,7 +21,7 @@ RUMDL_VERSION=0.4.0
 RUMDL_SHA256=f88de483f2cf9c5938c4fae7193ee225f01bfa2d6e2e5d6de8ba20f04ac2b497
 CARGO_DENY_VERSION=0.22.3
 CARGO_DENY_SHA256=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
-# The native installer checks the binary's checksum against its release manifest.
+# The native installer checks the binary's checksum against its own release manifest (same origin as the installer).
 CLAUDE_VERSION=2.1.353
 
 # fetch <url> <sha256> <tool>: download a .tar.gz, verify it, unpack it, copy the binary named <tool> into $dir.
