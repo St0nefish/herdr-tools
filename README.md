@@ -278,7 +278,7 @@ ends; remove one with `hc label <t> bg=`.
 
 ## Licence
 
-None yet: all rights reserved by the author. Choose one (for example MIT or Apache-2.0) before sharing outside the team.
+MIT, see `LICENSE`.
 
 ## Please test on Windows (and macOS)
 
