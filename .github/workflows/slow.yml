@@ -15,7 +15,7 @@ run-name: CI slow (PR #${{ inputs.pr }})
 #   integration  checks.yml slow tier on that merge (tests on   } only when a code
 #                Linux, macOS, Windows)                         } path changed
 #   binaries     build-binaries.yml: every release target built, }
-#                smoke-tested, packed as herdr-kit-tree-<tree>   }
+#                smoke-tested, packed as herdr-tools-tree-<tree>   }
 #   report       the head did not move -> `ci-slow` success "... tree <tree>" (master.yml
 #                reads the tree from it) or failure plus a PR comment
 #

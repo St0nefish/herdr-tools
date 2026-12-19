@@ -1,4 +1,4 @@
-// kit.rs: what the installer, the doctor and check-upstream share: the version, tested versions, where the mod and
+// tools.rs: what the installer, the doctor and check-upstream share: the version, tested versions, where the mod and
 // pi files come from (built into the binary, or a clone given with --source), the context (env, tools, paths), the
 // Herdr app home, the component table and the install record.
 use serde_json::{json, Value};
@@ -14,7 +14,7 @@ use crate::util::{sha256_hex, Obj};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Versions this kit was last checked against (docs/live-check.md). Older installed ones only get a warning.
+/// Versions this repo was last checked against (docs/live-check.md). Older installed ones only get a warning.
 pub fn tested(tool: &str) -> &'static str {
     match tool {
         "hc" => "0.1.23",
@@ -26,11 +26,11 @@ pub fn tested(tool: &str) -> &'static str {
     }
 }
 
-pub const MARKETPLACE: &str = "herdr-kit";
-pub const CLAUDE_PLUGIN: &str = "herdr@herdr-kit";
-pub const COPILOT_PLUGIN: &str = "herdr-copilot@herdr-kit";
-pub const DEFAULT_SOURCE: &str = "St0nefish/herdr-kit";
-pub const PICKER_MARK: &str = "herdr-kit for pi";
+pub const MARKETPLACE: &str = "herdr-tools";
+pub const CLAUDE_PLUGIN: &str = "herdr@herdr-tools";
+pub const COPILOT_PLUGIN: &str = "herdr-copilot@herdr-tools";
+pub const DEFAULT_SOURCE: &str = "St0nefish/herdr-tools";
+pub const PICKER_MARK: &str = "herdr-tools for pi";
 pub const TOOL_NAMES: [&str; 5] = ["claude", "copilot", "pi", "herdr-app", "hc"];
 
 mod embedded {
@@ -95,14 +95,14 @@ pub fn is_generated(rel: &str) -> bool {
 pub enum Source {
     /// The copy built into this binary.
     Embedded,
-    /// A herdr-kit clone (--source <path>).
+    /// A herdr-tools clone (--source <path>).
     Dir(PathBuf),
 }
 
 impl Source {
     pub fn describe(&self) -> String {
         match self {
-            Source::Embedded => format!("the copy built into herdr-kit {VERSION}"),
+            Source::Embedded => format!("the copy built into herdr-tools {VERSION}"),
             Source::Dir(d) => d.display().to_string(),
         }
     }
@@ -110,7 +110,7 @@ impl Source {
     /// Where a repo file is, for messages.
     pub fn show(&self, rel: &str) -> String {
         match self {
-            Source::Embedded => format!("{rel} (built into herdr-kit {VERSION})"),
+            Source::Embedded => format!("{rel} (built into herdr-tools {VERSION})"),
             Source::Dir(d) => d.join(rel).display().to_string(),
         }
     }
@@ -346,12 +346,12 @@ pub struct Component {
 }
 
 pub const COMPONENTS: [Component; 6] = [
-    Component { id: "claude-plugin", tool: "claude", deflt: true, what: "Claude Code plugin herdr@herdr-kit" },
+    Component { id: "claude-plugin", tool: "claude", deflt: true, what: "Claude Code plugin herdr@herdr-tools" },
     Component {
         id: "copilot-plugin",
         tool: "copilot",
         deflt: true,
-        what: "Copilot CLI plugin herdr-copilot@herdr-kit",
+        what: "Copilot CLI plugin herdr-copilot@herdr-tools",
     },
     Component { id: "mod-agents-bg", tool: "herdr-app", deflt: true, what: "Herdr mod agents-bg (sidebar)" },
     Component {
@@ -360,7 +360,7 @@ pub const COMPONENTS: [Component; 6] = [
         deflt: true,
         what: "Herdr mod picker-names (ctrl-p) and its key",
     },
-    Component { id: "pi-extension", tool: "pi", deflt: true, what: "pi extension herdr-kit.ts" },
+    Component { id: "pi-extension", tool: "pi", deflt: true, what: "pi extension herdr-tools.ts" },
     Component { id: "watcher", tool: "hc", deflt: false, what: "stuck-session watcher (hidden hc terminal)" },
 ];
 
@@ -390,7 +390,7 @@ pub fn mod_def(id: &str) -> Option<&'static ModDef> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The install record: <state>/herdr-kit/install.json = {v:1, repo_version, components:{id:{at, ...}}}.
+// The install record: <state>/herdr-tools/install.json = {v:1, repo_version, components:{id:{at, ...}}}.
 
 #[derive(Clone, Debug, Default)]
 pub struct Record {
@@ -468,7 +468,7 @@ mod tests {
         let t = s.tree("agents-bg/mods/agents-bg").unwrap();
         assert!(t.contains_key("main.js") && t.contains_key("mod.json"));
         assert!(t.keys().all(|k| !is_generated(k)));
-        assert!(s.file("pi/herdr-kit.ts").unwrap().windows(PICKER_MARK.len()).any(|w| w == PICKER_MARK.as_bytes()));
+        assert!(s.file("pi/herdr-tools.ts").unwrap().windows(PICKER_MARK.len()).any(|w| w == PICKER_MARK.as_bytes()));
         assert_eq!(s.upstream_folders(), ["agents-bg", "picker-names"]);
         assert!(s.file("picker-names/keys.json").is_some());
     }

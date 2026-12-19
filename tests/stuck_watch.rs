@@ -1,4 +1,4 @@
-// `herdr-kit watch`: pokes, escalation, quiet cases, settings and start/status, with the stub hc. Carries over the
+// `herdr-tools watch`: pokes, escalation, quiet cases, settings and start/status, with the stub hc. Carries over the
 // cases of the bash and Node suites, plus the hung-hc, poll-floor and failed-read cases.
 mod common;
 use common::*;
@@ -558,18 +558,20 @@ fn a_shell_that_holds_the_name_is_not_a_running_watcher() {
 #[test]
 fn the_watcher_itself_is_running() {
     let s = Sw::new();
-    s.patch(|c| c["get"] = json!({"stuck-watch": {"state": "live", "argv": ["/x/bin/herdr-kit", "watch", "run"]}}));
+    s.patch(|c| c["get"] = json!({"stuck-watch": {"state": "live", "argv": ["/x/bin/herdr-tools", "watch", "run"]}}));
     assert_eq!(s.watch("status", &[]).status, 0);
-    s.patch(|c| c["get"] = json!({"stuck-watch": {"state": "live", "argv": ["C:\\x\\herdr-kit.exe", "watch", "run"]}}));
+    s.patch(|c| {
+        c["get"] = json!({"stuck-watch": {"state": "live", "argv": ["C:\\x\\herdr-tools.exe", "watch", "run"]}})
+    });
     assert_eq!(s.watch("status", &[]).status, 0);
-    s.patch(|c| c["get"] = json!({"stuck-watch": {"state": "exited", "argv": ["/x/bin/herdr-kit", "watch", "run"]}}));
+    s.patch(|c| c["get"] = json!({"stuck-watch": {"state": "exited", "argv": ["/x/bin/herdr-tools", "watch", "run"]}}));
     assert_eq!(s.watch("status", &[]).status, 1, "an exited terminal is not running");
 }
 
 #[test]
 fn start_when_already_running_no_second_terminal() {
     let s = Sw::new();
-    s.patch(|c| c["get"] = json!({"stuck-watch": {"state": "live", "argv": ["/x/herdr-kit", "watch", "run"]}}));
+    s.patch(|c| c["get"] = json!({"stuck-watch": {"state": "live", "argv": ["/x/herdr-tools", "watch", "run"]}}));
     s.w.clear_log();
     s.watch("start", &[]);
     assert_eq!(s.count(&["run"]), 0);

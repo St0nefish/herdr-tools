@@ -106,16 +106,16 @@ pub struct Tool {
 
 fn seam(name: &str) -> Option<&'static str> {
     Some(match name {
-        "claude" => "HERDR_KIT_CLAUDE",
-        "copilot" => "HERDR_KIT_COPILOT",
-        "pi" => "HERDR_KIT_PI",
-        "herdr-app" => "HERDR_KIT_HERDR_APP",
+        "claude" => "HERDR_TOOLS_CLAUDE",
+        "copilot" => "HERDR_TOOLS_COPILOT",
+        "pi" => "HERDR_TOOLS_PI",
+        "herdr-app" => "HERDR_TOOLS_HERDR_APP",
         "hc" => "HERDR_BG_HC",
         _ => return None,
     })
 }
 
-/// Find a tool. HERDR_KIT_<NAME> (HERDR_BG_HC for hc) names another program in its place (tests). On Windows a
+/// Find a tool. HERDR_TOOLS_<NAME> (HERDR_BG_HC for hc) names another program in its place (tests). On Windows a
 /// PowerShell shim (`.ps1`) is found too, so the doctor can say why it will not run it.
 pub fn find_tool_with(name: &str, env: &Env, exists: &dyn Fn(&str) -> bool) -> Option<Tool> {
     let p = env.platform();
@@ -539,16 +539,19 @@ mod tests {
         let ex = |f: &str| files.contains(f);
         let c = find_tool_with("claude", &env, &ex);
         let inv =
-            invocation(c.as_ref(), &sv(&["plugin", "marketplace", "add", "St0nefish/herdr-kit", "--scope", "user"]))
+            invocation(c.as_ref(), &sv(&["plugin", "marketplace", "add", "St0nefish/herdr-tools", "--scope", "user"]))
                 .unwrap();
         assert_eq!(inv.file, "cmd.exe");
         assert_eq!(inv.args[..3], sv(&["/d", "/s", "/c"])[..]);
         assert!(inv.verbatim);
-        assert_eq!(inv.args[3], "\"\"C:\\npm\\claude.cmd\" plugin marketplace add St0nefish/herdr-kit --scope user\"");
-        let sp = invocation(c.as_ref(), &sv(&["plugin", "marketplace", "add", "C:\\my repos\\herdr-kit"])).unwrap();
-        assert_eq!(sp.args[3], "\"\"C:\\npm\\claude.cmd\" plugin marketplace add \"C:\\my repos\\herdr-kit\"\"");
+        assert_eq!(
+            inv.args[3],
+            "\"\"C:\\npm\\claude.cmd\" plugin marketplace add St0nefish/herdr-tools --scope user\""
+        );
+        let sp = invocation(c.as_ref(), &sv(&["plugin", "marketplace", "add", "C:\\my repos\\herdr-tools"])).unwrap();
+        assert_eq!(sp.args[3], "\"\"C:\\npm\\claude.cmd\" plugin marketplace add \"C:\\my repos\\herdr-tools\"\"");
         let mut env2 = env.clone();
-        env2.set("HERDR_KIT_HERDR_APP", "C:\\Program Files (x86)\\x\\herdr app.cmd");
+        env2.set("HERDR_TOOLS_HERDR_APP", "C:\\Program Files (x86)\\x\\herdr app.cmd");
         let h = find_tool_with("herdr-app", &env2, &ex);
         let spaced = invocation(h.as_ref(), &sv(&["check", "D:\\mods\\a"])).unwrap();
         assert_eq!(spaced.args[3], "\"\"C:\\Program Files (x86)\\x\\herdr app.cmd\" check D:\\mods\\a\"");
@@ -587,8 +590,8 @@ mod tests {
 
     #[test]
     fn seams_name_a_program() {
-        let env =
-            Env::from_pairs(&[("PATH", "/bin"), ("HERDR_KIT_CLAUDE", "/t/stub-claude")]).with_platform(Platform::Linux);
+        let env = Env::from_pairs(&[("PATH", "/bin"), ("HERDR_TOOLS_CLAUDE", "/t/stub-claude")])
+            .with_platform(Platform::Linux);
         let t = find_tool_with("claude", &env, &|f| f == "/t/stub-claude").unwrap();
         assert_eq!(t.path, "/t/stub-claude");
         assert!(find_tool_with("claude", &env, &|_| false).is_none());

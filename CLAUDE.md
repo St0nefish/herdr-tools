@@ -1,10 +1,10 @@
-# herdr-kit
+# herdr-tools
 
-One Rust binary, `herdr-kit` (`src/`): the Claude Code and Copilot CLI hook handlers, the stuck watcher, the
+One Rust binary, `herdr-tools` (`src/`): the Claude Code and Copilot CLI hook handlers, the stuck watcher, the
 installer, the doctor and the upstream check. Around it: Herdr app mods (JavaScript, `agents-bg/`, `picker-names/`),
-the pi extension (TypeScript, `pi/`), and two plugins that hold only manifests whose hooks run `herdr-kit` from PATH:
+the pi extension (TypeScript, `pi/`), and two plugins that hold only manifests whose hooks run `herdr-tools` from PATH:
 `herdr` for Claude Code (`plugins/herdr`) and `herdr-copilot` for Copilot CLI (`plugins/herdr-copilot`). Marketplace
-`herdr-kit`, with both manifests: `.claude-plugin/marketplace.json` (Claude) and `.github/plugin/marketplace.json`
+`herdr-tools`, with both manifests: `.claude-plugin/marketplace.json` (Claude) and `.github/plugin/marketplace.json`
 (Copilot).
 
 ## Workflow (pr-manual-release)
@@ -13,7 +13,7 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
 `St0nefish/template-pr-manual-release`). One-time GitHub setup and the exercise plan: `docs/release-setup.md`.
 
 - Default branch `master`, protected: never push to it. Work in a worktree under
-  `/data/workspace/worktrees/herdr-kit-<branch>` (never edit in the primary checkout), push the branch, open a PR. The
+  `/data/workspace/worktrees/herdr-tools-<branch>` (never edit in the primary checkout), push the branch, open a PR. The
   owner's PRs are armed for auto-merge on open; it merges (merge commit) when `ci-fast` and `ci-slow` are green. Read
   history with `git log --first-parent`. Edit files in place: no `.bak`/`.orig` copies.
 - `ci-fast` (`ci-fast.yml`): lint always; fmt, clippy (host and all six release targets), `cargo test`, cargo deny when
@@ -23,7 +23,7 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
   -f pr=<n>`.
 - **Releasing is the owner's act**, never a merge or a version change:
   `gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-notes --latest=false`.
-  `release.yml` never builds: it promotes the archives `master.yml` attached to that commit (`herdr-kit-sha-<commit>`)
+  `release.yml` never builds: it promotes the archives `master.yml` attached to that commit (`herdr-tools-sha-<commit>`)
   and `SHA256SUMS`, attests them when the repo is public, marks the release latest, then the App opens the roll PR.
 - **Version rule:** `Cargo.toml` is the single source; on master it names the NEXT release. Change it only with
   `scripts/set-version.sh` (it moves `Cargo.lock`, `package.json` and both plugin manifests too; `tests/manifests.rs`
@@ -35,7 +35,7 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
   without node), shellcheck (all repo scripts), actionlint, rumdl, `claude plugin validate .`, `herdr-app check` on both
   mods, and the upstream check (a warning). One suite: `cargo test --test <name>` (`bg_report`, `child_done`, `copilot`,
   `stuck_watch`, `install`, `doctor`, `manifests`, `self_update`, `installer`); unit tests: `cargo test --bin
-  herdr-kit`. `installer` runs `install.sh` end to end against fixtures; `install.ps1` has no automated test (no
+  herdr-tools`. `installer` runs `install.sh` end to end against fixtures; `install.ps1` has no automated test (no
   PowerShell here): review it by hand for 5.1 and 7.
 - Dependencies: `cargo deny check` and `cargo audit` must pass; keep the list short (`serde_json`, `sha2`, `libc`). No
   HTTP client crate: `self-update` shells out to `gh`/`curl`/`tar` through `proc`.
@@ -68,5 +68,5 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
 - Test a mod with `herdr-app check`; opening overlays in the user's live window interrupts them, so ask first.
 - Never switch the user's active layout or touch their settings.json/keys.json.
 - The `bg` label schema in `plugins/herdr/README.md` is a contract with `agents-bg`: change both together.
-- Clones keep their shipped base in `<folder>/upstream/` (`origin.json`); `herdr-kit check-upstream --source .` says
+- Clones keep their shipped base in `<folder>/upstream/` (`origin.json`); `herdr-tools check-upstream --source .` says
   when to re-merge. Never reformat a clone: keep its diff against the base minimal.

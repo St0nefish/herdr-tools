@@ -1,11 +1,11 @@
-// herdr-kit for pi: the parts of the herdr plugin that make sense for pi, which has no background tasks of its own.
+// herdr-tools for pi: the parts of the herdr plugin that make sense for pi, which has no background tasks of its own.
 //  1. When pi has really stopped (agent_settled, not aborted) and this terminal has a parent hc terminal, send the
-//     parent one line, like `herdr-kit hook child-done` does for Claude Code. Not when the run already
+//     parent one line, like `herdr-tools hook child-done` does for Claude Code. Not when the run already
 //     reported to the parent itself (a bash `hc send <parent>`), and not while a child terminal of this one is still
 //     working or blocked: then "nothing left running" would be false, and the parent hears it again later anyway.
 //  2. While one run lasts longer than HERDR_PI_LONG_MIN minutes (default 10), mirror it into the same `bg` hc label
 //     the Claude plugin writes (one task of type "turn"), so the agents-bg sidebar shows it and the stuck watcher
-//     (`herdr-kit watch`) can poke a run that has gone on too long.
+//     (`herdr-tools watch`) can poke a run that has gone on too long.
 // It relies on pi's agent_start / agent_settled events. If pi stops sending either, it says so once (a warning in
 // pi's UI) instead of going quiet.
 // No-op unless pi runs inside an hc terminal ($HC_TERMINAL_ID) and `hc` is on PATH (pi-worker clears both).
@@ -47,7 +47,7 @@ export default function (pi: ExtensionAPI) {
   const warn = (key: string, msg: string, ctx: Ctx) => {
     if (warned.has(key)) return;
     warned.add(key);
-    if (ctx?.hasUI !== false) ctx?.ui?.notify?.(`herdr-kit: ${msg}`, "warning");
+    if (ctx?.hasUI !== false) ctx?.ui?.notify?.(`herdr-tools: ${msg}`, "warning");
   };
 
   const hc = (args: string[], timeout = 8000) =>
@@ -156,7 +156,7 @@ export default function (pi: ExtensionAPI) {
     if (!active)
       warn(
         "start",
-        "pi sent no agent_start; the long-run label is off. Update herdr-kit.",
+        "pi sent no agent_start; the long-run label is off. Update herdr-tools.",
         ctx,
       );
   });
@@ -174,7 +174,7 @@ export default function (pi: ExtensionAPI) {
     if (active && ended && !e?.streamingBehavior) {
       warn(
         "settled",
-        "pi sent no agent_settled; parent alerts and the long-run label are off. Update herdr-kit.",
+        "pi sent no agent_settled; parent alerts and the long-run label are off. Update herdr-tools.",
         ctx,
       );
       active = false;

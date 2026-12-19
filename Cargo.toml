@@ -1,15 +1,15 @@
 [package]
-name = "herdr-kit"
+name = "herdr-tools"
 version = "0.6.0"
 edition = "2021"
 rust-version = "1.98"
 description = "Herdr tooling for coding agents: hook handlers for Claude Code and Copilot CLI, a stuck-session watcher, an installer and a doctor."
 publish = false
 build = "build.rs"
-repository = "https://github.com/St0nefish/herdr-kit"
+repository = "https://github.com/St0nefish/herdr-tools"
 
 [[bin]]
-name = "herdr-kit"
+name = "herdr-tools"
 path = "src/main.rs"
 
 [dependencies]

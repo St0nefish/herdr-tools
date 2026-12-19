@@ -254,7 +254,7 @@ pub fn deliver(env: &Env, parent: &str, msg: &str, wait: bool) -> bool {
     }
 }
 
-/// Drift markers: an agent's hook payload stopped carrying a field the kit needs. `herdr-kit doctor` reads them.
+/// Drift markers: an agent's hook payload stopped carrying a field herdr-tools needs. `herdr-tools doctor` reads them.
 /// `info` None removes the key.
 pub fn set_drift(env: &Env, key: &str, info: Option<Value>) {
     let file = kit_paths(env).drift;
@@ -327,7 +327,7 @@ mod tests {
 
     fn store_env(name: &str) -> (std::path::PathBuf, Env) {
         let d = std::env::temp_dir().join(format!(
-            "herdr-kit-alert-{name}-{}-{}",
+            "herdr-tools-alert-{name}-{}-{}",
             std::process::id(),
             crate::util::token()
         ));

@@ -1,6 +1,6 @@
 # Release pipeline: one-time GitHub setup, migration and proof
 
-herdr-kit follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-workflow-patterns.md`, detailed spec
+herdr-tools follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-workflow-patterns.md`, detailed spec
 `dev/tools/merge-train-pattern.md`), copied from `St0nefish/template-pr-manual-release` with its image and crate
 modules removed: the repo ships binaries only, and nothing is published to crates.io.
 
@@ -12,7 +12,7 @@ step is for the owner to run or authorise, in this order (the KB "Migrating a re
 All commands assume `gh` logged in as the owner (`St0nefish`) with `repo` and `workflow` scopes.
 
 ```bash
-R=St0nefish/herdr-kit
+R=St0nefish/herdr-tools
 ```
 
 ## 1. App credentials (before the migration PR)
@@ -104,14 +104,14 @@ EOF
 ## 5. The migration PR
 
 ```bash
-git -C /data/workspace/worktrees/herdr-kit-release push -u origin release-pipeline
+git -C /data/workspace/worktrees/herdr-tools-release push -u origin release-pipeline
 gh pr create --repo "$R" --base master --head release-pipeline --title "ci: pr-manual-release pipeline, installers, self-update"
 ```
 
 Expect: `ci-fast` runs (the PR's own copy); `auto-merge.yml` (the PR's copy, as a `pull_request` workflow) arms it
 with the App; there is no `ci-slow` yet; it merges once `ci-fast` is green. Its merge commit runs `master.yml` in mode
 `fallback` (no `ci-slow` named its tree): both test tiers and all six builds on the commit, then the
-`herdr-kit-sha-<commit>` artifact and a `verified` status.
+`herdr-tools-sha-<commit>` artifact and a `verified` status.
 
 ## 6. Final ruleset: require both checks (right after the migration PR merged)
 
@@ -156,7 +156,7 @@ gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-no
   minute or two in which `releases/latest` names a release whose files are not there yet (the installers say so and
   ask to retry).
 - `release.yml`: `check` (sender `St0nefish`, not draft or prerelease, tag `vX.Y.Z` == `Cargo.toml` at the tagged
-  commit == this run's commit, on master, highest stable `v*` tag, `verified`, the commit's `herdr-kit-sha-<commit>`
+  commit == this run's commit, on master, highest stable `v*` tag, `verified`, the commit's `herdr-tools-sha-<commit>`
   artifact with all six archives and a matching `SHA256SUMS`) → `attest` (public repo only) → `binaries` (re-checks
   highest tag, uploads the archives then `SHA256SUMS`, marks the release latest, reads it back) and `notes` (fills an
   empty body) → `roll` (the App opens and arms `release/roll-vX.Y.(Z+1)`, which lands with no build).
@@ -184,11 +184,11 @@ the template's `scripts/exercise.sh` automates the image-repo version of this an
 
 1. **Code PR** (e.g. a comment in `src/main.rs`): `ci-fast` green with the `checks` job run; then `ci-slow` pending,
    then green `passed: merge of <head> onto <base>; tree <tree>` (its run: `integration` 3 OS green, `binaries`
-   built 6 targets, `bundle` uploaded `herdr-kit-tree-<tree>`); merged by `st0nefish-ci[bot]`, two parents, branch
+   built 6 targets, `bundle` uploaded `herdr-tools-tree-<tree>`); merged by `st0nefish-ci[bot]`, two parents, branch
    deleted. `master.yml` on the merge: mode `tested`, `build` found the tree artifact (no matrix jobs ran), `attach`
-   uploaded `herdr-kit-sha-<merge sha>`, `verified` success. No release.
+   uploaded `herdr-tools-sha-<merge sha>`, `verified` success. No release.
 2. **Docs PR** (a README line): `ci-fast` without `checks`, `ci-slow` "no code paths"; `master.yml` mode `inherit`
-   copies the parent's archives to `herdr-kit-sha-<docs commit>`, `verified` "inherits".
+   copies the parent's archives to `herdr-tools-sha-<docs commit>`, `verified` "inherits".
 3. **Two code PRs at once**: the second merge's `master.yml` runs mode `fallback` (both tiers, all builds) and still
    attaches and verifies.
 4. **Negative releases** (each must fail at `check`, attach nothing, open no roll PR; delete each with
@@ -200,5 +200,5 @@ the template's `scripts/exercise.sh` automates the image-repo version of this an
    `package.json` and both plugin manifests say 0.6.1.
 6. **Release the roll commit** as `v0.6.1`: fails at `check` (no archives for a version-only commit).
 7. **Install from it**: on Linux, macOS and Windows run the one-liner (private: the `gh api` form) and
-   `herdr-kit doctor`; then after a second release `herdr-kit self-update --check` exits 10 and `self-update --yes`
-   upgrades (Windows: run it while `herdr-kit watch` is running, then again to see `herdr-kit.old.exe` cleaned).
+   `herdr-tools doctor`; then after a second release `herdr-tools self-update --check` exits 10 and `self-update --yes`
+   upgrades (Windows: run it while `herdr-tools watch` is running, then again to see `herdr-tools.old.exe` cleaned).

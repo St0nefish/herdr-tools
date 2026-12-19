@@ -7,17 +7,17 @@
 // sidebars) and a desktop notification. It never types into a terminal that is blocked, in a real turn, or not an
 // agent (a plain shell would run the text).
 //
-// Usage: herdr-kit watch run|once|start|stop|restart|status|config
+// Usage: herdr-tools watch run|once|start|stop|restart|status|config
 //   run      loop forever (what `start` runs inside an hc terminal)     once   one pass (cron, tests)
-//   start    run `herdr-kit watch run` in a hidden hc terminal named stuck-watch (idempotent; replaces a watcher
-//            of the bash or Node versions of this kit)                 stop   kill and remove that terminal
+//   start    run `herdr-tools watch run` in a hidden hc terminal named stuck-watch (idempotent; replaces a watcher
+//            of the bash or Node versions of this repo)                 stop   kill and remove that terminal
 //   restart  stop + start      status  is it running (exit 1 if not)    config  print the effective settings as JSON
 //
-// Settings (env wins; else the config file <config dir>/herdr-kit/stuck.env, KEY=VALUE lines, parsed, never run):
+// Settings (env wins; else the config file <config dir>/herdr-tools/stuck.env, KEY=VALUE lines, parsed, never run):
 //   HERDR_STUCK_AFTER_MIN=30 HERDR_STUCK_EVERY_MIN=30 HERDR_STUCK_MAX_POKES=3 HERDR_STUCK_POLL_S=60 (at least 5)
 //   HERDR_STUCK_SCOPE=children|all  HERDR_STUCK_ONLY=t7,t9  HERDR_STUCK_INTERRUPT=1 (hc interrupt a stuck pi run)
 //   HERDR_STUCK_NOTIFY_CMD=auto|none|toast|<program>  HERDR_STUCK_NOTIFY_TEXT=1 (task text in the notification)
-//   HERDR_STUCK_STATE=<state dir>/herdr-kit/stuck.json   HERDR_STUCK_CONF (config file path)
+//   HERDR_STUCK_STATE=<state dir>/herdr-tools/stuck.json   HERDR_STUCK_CONF (config file path)
 //   HERDR_BG_HC=hc  HERDR_BG_NOW_MS (tests)
 // Opt a terminal out with the label herdr.nopoke=1 (hc label <t> herdr.nopoke=1).
 use serde_json::{json, Value};
@@ -30,7 +30,7 @@ use crate::proc::{hc, hc_json, resolve_program, run, self_exe, which};
 use crate::util::{as_num, clock_hms, js_number, now_ms, num_str, parse_json, safe_addr, to_json, truthy, Obj};
 
 pub const NAME: &str = "stuck-watch";
-const USAGE: &str = "usage: herdr-kit watch run|once|start|stop|restart|status|config
+const USAGE: &str = "usage: herdr-tools watch run|once|start|stop|restart|status|config
   start    run the watcher in a hidden hc terminal named stuck-watch    stop     kill and remove it
   restart  stop, then start (after replacing the binary)                status   exit 0 running, 1 not
   once     one pass, then exit      run   loop (what start runs)        config   the effective settings as JSON
@@ -482,11 +482,11 @@ fn num_value_i(f: f64) -> Value {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Running {
-    /// This kit's watcher (`herdr-kit watch run`).
-    Kit(String),
-    /// The bash version of this kit.
+    /// This repo's watcher (`herdr-tools watch run`).
+    Tools(String),
+    /// The bash version of this repo.
     LegacyBash,
-    /// The Node version of this kit.
+    /// The Node version of this repo.
     LegacyNode,
 }
 
@@ -509,11 +509,11 @@ pub fn running(env: &Env) -> Option<Running> {
     }
     let prog = argv.iter().position(|x| {
         let b = base_name(x).to_ascii_lowercase();
-        b == "herdr-kit" || b == "herdr-kit.exe"
+        b == "herdr-tools" || b == "herdr-tools.exe"
     })?;
     if argv.get(prog + 1).map(String::as_str) == Some("watch") && argv.get(prog + 2).map(String::as_str) == Some("run")
     {
-        return Some(Running::Kit(argv[prog].clone()));
+        return Some(Running::Tools(argv[prog].clone()));
     }
     None
 }
@@ -527,7 +527,7 @@ pub fn stop(env: &Env) {
 pub fn start(s: &Settings, out: &mut dyn Out) -> i32 {
     let env = &s.env;
     match running(env) {
-        Some(Running::Kit(_)) => {
+        Some(Running::Tools(_)) => {
             out.line("stuck-watch already running");
             return 0;
         }
@@ -560,7 +560,7 @@ pub fn start(s: &Settings, out: &mut dyn Out) -> i32 {
     0
 }
 
-/// `herdr-kit watch <cmd>`; returns the exit code.
+/// `herdr-tools watch <cmd>`; returns the exit code.
 pub fn main(cmd: &str, env: &Env, out: &mut dyn Out) -> i32 {
     let s = settings(env);
     match cmd {
@@ -594,16 +594,16 @@ pub fn main(cmd: &str, env: &Env, out: &mut dyn Out) -> i32 {
             start(&s, out)
         }
         "status" => match running(&s.env) {
-            Some(Running::Kit(p)) => {
+            Some(Running::Tools(p)) => {
                 out.line(&format!("stuck-watch running (hc read {NAME}; program {p})"));
                 0
             }
             Some(Running::LegacyBash) => {
-                out.line("the old bash stuck-watch is running: run herdr-kit watch restart");
+                out.line("the old bash stuck-watch is running: run herdr-tools watch restart");
                 1
             }
             Some(Running::LegacyNode) => {
-                out.line("the old node stuck-watch is running: run herdr-kit watch restart");
+                out.line("the old node stuck-watch is running: run herdr-tools watch restart");
                 1
             }
             None => {
@@ -648,8 +648,8 @@ mod tests {
     #[test]
     fn running_kinds() {
         // Parsing only; `running` itself needs hc.
-        assert_eq!(base_name("/x/y/herdr-kit"), "herdr-kit");
-        assert_eq!(base_name("C:\\b\\herdr-kit.exe"), "herdr-kit.exe");
+        assert_eq!(base_name("/x/y/herdr-tools"), "herdr-tools");
+        assert_eq!(base_name("C:\\b\\herdr-tools.exe"), "herdr-tools.exe");
     }
 
     #[test]

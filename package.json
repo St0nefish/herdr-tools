@@ -1,11 +1,11 @@
 {
-  "name": "herdr-kit",
+  "name": "herdr-tools",
   "version": "0.6.0",
   "private": true,
-  "description": "Herdr tooling (herdr-kit). This file only declares the pi extension for `pi install <clone>`; the kit itself is the Rust binary herdr-kit.",
+  "description": "Herdr tooling (herdr-tools). This file only declares the pi extension for `pi install <clone>`; herdr-tools itself is the Rust binary herdr-tools.",
   "pi": {
     "extensions": [
-      "./pi/herdr-kit.ts"
+      "./pi/herdr-tools.ts"
     ],
     "changelogPath": ""
   }

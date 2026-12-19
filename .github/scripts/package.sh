@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # Packs the release archives from built binaries, the only place their names and contents are decided (install.sh,
-# install.ps1 and `herdr-kit self-update` download these names):
+# install.ps1 and `herdr-tools self-update` download these names):
 #
-#   herdr-kit-<version>-<target>.tar.gz   Linux and macOS: herdr-kit, README.md (and LICENSE if the repo has one)
-#   herdr-kit-<version>-<target>.zip      Windows: herdr-kit.exe, README.md (and LICENSE)
+#   herdr-tools-<version>-<target>.tar.gz   Linux and macOS: herdr-tools, README.md (and LICENSE if the repo has one)
+#   herdr-tools-<version>-<target>.zip      Windows: herdr-tools.exe, README.md (and LICENSE)
 #   SHA256SUMS                             `sha256sum` format, one line per archive
 #
 # Each binary's machine type is checked against its target (ELF e_machine, Mach-O cputype, PE machine), so a binary
 # built for the wrong CPU is never packed under another target's name.
 #
 # Usage: package.sh <bins dir> <version> <out dir>
-#   <bins dir>/<target>/herdr-kit[.exe] for every target in TARGETS (default: the six release targets)
+#   <bins dir>/<target>/herdr-tools[.exe] for every target in TARGETS (default: the six release targets)
 # Run from the repo root (README.md, LICENSE). Needs: tar, gzip, zip (or bsdtar), od, sha256sum or shasum.
 set -euo pipefail
 shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
@@ -73,8 +73,8 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 archives=()
 for t in "${targets[@]}"; do
-  exe=herdr-kit
-  [[ "$t" == *-windows-* ]] && exe=herdr-kit.exe
+  exe=herdr-tools
+  [[ "$t" == *-windows-* ]] && exe=herdr-tools.exe
   bin="${bins}/${t}/${exe}"
   [[ -f "$bin" ]] || {
     echo "::error::no binary for ${t} at ${bin}" >&2
@@ -91,7 +91,7 @@ for t in "${targets[@]}"; do
   cp "$bin" "${dir}/${exe}"
   chmod 755 "${dir}/${exe}"
   for f in "${extras[@]}"; do cp "${root}/${f}" "${dir}/${f}"; done
-  name="herdr-kit-${version}-${t}"
+  name="herdr-tools-${version}-${t}"
   if [[ "$t" == *-windows-* ]]; then
     archive="${name}.zip"
     rm -f "${out}/${archive}"

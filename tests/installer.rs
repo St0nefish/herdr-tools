@@ -1,5 +1,5 @@
-// install.sh end to end against local release fixtures: a file:// mirror (HERDR_KIT_BASE_URL) and a loopback HTTP
-// server standing in for the GitHub REST API. The archive's "herdr-kit" is a shell script that answers `version` and
+// install.sh end to end against local release fixtures: a file:// mirror (HERDR_TOOLS_BASE_URL) and a loopback HTTP
+// server standing in for the GitHub REST API. The archive's "herdr-tools" is a shell script that answers `version` and
 // logs every other call, so what the installer runs is visible. `sh` is the system's (dash on Debian and Ubuntu, bash
 // elsewhere). Unix only: Windows uses install.ps1.
 #![cfg(unix)]
@@ -77,8 +77,8 @@ impl T {
         for (k, v) in [
             ("HOME", home.display().to_string()),
             ("PATH", path.join(":")),
-            ("HERDR_KIT_BASE_URL", format!("file://{}", root.join("mirror").display())),
-            ("HERDR_KIT_TTY", "/nonexistent/tty".into()),
+            ("HERDR_TOOLS_BASE_URL", format!("file://{}", root.join("mirror").display())),
+            ("HERDR_TOOLS_TTY", "/nonexistent/tty".into()),
             ("FAKE_LOG", log.display().to_string()),
             ("SHELL", "/bin/sh".into()),
             ("TMPDIR", w.dir("run").display().to_string()),
@@ -88,7 +88,7 @@ impl T {
         Some(T { root, home, stubs, log, env, _world: w })
     }
 
-    /// Publish `version` in the mirror: herdr-kit answers `version` with `prints` and logs other calls (and its stdin).
+    /// Publish `version` in the mirror: herdr-tools answers `version` with `prints` and logs other calls (and its stdin).
     fn publish(&self, version: &str, prints: &str, latest: bool) -> PathBuf {
         let tag = format!("v{version}");
         let dir = self.root.join("mirror").join("download").join(&tag);
@@ -96,7 +96,7 @@ impl T {
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir_all(&stage).unwrap();
         script(
-            &stage.join("herdr-kit"),
+            &stage.join("herdr-tools"),
             &format!(
                 "if [ \"$1\" = version ]; then echo '{prints}'; exit 0; fi\n\
                  printf 'args:%s\\n' \"$*\" >>\"$FAKE_LOG\"\n\
@@ -104,13 +104,13 @@ impl T {
             ),
         );
         fs::write(stage.join("README.md"), "readme\n").unwrap();
-        let name = format!("herdr-kit-{version}-{}.tar.gz", target());
+        let name = format!("herdr-tools-{version}-{}.tar.gz", target());
         let ok = Command::new("tar")
             .arg("-czf")
             .arg(dir.join(&name))
             .arg("-C")
             .arg(&stage)
-            .args(["herdr-kit", "README.md"])
+            .args(["herdr-tools", "README.md"])
             .status()
             .unwrap()
             .success();
@@ -133,7 +133,7 @@ impl T {
     }
 
     fn bin(&self) -> PathBuf {
-        self.home.join(".local").join("bin").join("herdr-kit")
+        self.home.join(".local").join("bin").join("herdr-tools")
     }
 
     fn calls(&self) -> String {
@@ -144,12 +144,12 @@ impl T {
 #[test]
 fn fresh_install_without_a_terminal_shows_the_plan_and_the_path_hint() {
     let Some(t) = T::new("ins-fresh") else { return };
-    t.publish(NEXT, &format!("herdr-kit {NEXT}"), true);
+    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
     let r = t.run(&[], &[]);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     let bin = t.bin();
     assert_eq!(fs::metadata(&bin).unwrap().permissions().mode() & 0o777, 0o755);
-    assert!(r.stdout.contains(&format!("installed herdr-kit {NEXT} at {}", bin.display())), "{}", r.stdout);
+    assert!(r.stdout.contains(&format!("installed herdr-tools {NEXT} at {}", bin.display())), "{}", r.stdout);
     let dir = bin.parent().unwrap().display().to_string();
     assert!(r.stdout.contains(&format!("export PATH=\"{dir}:$PATH\"")), "PATH hint: {}", r.stdout);
     assert!(r.stdout.contains("no terminal to ask on"), "{}", r.stdout);
@@ -167,20 +167,20 @@ fn fresh_install_without_a_terminal_shows_the_plan_and_the_path_hint() {
 #[test]
 fn a_terminal_gets_the_install_prompt_on_dev_tty() {
     let Some(t) = T::new("ins-tty") else { return };
-    t.publish(NEXT, &format!("herdr-kit {NEXT}"), true);
+    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
     let tty = t.root.join("tty");
     fs::write(&tty, "y\n").unwrap();
-    let r =
-        t.run(&["--components", "claude-plugin,watcher", "--force"], &[("HERDR_KIT_TTY", &tty.display().to_string())]);
+    let r = t
+        .run(&["--components", "claude-plugin,watcher", "--force"], &[("HERDR_TOOLS_TTY", &tty.display().to_string())]);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
-    // herdr-kit install itself shows the plan and asks; its stdin is the terminal, not the piped script.
+    // herdr-tools install itself shows the plan and asks; its stdin is the terminal, not the piped script.
     assert_eq!(t.calls(), "args:install --only claude-plugin,watcher --force\nstdin:y\n");
 }
 
 #[test]
 fn piped_into_sh_like_the_one_liner() {
     let Some(t) = T::new("ins-pipe") else { return };
-    t.publish(NEXT, &format!("herdr-kit {NEXT}"), true);
+    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
     let tty = t.root.join("tty");
     fs::write(&tty, "y\n").unwrap();
     for (args, want) in [
@@ -189,7 +189,7 @@ fn piped_into_sh_like_the_one_liner() {
     ] {
         let _ = fs::remove_file(&t.log);
         let mut c = Command::new("sh");
-        c.args(args).env_clear().envs(&t.env).env("HERDR_KIT_TTY", &tty).current_dir(&t.root);
+        c.args(args).env_clear().envs(&t.env).env("HERDR_TOOLS_TTY", &tty).current_dir(&t.root);
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut child = c.spawn().unwrap();
         child.stdin.take().unwrap().write_all(&fs::read(repo("install.sh")).unwrap()).unwrap();
@@ -202,18 +202,18 @@ fn piped_into_sh_like_the_one_liner() {
 #[test]
 fn yes_and_environment_settings() {
     let Some(t) = T::new("ins-yes") else { return };
-    t.publish(NEXT, &format!("herdr-kit {NEXT}"), true);
+    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
     let dir = t.root.join("custom bin");
     let r = t.run(
         &["--", "--source", "a b"],
         &[
-            ("HERDR_KIT_YES", "1"),
-            ("HERDR_KIT_COMPONENTS", "mods"),
-            ("HERDR_KIT_INSTALL_DIR", &dir.display().to_string()),
+            ("HERDR_TOOLS_YES", "1"),
+            ("HERDR_TOOLS_COMPONENTS", "mods"),
+            ("HERDR_TOOLS_INSTALL_DIR", &dir.display().to_string()),
         ],
     );
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
-    assert!(dir.join("herdr-kit").is_file());
+    assert!(dir.join("herdr-tools").is_file());
     assert_eq!(t.calls(), "args:install --yes --only mods --source a b\nstdin:\n");
 
     // --no-install: the binary only.
@@ -229,8 +229,8 @@ fn an_upgrade_replaces_the_binary_and_updates_the_components() {
     let Some(t) = T::new("ins-up") else { return };
     let bin = t.bin();
     fs::create_dir_all(bin.parent().unwrap()).unwrap();
-    script(&bin, "echo 'herdr-kit 0.0.1'\n");
-    t.publish(NEXT, &format!("herdr-kit {NEXT}"), true);
+    script(&bin, "echo 'herdr-tools 0.0.1'\n");
+    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
     let r = t.run(&["--yes"], &[]);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     assert!(r.stdout.contains(&format!("updated 0.0.1 -> {NEXT}")), "{}", r.stdout);
@@ -241,7 +241,7 @@ fn an_upgrade_replaces_the_binary_and_updates_the_components() {
     assert!(r.stdout.contains("was already at"), "{}", r.stdout);
 
     // A pinned older release.
-    t.publish("1.0.0", "herdr-kit 1.0.0", false);
+    t.publish("1.0.0", "herdr-tools 1.0.0", false);
     let r = t.run(&["--version", "1.0.0", "--no-install"], &[]);
     assert_eq!(r.status, 0, "{}", r.stderr);
     assert!(r.stdout.contains(&format!("updated {NEXT} -> 1.0.0")), "{}", r.stdout);
@@ -250,7 +250,7 @@ fn an_upgrade_replaces_the_binary_and_updates_the_components() {
 #[test]
 fn refuses_a_checksum_mismatch_a_wrong_binary_and_an_unknown_cpu() {
     let Some(t) = T::new("ins-bad") else { return };
-    let archive = t.publish(NEXT, &format!("herdr-kit {NEXT}"), true);
+    let archive = t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
     let sums = archive.parent().unwrap().join("SHA256SUMS");
     let good = fs::read_to_string(&sums).unwrap();
     fs::write(&sums, format!("{}  {}\n", "ab".repeat(32), archive.file_name().unwrap().to_string_lossy())).unwrap();
@@ -260,7 +260,7 @@ fn refuses_a_checksum_mismatch_a_wrong_binary_and_an_unknown_cpu() {
     assert!(!t.bin().exists(), "nothing installed");
     fs::write(&sums, good).unwrap();
 
-    t.publish(NEXT, "herdr-kit 0.0.0", true);
+    t.publish(NEXT, "herdr-tools 0.0.0", true);
     let r = t.run(&["--yes"], &[]);
     assert_eq!(r.status, 1);
     assert!(r.stderr.contains("does not run here or is not"), "{}", r.stderr);
@@ -277,20 +277,20 @@ fn refuses_a_checksum_mismatch_a_wrong_binary_and_an_unknown_cpu() {
     fs::remove_file(&archive).unwrap();
     let r = t.run(&["--yes"], &[]);
     assert_eq!(r.status, 1);
-    assert!(r.stderr.contains(&format!("has no herdr-kit-{NEXT}-")), "{}", r.stderr);
+    assert!(r.stderr.contains(&format!("has no herdr-tools-{NEXT}-")), "{}", r.stderr);
 }
 
 #[test]
 fn add_to_path_appends_once_to_the_shell_startup_file() {
     let Some(t) = T::new("ins-path") else { return };
-    t.publish(NEXT, &format!("herdr-kit {NEXT}"), true);
+    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
     for _ in 0..2 {
         let r = t.run(&["--no-install", "--add-to-path"], &[("SHELL", "/bin/zsh")]);
         assert_eq!(r.status, 0, "{}", r.stderr);
     }
     let rc = fs::read_to_string(t.home.join(".zshrc")).unwrap();
     let dir = t.bin().parent().unwrap().display().to_string();
-    assert_eq!(rc, format!("\nexport PATH=\"{dir}:$PATH\" # added by herdr-kit install.sh\n"));
+    assert_eq!(rc, format!("\nexport PATH=\"{dir}:$PATH\" # added by herdr-tools install.sh\n"));
 }
 
 type Seen = Arc<Mutex<Vec<(String, BTreeMap<String, String>)>>>;
@@ -332,7 +332,7 @@ fn serve(routes: impl FnOnce(&str) -> BTreeMap<String, (u16, Vec<u8>)>) -> (Stri
 #[test]
 fn a_token_reaches_curl_on_stdin_and_github_as_a_header() {
     let Some(t) = T::new("ins-token") else { return };
-    let archive = t.publish(NEXT, &format!("herdr-kit {NEXT}"), false);
+    let archive = t.publish(NEXT, &format!("herdr-tools {NEXT}"), false);
     let name = archive.file_name().unwrap().to_string_lossy().to_string();
     let (a, s) = (fs::read(&archive).unwrap(), fs::read(archive.parent().unwrap().join("SHA256SUMS")).unwrap());
     let (url, seen) = serve(|base| {
@@ -361,8 +361,8 @@ fn a_token_reaches_curl_on_stdin_and_github_as_a_header() {
         ),
     );
     let mut env: Vec<(&str, &str)> =
-        vec![("HERDR_KIT_API_URL", &url), ("HERDR_KIT_REPO", "o/r"), ("GH_TOKEN", "tok-secret")];
-    env.push(("HERDR_KIT_BASE_URL", ""));
+        vec![("HERDR_TOOLS_API_URL", &url), ("HERDR_TOOLS_REPO", "o/r"), ("GH_TOKEN", "tok-secret")];
+    env.push(("HERDR_TOOLS_BASE_URL", ""));
     let r = t.run(&["--no-install"], &env);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     assert!(t.bin().is_file());
@@ -385,7 +385,8 @@ fn a_token_reaches_curl_on_stdin_and_github_as_a_header() {
 fn anonymous_against_a_private_repo_says_how_to_log_in() {
     let Some(t) = T::new("ins-private") else { return };
     let (url, _) = serve(|_| BTreeMap::new());
-    let r = t.run(&[], &[("HERDR_KIT_BASE_URL", ""), ("HERDR_KIT_API_URL", &url), ("HERDR_KIT_REPO", "o/private")]);
+    let r =
+        t.run(&[], &[("HERDR_TOOLS_BASE_URL", ""), ("HERDR_TOOLS_API_URL", &url), ("HERDR_TOOLS_REPO", "o/private")]);
     assert_eq!(r.status, 1);
     for want in ["HTTP 404", "gh auth login", "GH_TOKEN", "gh api repos/o/private/contents/install.sh", "public"] {
         assert!(r.stderr.contains(want), "{want}: {}", r.stderr);

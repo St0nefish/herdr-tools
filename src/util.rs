@@ -182,7 +182,7 @@ pub fn clean_name(s: &str) -> String {
     s.chars().filter(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '-')).take(32).collect()
 }
 
-/// println!/eprintln! without their panic when the stream is closed (`herdr-kit version | head -c0`).
+/// println!/eprintln! without their panic when the stream is closed (`herdr-tools version | head -c0`).
 pub fn out(s: &str) {
     use std::io::Write;
     let _ = writeln!(std::io::stdout(), "{s}");

@@ -5,17 +5,17 @@ but waiting on background work" instead of a plain idle. It also tells a parent 
 finished with nothing left running. The Copilot CLI version is `plugins/herdr-copilot` (same label, same alert).
 
 ```bash
-claude plugin marketplace add St0nefish/herdr-kit --scope user   # private repo: needs your GitHub access
-claude plugin install herdr@herdr-kit --scope user
+claude plugin marketplace add St0nefish/herdr-tools --scope user   # private repo: needs your GitHub access
+claude plugin install herdr@herdr-tools --scope user
 ```
 
-Or `herdr-kit install` (README.md at the repo root). The plugin holds no code: its hooks run the `herdr-kit` binary,
+Or `herdr-tools install` (README.md at the repo root). The plugin holds no code: its hooks run the `herdr-tools` binary,
 which must be on the PATH Claude Code starts with. Runs on Linux, macOS and Windows; no Node, `bash`, `jq` or other
 tools. Real payload samples from Claude Code 2.1.352 are in `tests/fixtures/`.
 
 ## How it works
 
-`herdr-kit hook bg-report` runs on three hook events (exec form: `"command": "herdr-kit"` with `args`, no shell):
+`herdr-tools hook bg-report` runs on three hook events (exec form: `"command": "herdr-tools"` with `args`, no shell):
 
 | Event | Action |
 |-------|--------|
@@ -32,12 +32,12 @@ taken over after 15 s) across its read and write, and skips the write when the l
 
 `UserPromptSubmit` deliberately does not clear the label: wake-ups from background tasks fire it while tasks remain. If
 both arrays are empty the label is removed. A payload without either array is not "nothing running": the hook then
-leaves the label alone and records a drift marker that `herdr-kit doctor` reports (Claude Code changed its payload).
+leaves the label alone and records a drift marker that `herdr-tools doctor` reports (Claude Code changed its payload).
 
 The hook does nothing (exit 0, no output) when `HC_TERMINAL_ID` is unset or not a plain terminal address, `hc` is
-missing, or anything fails. It never affects the session. Without `herdr-kit` on the PATH the hooks cannot start at
+missing, or anything fails. It never affects the session. Without `herdr-tools` on the PATH the hooks cannot start at
 all: no label and no alert. Claude Code 2.1.352 shows nothing and records no hook error for the async `Stop` hooks in
-that case (checked live), so `herdr-kit doctor` is where you find out: it fails when `herdr-kit` is not on the PATH.
+that case (checked live), so `herdr-tools doctor` is where you find out: it fails when `herdr-tools` is not on the PATH.
 
 Environment: `HERDR_BG_HC` overrides the hc program (default `hc`, used by tests), `HERDR_BG_SHOW_COMMAND=1` shows a
 task's command line when it has no description (off by default: command lines can carry tokens).
@@ -58,7 +58,7 @@ Label key: `bg`. Value: one line of compact JSON, always under about 3500 bytes.
 | `w` | number | Epoch milliseconds when this snapshot was written (any event); orders overlapping writes |
 | `tasks[]` | array | In-flight background tasks (may be empty if only crons exist) |
 | `tasks[].id` | string | Task id (Claude Code task id; `shell-<n>` or the agent id from Copilot CLI) |
-| `tasks[].type` | string | `shell`, `subagent`, `monitor`, `workflow`, `teammate`, `cloud session`, `MCP task` (passed through as reported); `turn` from the pi extension (`pi/herdr-kit.ts`): a pi run in progress, which is foreground work |
+| `tasks[].type` | string | `shell`, `subagent`, `monitor`, `workflow`, `teammate`, `cloud session`, `MCP task` (passed through as reported); `turn` from the pi extension (`pi/herdr-tools.ts`): a pi run in progress, which is foreground work |
 | `tasks[].desc` | string | `description`, else `name`, else a generic `background <type>` (with `HERDR_BG_SHOW_COMMAND=1`: `description`, else `command`, else `name`); control characters collapsed to a space, at most 120 chars. Absent when size truncation dropped descriptions |
 | `tasks[].agent_type` | string | Subagents only; omitted otherwise |
 | `tasks[].since` | number | Epoch ms when this id was first seen; carried over from the previous label while the id stays present |
@@ -77,7 +77,7 @@ should not treat a missing refresh as proof the work is still running.
 
 ## Child completion alert
 
-`herdr-kit hook child-done` (Stop hook): when a session that has a parent terminal has really finished, it sends the
+`herdr-tools hook child-done` (Stop hook): when a session that has a parent terminal has really finished, it sends the
 parent one line (`hc send <parent> …`) naming the child and pointing at `hc read <child>`. `hc` itself pushes only
 blocked/error/exit, so a plain finish is otherwise silent, and a session waiting only on a cron looks finished.
 
@@ -104,7 +104,7 @@ cron holds the alert until it has fired and its follow-up turn has ended (checke
 
 ## Stuck-session poker
 
-`herdr-kit watch` finds sessions whose background work has run too long (a hung monitor, a shell in an
+`herdr-tools watch` finds sessions whose background work has run too long (a hung monitor, a shell in an
 infinite loop) and asks them to check. It reads each live terminal's `bg` label via `hc get` (`hc ls --json` carries no
 labels), and for any task older than `HERDR_STUCK_AFTER_MIN` (30) types a prompt into that session (`hc send`): check
 each item, stop what is hung, otherwise reply `ok`. It repeats every `HERDR_STUCK_EVERY_MIN` (30), at most
@@ -117,14 +117,14 @@ failed `hc get` keeps the previous count; each `hc` call is killed after 75 s (`
 whose send failed or timed out is not counted.
 
 ```bash
-herdr-kit watch start     # hidden hc terminal "stuck-watch" running `herdr-kit watch run`; outlives its parent
-herdr-kit watch status | stop | restart | once | run | config
+herdr-tools watch start     # hidden hc terminal "stuck-watch" running `herdr-tools watch run`; outlives its parent
+herdr-tools watch status | stop | restart | once | run | config
 ```
 
 `config` prints the effective settings as JSON, with any lines of the settings file it ignored. `start` stops a watcher
-from the bash or Node versions of this kit first, if one runs.
+from the bash or Node versions of this repo first, if one runs.
 
-Long `pi` runs (task type `turn`, written by `pi/herdr-kit.ts`) get one extra step at escalation: the parent message says
+Long `pi` runs (task type `turn`, written by `pi/herdr-tools.ts`) get one extra step at escalation: the parent message says
 `hc interrupt <t>` stops the running tool call, and with `HERDR_STUCK_INTERRUPT=1` (off by default) the watcher does that
 itself and tells the child what happened. A message typed into a `pi` cannot interrupt a tool call that never returns,
 but `hc interrupt` (Esc) can. Verified live on a `pi` stuck in a 90 s `sleep`.
@@ -136,8 +136,8 @@ Notification (`HERDR_STUCK_NOTIFY_CMD`): `auto` (default: `notify-send` on Linux
 Windows), `toast` (a Windows toast through PowerShell; untested), `none`, or a program run as `<program> TITLE BODY`. The text is the session's address and name only; `HERDR_STUCK_NOTIFY_TEXT=1` adds up to 40 characters of each
 task's description (visible on a lock screen).
 
-Settings can live in a file: `~/.config/herdr-kit/stuck.env` on Linux (`$XDG_CONFIG_HOME`), `~/Library/Application
-Support/herdr-kit/stuck.env` on macOS, `%APPDATA%\herdr-kit\stuck.env` on Windows (`HERDR_STUCK_CONF` names another).
+Settings can live in a file: `~/.config/herdr-tools/stuck.env` on Linux (`$XDG_CONFIG_HOME`), `~/Library/Application
+Support/herdr-tools/stuck.env` on macOS, `%APPDATA%\herdr-tools\stuck.env` on Windows (`HERDR_STUCK_CONF` names another).
 `KEY=VALUE` lines for the `HERDR_STUCK_*` names; the environment wins; only those keys are read and the file is parsed,
 never run; the numeric ones must be whole numbers, else the default is used, and `HERDR_STUCK_POLL_S` (60) is at least
 5. `start` needs it, because an `hc run` terminal does not inherit your shell environment. `HERDR_STUCK_NOTIFY_CMD`
@@ -146,8 +146,8 @@ names a program the watcher runs.
 It is not started automatically: run `start` yourself, and again after a reboot (the terminal is not recovered: hc would
 bring it back as a plain shell, since the watcher reports no resume command). `start` runs this binary by its full path.
 After replacing the binary, `restart` (on Windows the running copy keeps the old file until then). `status` checks that
-the terminal named `stuck-watch` really runs `herdr-kit watch run`. Uninstalling removes the stable copy the Node
-version kept in `<data dir>/herdr-kit/watcher/`, if the install record names it.
+the terminal named `stuck-watch` really runs `herdr-tools watch run`. Uninstalling removes the stable copy the Node
+version kept in `<data dir>/herdr-tools/watcher/`, if the install record names it.
 
 Privacy: task descriptions are stored in the hc label (`~/.local/state/herdr-core`, mode 600), and up to 40 characters
 of each go into pokes, the parent message and the watcher's own output (and the notification, if opted in).

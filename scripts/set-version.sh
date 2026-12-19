@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The one way to change herdr-kit's version. It lives in Cargo.toml's [package] version, and every file that repeats
+# The one way to change herdr-tools's version. It lives in Cargo.toml's [package] version, and every file that repeats
 # it moves with it: Cargo.lock's own entry, package.json, the two plugin manifests, and a plugin entry's "version" in
 # either marketplace manifest if one is ever added (tests/manifests.rs checks they agree).
 # `cargo release version patch` alone would leave the JSON manifests behind.
@@ -52,7 +52,7 @@ check() {
   }
   got=$(lock_version)
   if [[ "$got" != "$want" ]]; then
-    echo "Cargo.lock: herdr-kit ${got:-missing}, Cargo.toml ${want}" >&2
+    echo "Cargo.lock: herdr-tools ${got:-missing}, Cargo.toml ${want}" >&2
     bad=1
   fi
   for f in "${json_files[@]}"; do

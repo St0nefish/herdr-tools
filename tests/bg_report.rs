@@ -1,4 +1,4 @@
-// `herdr-kit hook bg-report`: the `bg` label writer, with the stub hc. Every case of the Node and bash suites.
+// `herdr-tools hook bg-report`: the `bg` label writer, with the stub hc. Every case of the Node and bash suites.
 mod common;
 use common::*;
 use serde_json::{json, Value};
@@ -384,7 +384,7 @@ fn a_lock_left_by_a_crashed_writer_is_taken_over_at_once_not_waited_out() {
     let w = w();
     // SAFETY: getuid() has no preconditions.
     let uid = unsafe { libc_getuid() };
-    let dir = w.dir("run").join(format!("herdr-kit-{uid}"));
+    let dir = w.dir("run").join(format!("herdr-tools-{uid}"));
     fs::create_dir_all(&dir).unwrap();
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
@@ -413,11 +413,11 @@ fn a_held_fresh_lock_is_waited_for_then_the_write_still_happens() {
         #[cfg(unix)]
         {
             // SAFETY: getuid() has no preconditions.
-            w.dir("run").join(format!("herdr-kit-{}", unsafe { libc_getuid() }))
+            w.dir("run").join(format!("herdr-tools-{}", unsafe { libc_getuid() }))
         }
         #[cfg(not(unix))]
         {
-            w.dir("run").join(format!("herdr-kit-{}", std::env::var("USERNAME").unwrap_or_else(|_| "user".into())))
+            w.dir("run").join(format!("herdr-tools-{}", std::env::var("USERNAME").unwrap_or_else(|_| "user".into())))
         }
     };
     fs::create_dir_all(&lockdir).unwrap();
@@ -443,7 +443,7 @@ fn a_held_fresh_lock_is_waited_for_then_the_write_still_happens() {
 // drift (R-B4)
 
 fn drift_file(w: &World) -> std::path::PathBuf {
-    w.dir("state").join("herdr-kit").join("drift.json")
+    w.dir("state").join("herdr-tools").join("drift.json")
 }
 
 #[test]

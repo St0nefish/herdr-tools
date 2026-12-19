@@ -1,10 +1,10 @@
-// pi/herdr-kit.ts with a fake pi ExtensionAPI and a fake hc (node strips the TypeScript types).
+// pi/herdr-tools.ts with a fake pi ExtensionAPI and a fake hc (node strips the TypeScript types).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { describe, test } from "node:test";
 import { script } from "./lib/harness.mjs";
 
-const EXT = script("pi", "herdr-kit.ts");
+const EXT = script("pi", "herdr-tools.ts");
 const DRIVER = script("tests", "lib", "pi-driver.mjs");
 const canStrip = spawnSync(process.execPath, ["--experimental-strip-types", "-e", ""]).status === 0;
 const BASE = {

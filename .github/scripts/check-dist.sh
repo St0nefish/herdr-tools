@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks a folder of release archives before anything is uploaded: exactly one archive per release target, named
-# herdr-kit-<version>-<target>.tar.gz (.zip on Windows), nothing else but SHA256SUMS, which lists exactly those
+# herdr-tools-<version>-<target>.tar.gz (.zip on Windows), nothing else but SHA256SUMS, which lists exactly those
 # archives and matches every one of them.
 # Usage: check-dist.sh <dir> <version>   Env: TARGETS (default: the six release targets).
 set -euo pipefail
@@ -12,7 +12,7 @@ read -r -a targets <<<"${TARGETS:-x86_64-unknown-linux-musl aarch64-unknown-linu
 
 want=()
 for t in "${targets[@]}"; do
-  if [[ "$t" == *-windows-* ]]; then want+=("herdr-kit-${version}-${t}.zip"); else want+=("herdr-kit-${version}-${t}.tar.gz"); fi
+  if [[ "$t" == *-windows-* ]]; then want+=("herdr-tools-${version}-${t}.zip"); else want+=("herdr-tools-${version}-${t}.tar.gz"); fi
 done
 want_sorted=$(printf '%s\n' "${want[@]}" | sort)
 have=$(cd "$dir" && find . -maxdepth 1 -type f ! -name SHA256SUMS | sed 's#^\./##' | sort)

@@ -183,7 +183,7 @@ fn cli(name: &str, args: &[String]) -> i32 {
             return 0;
         }
         let mut s = load();
-        let id = if name == "claude" { "herdr@herdr-kit" } else { "herdr-copilot@herdr-kit" };
+        let id = if name == "claude" { "herdr@herdr-tools" } else { "herdr-copilot@herdr-tools" };
         let ver = conf["plugin_version"].as_str().unwrap_or(env!("CARGO_PKG_VERSION")).to_string();
         match (a(1), a(2)) {
             ("list", _) => {
@@ -234,8 +234,8 @@ fn cli(name: &str, args: &[String]) -> i32 {
             }
             ("marketplace", "add") => {
                 let m = s["marketplaces"].as_array_mut().unwrap();
-                if !m.contains(&json!("herdr-kit")) {
-                    m.push(json!("herdr-kit"));
+                if !m.contains(&json!("herdr-tools")) {
+                    m.push(json!("herdr-tools"));
                 }
                 save(&s);
             }

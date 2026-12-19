@@ -1,4 +1,4 @@
-// The plugins hold no code: their hooks run `herdr-kit` from PATH. Versions agree with the crate; every JSON file the
+// The plugins hold no code: their hooks run `herdr-tools` from PATH. Versions agree with the crate; every JSON file the
 // repo ships parses; nothing in the plugins is a symlink.
 mod common;
 use common::*;
@@ -19,14 +19,14 @@ const COPILOT_EVENTS: [&str; 9] = [
 ];
 
 #[test]
-fn claude_hooks_run_herdr_kit_in_exec_form() {
+fn claude_hooks_run_herdr_tools_in_exec_form() {
     let j = read_json(repo("plugins/herdr/hooks/hooks.json"));
     let mut seen = Vec::new();
     for (event, groups) in j["hooks"].as_object().unwrap() {
         for g in groups.as_array().unwrap() {
             for h in g["hooks"].as_array().unwrap() {
                 assert_eq!(h["type"], "command");
-                assert_eq!(h["command"], "herdr-kit", "{event}: no shell, no interpreter, found on PATH");
+                assert_eq!(h["command"], "herdr-tools", "{event}: no shell, no interpreter, found on PATH");
                 let args: Vec<&str> = h["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
                 assert_eq!(args[0], "hook");
                 assert!(["bg-report", "child-done"].contains(&args[1]), "{args:?}");
@@ -43,7 +43,7 @@ fn claude_hooks_run_herdr_kit_in_exec_form() {
 }
 
 #[test]
-fn copilot_hooks_run_herdr_kit_for_each_event_on_both_shells() {
+fn copilot_hooks_run_herdr_tools_for_each_event_on_both_shells() {
     let j = read_json(repo("plugins/herdr-copilot/hooks/hooks.json"));
     assert_eq!(j["version"], 1);
     let hooks = j["hooks"].as_object().unwrap();
@@ -54,8 +54,8 @@ fn copilot_hooks_run_herdr_kit_for_each_event_on_both_shells() {
     assert_eq!(events, want);
     for (event, list) in hooks {
         for h in list.as_array().unwrap() {
-            assert_eq!(h["bash"], format!("herdr-kit hook copilot {event}"));
-            assert_eq!(h["powershell"], format!("herdr-kit hook copilot {event}"));
+            assert_eq!(h["bash"], format!("herdr-tools hook copilot {event}"));
+            assert_eq!(h["powershell"], format!("herdr-tools hook copilot {event}"));
             assert!(h["timeoutSec"].as_u64().unwrap() <= 5);
         }
     }
@@ -82,7 +82,7 @@ fn plugin_and_package_versions_match_the_crate() {
         assert_eq!(read_json(repo(f))["version"], v, "{f}");
     }
     let r = World::new("mf").run(&["version"], "", &[]);
-    assert_eq!(r.stdout.trim(), format!("herdr-kit {v}"));
+    assert_eq!(r.stdout.trim(), format!("herdr-tools {v}"));
 }
 
 #[test]
@@ -140,9 +140,9 @@ fn every_json_file_in_the_repo_parses() {
 #[test]
 fn both_marketplaces_list_their_plugin() {
     let c = read_json(repo(".claude-plugin/marketplace.json"));
-    assert_eq!(c["name"], "herdr-kit");
+    assert_eq!(c["name"], "herdr-tools");
     assert_eq!(c["plugins"][0]["source"], "./plugins/herdr");
     let g = read_json(repo(".github/plugin/marketplace.json"));
-    assert_eq!(g["name"], "herdr-kit");
+    assert_eq!(g["name"], "herdr-tools");
     assert_eq!(g["plugins"][0]["source"], "./plugins/herdr-copilot");
 }

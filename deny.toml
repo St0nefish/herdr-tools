@@ -7,7 +7,7 @@ version = 2
 
 [licenses]
 version = 2
-# Permissive licenses only. The herdr-kit crate itself is unpublished (publish = false) and skipped.
+# Permissive licenses only. The herdr-tools crate itself is unpublished (publish = false) and skipped.
 allow = ["MIT", "Apache-2.0", "Zlib"]
 private = { ignore = true }
 

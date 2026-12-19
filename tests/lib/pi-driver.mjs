@@ -1,4 +1,4 @@
-// Drives pi/herdr-kit.ts with a fake pi ExtensionAPI and a fake hc. Run: node --experimental-strip-types
+// Drives pi/herdr-tools.ts with a fake pi ExtensionAPI and a fake hc. Run: node --experimental-strip-types
 // pi-driver.mjs <extension> <scenario>. Prints one line per hc call ("label t9 bg=...", "send t2k ..."), in order;
 // "warn <text>" is a warning pi's UI would show. Env for the fake hc: SELF, PARENT, LS, LABEL_DELAY_MS.
 import { pathToFileURL } from "node:url";

@@ -1,4 +1,4 @@
-// `herdr-kit doctor`: every check, exit codes, read-only.
+// `herdr-tools doctor`: every check, exit codes, read-only.
 mod common;
 use common::*;
 use serde_json::{json, Value};
@@ -68,12 +68,12 @@ fn every_command_answers_help_on_stdout_with_exit_0_and_a_bad_argument_with_exit
     ] {
         let r = w.run(args, "", &[]);
         assert_eq!(r.status, 0, "{args:?}: {}", r.stderr);
-        assert!(r.stdout.starts_with("usage: herdr-kit"), "{args:?}: {}", r.stdout);
+        assert!(r.stdout.starts_with("usage: herdr-tools"), "{args:?}: {}", r.stdout);
     }
     for args in [&["doctor", "--bogus"][..], &["watch", "bogus"], &["check-upstream", "x"], &["bogus"]] {
         let r = w.run(args, "", &[]);
         assert_eq!(r.status, 2, "{args:?}");
-        assert!(r.stderr.contains("usage: herdr-kit"), "{args:?}: {}", r.stderr);
+        assert!(r.stderr.contains("usage: herdr-tools"), "{args:?}: {}", r.stderr);
     }
 }
 
@@ -87,7 +87,7 @@ fn everything_good_exit_0_no_warn_or_fail() {
     let bad: Vec<&Value> = r.checks.values().filter(|c| st(c) == "warn" || st(c) == "fail").collect();
     assert!(bad.is_empty(), "{bad:?}");
     assert_eq!(st(&r.checks["copilot-models"]), "skip");
-    assert!(msg(&r.checks["herdr-kit"]).contains("plugin hooks run `herdr-kit` from the PATH"));
+    assert!(msg(&r.checks["herdr-tools"]).contains("plugin hooks run `herdr-tools` from the PATH"));
 }
 
 #[test]
@@ -104,9 +104,9 @@ fn human_output_one_line_per_check_then_a_summary() {
 #[test]
 fn a_drift_marker_warn_exit_1_lists_each_keys_note_and_missing_fields() {
     let w = w();
-    fs::create_dir_all(w.dir("state").join("herdr-kit")).unwrap();
+    fs::create_dir_all(w.dir("state").join("herdr-tools")).unwrap();
     fs::write(
-        w.dir("state").join("herdr-kit").join("drift.json"),
+        w.dir("state").join("herdr-tools").join("drift.json"),
         json!({"claude.stop": {"note": "Stop payload lost background_tasks", "missing": ["background_tasks"]}})
             .to_string(),
     )
@@ -190,12 +190,12 @@ fn plugins_not_installed_disabled_and_wrong_version_warn_absent_cli_skips() {
     assert_eq!(st(&s["plugin-claude"]), "warn");
     assert!(msg(&s["plugin-claude"]).contains("not installed"));
     assert_eq!(st(&s["plugin-copilot"]), "warn");
-    w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-kit", "version": "0.1.0", "enabled": true}], "marketplaces": []}}}));
+    w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-tools", "version": "0.1.0", "enabled": true}], "marketplaces": []}}}));
     let m = msg(&state(&w, &[])["plugin-claude"]).to_string();
-    assert!(m.contains("0.1.0") && m.contains("this herdr-kit is"), "{m}");
-    w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-kit", "version": env!("CARGO_PKG_VERSION"), "enabled": false}], "marketplaces": []}}}));
+    assert!(m.contains("0.1.0") && m.contains("this herdr-tools is"), "{m}");
+    w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-tools", "version": env!("CARGO_PKG_VERSION"), "enabled": false}], "marketplaces": []}}}));
     assert!(msg(&state(&w, &[])["plugin-claude"]).contains("disabled"));
-    let s = state(&w, &[("HERDR_KIT_CLAUDE", "no-such-claude"), ("HERDR_KIT_COPILOT", "no-such-copilot")]);
+    let s = state(&w, &[("HERDR_TOOLS_CLAUDE", "no-such-claude"), ("HERDR_TOOLS_COPILOT", "no-such-copilot")]);
     assert_eq!(st(&s["plugin-claude"]), "skip");
     assert_eq!(st(&s["plugin-copilot"]), "skip");
 }
@@ -260,22 +260,22 @@ fn check_upstream_command_exit_3_on_drift_0_when_current() {
 fn watcher_running_from_another_binary_warns_this_one_passes_old_ones_warn_bad_settings_warn_bad_state_warns() {
     let w = w();
     let running = |argv: Value| json!({"get": {"t9": agent(), "stuck-watch": {"state": "live", "argv": argv}}, "ls": {"terminals": [{"address": "t9", "state": "live"}]}});
-    w.set(running(json!(["/x/herdr-kit", "watch", "run"])));
+    w.set(running(json!(["/x/herdr-tools", "watch", "run"])));
     let s = state(&w, &[]);
     assert_eq!(st(&s["watcher"]), "warn");
-    assert!(msg(&s["watcher"]).contains("not this herdr-kit"));
+    assert!(msg(&s["watcher"]).contains("not this herdr-tools"));
     w.set(running(json!([BIN, "watch", "run"])));
     let s = state(&w, &[]);
     assert_eq!(st(&s["watcher"]), "pass");
     assert!(msg(&s["watcher"]).contains("running"));
     w.set(running(json!(["node", "/x/watcher/scripts/herdr-stuck-watch.mjs", "run"])));
     assert_eq!(st(&state(&w, &[])["watcher"]), "warn");
-    fs::create_dir_all(w.dir("config").join("herdr-kit")).unwrap();
-    fs::write(w.dir("config").join("herdr-kit").join("stuck.env"), "this line has no equals\n").unwrap();
+    fs::create_dir_all(w.dir("config").join("herdr-tools")).unwrap();
+    fs::write(w.dir("config").join("herdr-tools").join("stuck.env"), "this line has no equals\n").unwrap();
     assert_eq!(st(&state(&w, &[])["watcher-config"]), "warn");
-    fs::remove_file(w.dir("config").join("herdr-kit").join("stuck.env")).unwrap();
-    fs::create_dir_all(w.dir("state").join("herdr-kit")).unwrap();
-    fs::write(w.dir("state").join("herdr-kit").join("stuck.json"), "{nope").unwrap();
+    fs::remove_file(w.dir("config").join("herdr-tools").join("stuck.env")).unwrap();
+    fs::create_dir_all(w.dir("state").join("herdr-tools")).unwrap();
+    fs::write(w.dir("state").join("herdr-tools").join("stuck.json"), "{nope").unwrap();
     assert_eq!(st(&state(&w, &[])["watcher-config"]), "warn");
 }
 
@@ -292,17 +292,17 @@ fn pi_extension_counted_once_twice_or_none_warns_old_pi_warns() {
     let w = w();
     let ext = w.dir("pi").join("extensions");
     assert_eq!(st(&state(&w, &[])["pi"]), "pass");
-    fs::write(ext.join("copy.ts"), "// herdr-kit for pi").unwrap();
+    fs::write(ext.join("copy.ts"), "// herdr-tools for pi").unwrap();
     let s = state(&w, &[]);
     assert_eq!(st(&s["pi"]), "warn");
     assert!(msg(&s["pi"]).contains("2 extensions"));
     fs::remove_file(ext.join("copy.ts")).unwrap();
-    fs::remove_file(ext.join("herdr-kit.ts")).unwrap();
+    fs::remove_file(ext.join("herdr-tools.ts")).unwrap();
     assert_eq!(st(&state(&w, &[])["pi"]), "warn");
-    fs::copy(repo("pi/herdr-kit.ts"), ext.join("herdr-kit.ts")).unwrap();
+    fs::copy(repo("pi/herdr-tools.ts"), ext.join("herdr-tools.ts")).unwrap();
     w.set(json!({"pi": {"version": "1.2.0"}}));
     assert_eq!(st(&state(&w, &[])["pi"]), "warn");
-    assert_eq!(st(&state(&w, &[("HERDR_KIT_PI", "no-such-pi")])["pi"]), "pass");
+    assert_eq!(st(&state(&w, &[("HERDR_TOOLS_PI", "no-such-pi")])["pi"]), "pass");
 }
 
 #[test]
@@ -347,28 +347,28 @@ fn no_child_alert_set_warn() {
 }
 
 #[test]
-fn herdr_kit_missing_from_path_fails_loudly() {
+fn herdr_tools_missing_from_path_fails_loudly() {
     let w = w();
     let empty = w.root.join("empty");
     fs::create_dir_all(&empty).unwrap();
     let s = state(&w, &[("PATH", &empty.display().to_string())]);
-    assert_eq!(st(&s["herdr-kit"]), "fail");
-    assert!(msg(&s["herdr-kit"]).contains("not on PATH"));
+    assert_eq!(st(&s["herdr-tools"]), "fail");
+    assert!(msg(&s["herdr-tools"]).contains("not on PATH"));
 }
 
 #[cfg(unix)]
 #[test]
-fn another_herdr_kit_version_first_on_path_warns() {
+fn another_herdr_tools_version_first_on_path_warns() {
     use std::os::unix::fs::PermissionsExt;
     let w = w();
     let fake = w.root.join("oldkit");
     fs::create_dir_all(&fake).unwrap();
-    let exe = fake.join("herdr-kit");
-    fs::write(&exe, "#!/bin/sh\necho herdr-kit 0.0.1\n").unwrap();
+    let exe = fake.join("herdr-tools");
+    fs::write(&exe, "#!/bin/sh\necho herdr-tools 0.0.1\n").unwrap();
     fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
     let s = state(&w, &[("PATH", &fake.display().to_string())]);
-    assert_eq!(st(&s["herdr-kit"]), "warn");
-    assert!(msg(&s["herdr-kit"]).contains("0.0.1"));
+    assert_eq!(st(&s["herdr-tools"]), "warn");
+    assert!(msg(&s["herdr-tools"]).contains("0.0.1"));
 }
 
 // read-only
@@ -403,8 +403,8 @@ fn doctor_writes_nothing_and_calls_no_mutating_command() {
 fn a_drifted_and_conflicted_world_is_still_not_modified() {
     let w = w();
     fs::write(w.dir("app").join("keys.json"), r#"{"global":{"ctrl-p":"x"}}"#).unwrap();
-    fs::create_dir_all(w.dir("state").join("herdr-kit")).unwrap();
-    fs::write(w.dir("state").join("herdr-kit").join("drift.json"), r#"{"k":{"note":"n"}}"#).unwrap();
+    fs::create_dir_all(w.dir("state").join("herdr-tools")).unwrap();
+    fs::write(w.dir("state").join("herdr-tools").join("drift.json"), r#"{"k":{"note":"n"}}"#).unwrap();
     let before = w.snapshot();
     assert_eq!(w.run(&["doctor"], "", &[]).status, 1);
     assert_eq!(w.snapshot(), before);

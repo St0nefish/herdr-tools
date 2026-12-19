@@ -1,7 +1,7 @@
-// selfupdate.rs: `herdr-kit self-update` (replace this binary with a GitHub release) and the release lookup behind
+// selfupdate.rs: `herdr-tools self-update` (replace this binary with a GitHub release) and the release lookup behind
 // `doctor --online`. No HTTP client in the binary: downloads go through programs found on PATH, run from argument
 // vectors with timeouts (proc), in this order:
-//   HERDR_KIT_BASE_URL   a mirror or test folder: <base>/latest holds the tag, <base>/download/<tag>/<file> the files
+//   HERDR_TOOLS_BASE_URL   a mirror or test folder: <base>/latest holds the tag, <base>/download/<tag>/<file> the files
 //   gh                   when it is logged in: `gh release view/download` (works while the repo is private)
 //   curl + a token       GH_TOKEN or GITHUB_TOKEN, through the REST API (private repo); the token goes to curl on
 //                        stdin (`--config -`), never in its arguments
@@ -12,8 +12,8 @@
 // the expected version before it replaces this one.
 //
 // Replacing a running program: Unix writes a temporary file in the same folder and renames it over (the running
-// process keeps the old inode). Windows cannot overwrite a running .exe but can rename it: herdr-kit.exe becomes
-// herdr-kit.old.exe (herdr-kit.old-<n>.exe when an older one is still running), the new file takes its name, and the
+// process keeps the old inode). Windows cannot overwrite a running .exe but can rename it: herdr-tools.exe becomes
+// herdr-tools.old.exe (herdr-tools.old-<n>.exe when an older one is still running), the new file takes its name, and the
 // next self-update or install removes the old ones it can.
 use serde_json::Value;
 use std::fs;
@@ -21,25 +21,25 @@ use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 
 use crate::env::Env;
-use crate::kit::{cmp_version, DEFAULT_SOURCE, VERSION};
 use crate::proc::{run, run_attached, run_input, which, RunResult};
+use crate::tools::{cmp_version, DEFAULT_SOURCE, VERSION};
 use crate::util::{err, out, sha256_hex};
 
 /// `self-update --check`: a newer release exists.
 pub const EXIT_NEWER: i32 = 10;
 
-pub const USAGE: &str = "usage: herdr-kit self-update [--check] [--to <version>] [--dry-run] [--yes] [--and-install]
+pub const USAGE: &str = "usage: herdr-tools self-update [--check] [--to <version>] [--dry-run] [--yes] [--and-install]
                              [--skip-attestation]
-  Replace this herdr-kit with the latest GitHub release, never an older one unless --to names it.
+  Replace this herdr-tools with the latest GitHub release, never an older one unless --to names it.
   --check             only compare: exit 0 up to date, 10 a newer release exists, 1 could not check
   --to <version>      install this release (vX.Y.Z or X.Y.Z), older or newer
   --dry-run           say what would happen; download and replace nothing
   --yes               do not ask (without it a terminal gets a y/N prompt; no terminal: plan only)
   --and-install       afterwards run the new binary's `install --update` (adding --yes if given here)
   --skip-attestation  do not require GitHub's build provenance (checked with gh when the repo is public)
-Downloads, first that applies: HERDR_KIT_BASE_URL (a mirror); gh, when logged in (a private repo); GH_TOKEN or
+Downloads, first that applies: HERDR_TOOLS_BASE_URL (a mirror); gh, when logged in (a private repo); GH_TOKEN or
 GITHUB_TOKEN with curl (a private repo); curl, anonymous (once the repo or its releases are public). Every archive is
-checked against the release's SHA256SUMS. HERDR_KIT_REPO names another owner/repo.
+checked against the release's SHA256SUMS. HERDR_TOOLS_REPO names another owner/repo.
 Exit codes: 0 updated or nothing to do; 1 an error (nothing replaced); 2 usage; 10 (--check) a newer release exists.";
 
 const CURL_MS: u64 = 300_000;
@@ -105,10 +105,10 @@ pub fn target_for(os: &str, arch: &str) -> Option<&'static str> {
     })
 }
 
-/// herdr-kit-<version>-<target>.tar.gz, or .zip for Windows (.github/scripts/package.sh makes them).
+/// herdr-tools-<version>-<target>.tar.gz, or .zip for Windows (.github/scripts/package.sh makes them).
 pub fn asset_name(version: &str, target: &str) -> String {
     let ext = if target.contains("-windows-") { "zip" } else { "tar.gz" };
-    format!("herdr-kit-{}-{target}.{ext}", version.trim_start_matches('v'))
+    format!("herdr-tools-{}-{target}.{ext}", version.trim_start_matches('v'))
 }
 
 /// The sha256 SHA256SUMS lists for `name` ("<hex>  <name>" or "<hex> *<name>"), lower case.
@@ -144,7 +144,7 @@ enum Via {
 impl Via {
     fn describe(&self) -> &'static str {
         match self {
-            Via::Base(_) => "HERDR_KIT_BASE_URL",
+            Via::Base(_) => "HERDR_TOOLS_BASE_URL",
             Via::Gh(_) => "gh",
             Via::Api { token: Some(_), .. } => "curl with GH_TOKEN/GITHUB_TOKEN",
             Via::Api { token: None, .. } => "curl (anonymous)",
@@ -159,7 +159,7 @@ struct Net<'a> {
     via: Via,
 }
 
-/// A program: the HERDR_KIT_<NAME> override when set; on Windows, curl and tar from System32 first (a Git for Windows
+/// A program: the HERDR_TOOLS_<NAME> override when set; on Windows, curl and tar from System32 first (a Git for Windows
 /// tar on PATH cannot read .zip); else PATH.
 fn tool(env: &Env, var: &str, name: &str) -> Option<String> {
     if let Some(p) = env.get(var).filter(|p| !p.is_empty()) {
@@ -182,20 +182,20 @@ fn gh_logged_in(gh: &str) -> bool {
 
 impl<'a> Net<'a> {
     fn new(env: &'a Env) -> Result<Net<'a>, String> {
-        let repo = env.get("HERDR_KIT_REPO").unwrap_or(DEFAULT_SOURCE).to_string();
+        let repo = env.get("HERDR_TOOLS_REPO").unwrap_or(DEFAULT_SOURCE).to_string();
         let ok = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
         match repo.split_once('/') {
             Some((a, b)) if ok(a) && ok(b) => {}
-            _ => return Err(format!("HERDR_KIT_REPO={repo} is not owner/repo")),
+            _ => return Err(format!("HERDR_TOOLS_REPO={repo} is not owner/repo")),
         }
-        let curl = tool(env, "HERDR_KIT_CURL", "curl");
-        let via = if let Some(b) = env.get("HERDR_KIT_BASE_URL").filter(|b| !b.is_empty()) {
+        let curl = tool(env, "HERDR_TOOLS_CURL", "curl");
+        let via = if let Some(b) = env.get("HERDR_TOOLS_BASE_URL").filter(|b| !b.is_empty()) {
             Via::Base(b.trim_end_matches('/').to_string())
-        } else if let Some(gh) = tool(env, "HERDR_KIT_GH", "gh").filter(|g| gh_logged_in(g)) {
+        } else if let Some(gh) = tool(env, "HERDR_TOOLS_GH", "gh").filter(|g| gh_logged_in(g)) {
             Via::Gh(gh)
         } else {
             let token = ["GH_TOKEN", "GITHUB_TOKEN"].iter().find_map(|k| env.get(k).filter(|t| !t.is_empty()));
-            let api = env.get("HERDR_KIT_API_URL").unwrap_or("https://api.github.com").trim_end_matches('/');
+            let api = env.get("HERDR_TOOLS_API_URL").unwrap_or("https://api.github.com").trim_end_matches('/');
             Via::Api { api: api.to_string(), token: token.map(str::to_string) }
         };
         if !matches!(via, Via::Gh(_)) && curl.is_none() {
@@ -219,7 +219,7 @@ impl<'a> Net<'a> {
         if url.starts_with("https://") {
             a.extend(["--proto-redir".into(), "=https".into()]);
         }
-        a.extend(["-H".into(), "User-Agent: herdr-kit".into()]);
+        a.extend(["-H".into(), "User-Agent: herdr-tools".into()]);
         if let Some(acc) = accept {
             a.extend(["-H".into(), format!("Accept: {acc}")]);
         }
@@ -407,9 +407,9 @@ impl<'a> Net<'a> {
     /// When the repo is public and gh is logged in: `gh attestation verify`. Ok(None) = not checked, and why.
     fn attest(&self, archive: &Path) -> Result<Option<String>, String> {
         let gh = match &self.via {
-            Via::Base(_) => return Ok(Some("HERDR_KIT_BASE_URL is set".into())),
+            Via::Base(_) => return Ok(Some("HERDR_TOOLS_BASE_URL is set".into())),
             Via::Gh(g) => g.clone(),
-            Via::Api { .. } => match tool(self.env, "HERDR_KIT_GH", "gh").filter(|g| gh_logged_in(g)) {
+            Via::Api { .. } => match tool(self.env, "HERDR_TOOLS_GH", "gh").filter(|g| gh_logged_in(g)) {
                 Some(g) => g,
                 None => return Ok(Some("needs gh, logged in".into())),
             },
@@ -461,7 +461,7 @@ impl Scratch {
     fn new() -> Result<Scratch, String> {
         let base = std::env::temp_dir();
         for _ in 0..8 {
-            let p = base.join(format!("herdr-kit-update-{}-{}", std::process::id(), crate::util::token()));
+            let p = base.join(format!("herdr-tools-update-{}-{}", std::process::id(), crate::util::token()));
             #[cfg_attr(not(unix), allow(unused_mut))]
             let mut b = fs::DirBuilder::new();
             #[cfg(unix)]
@@ -485,15 +485,15 @@ impl Drop for Scratch {
 
 fn exe_name(windows: bool) -> &'static str {
     if windows {
-        "herdr-kit.exe"
+        "herdr-tools.exe"
     } else {
-        "herdr-kit"
+        "herdr-tools"
     }
 }
 
 /// Unpack `archive` into `dir` with tar (bsdtar on Windows reads .zip too); the binary's path.
 fn unpack(env: &Env, archive: &Path, dir: &Path, windows: bool) -> Result<PathBuf, String> {
-    let tar = tool(env, "HERDR_KIT_TAR", "tar").ok_or("tar was not found on PATH")?;
+    let tar = tool(env, "HERDR_TOOLS_TAR", "tar").ok_or("tar was not found on PATH")?;
     let flag = if archive.extension().and_then(|e| e.to_str()) == Some("zip") { "-xf" } else { "-xzf" };
     let r = run(
         &tar,
@@ -534,7 +534,7 @@ pub fn cleanup_old(exe: &Path) {
 /// use), because a running .exe cannot be overwritten; on failure the old file is put back.
 pub fn replace_exe(exe: &Path, new: &Path, windows: bool) -> Result<(), String> {
     let dir = exe.parent().ok_or_else(|| format!("{} has no folder", exe.display()))?;
-    let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("herdr-kit").to_string();
+    let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("herdr-tools").to_string();
     let tmp = dir.join(format!(".{stem}.new-{}", std::process::id()));
     let _ = fs::remove_file(&tmp);
     fs::copy(new, &tmp).map_err(|e| {
@@ -610,7 +610,7 @@ pub fn main(argv: &[String], env: Env) -> i32 {
     match update(&o, &env) {
         Ok(code) => code,
         Err(e) => {
-            err(&format!("herdr-kit self-update: {e}"));
+            err(&format!("herdr-tools self-update: {e}"));
             1
         }
     }
@@ -630,11 +630,11 @@ fn update(o: &Opts, env: &Env) -> Result<i32, String> {
     let tag = norm_tag(&rel.tag).ok_or_else(|| format!("release tag {:?} is not vX.Y.Z", rel.tag))?;
     let version = tag.trim_start_matches('v').to_string();
     let cmp = cmp_version(&version, VERSION).unwrap_or(0);
-    let here = format!("herdr-kit {VERSION} at {}", exe.display());
+    let here = format!("herdr-tools {VERSION} at {}", exe.display());
 
     if o.check {
         return Ok(if cmp > 0 {
-            out(&format!("{here}: release {tag} is newer (herdr-kit self-update)"));
+            out(&format!("{here}: release {tag} is newer (herdr-tools self-update)"));
             EXIT_NEWER
         } else {
             out(&format!("{here}: up to date (latest release {tag})"));
@@ -696,13 +696,13 @@ fn update(o: &Opts, env: &Env) -> Result<i32, String> {
     }
     let r = run(&bin.display().to_string(), &["version".into()], false, 30_000, &[]);
     let says = r.stdout.trim().to_string();
-    if r.code != 0 || says != format!("herdr-kit {version}") {
+    if r.code != 0 || says != format!("herdr-tools {version}") {
         return Err(format!("the downloaded binary does not run here or is not {version} (it printed {says:?}, exit {}); nothing replaced", r.code));
     }
     replace_exe(&exe, &bin, windows)?;
-    out(&format!("herdr-kit {VERSION} -> {version} at {}", exe.display()));
+    out(&format!("herdr-tools {VERSION} -> {version} at {}", exe.display()));
 
-    let watcher = matches!(crate::watch::running(env), Some(crate::watch::Running::Kit(_)));
+    let watcher = matches!(crate::watch::running(env), Some(crate::watch::Running::Tools(_)));
     if o.and_install {
         let mut a: Vec<String> = vec!["install".into(), "--update".into()];
         if o.yes {
@@ -711,13 +711,15 @@ fn update(o: &Opts, env: &Env) -> Result<i32, String> {
         out(&format!("Running: {} {}", exe.display(), a.join(" ")));
         let code = run_attached(&exe.display().to_string(), &a, 1_800_000);
         if code != 0 {
-            return Err(format!("`herdr-kit install --update` exited {code}; the binary itself is updated"));
+            return Err(format!("`herdr-tools install --update` exited {code}; the binary itself is updated"));
         }
     } else {
-        out("Next: herdr-kit install --update   (moves the installed plugins, mods and pi extension to this version)");
+        out(
+            "Next: herdr-tools install --update   (moves the installed plugins, mods and pi extension to this version)",
+        );
     }
     if watcher {
-        out("The stuck watcher still runs the old binary: herdr-kit watch restart");
+        out("The stuck watcher still runs the old binary: herdr-tools watch restart");
     }
     Ok(0)
 }
@@ -738,17 +740,18 @@ mod tests {
         assert_eq!(target_for("windows", "aarch64"), Some("aarch64-pc-windows-msvc"));
         assert_eq!(target_for("freebsd", "x86_64"), None);
         assert_eq!(target_for("linux", "riscv64"), None);
-        assert_eq!(asset_name("v0.6.1", "x86_64-pc-windows-msvc"), "herdr-kit-0.6.1-x86_64-pc-windows-msvc.zip");
-        assert_eq!(asset_name("0.6.1", "aarch64-apple-darwin"), "herdr-kit-0.6.1-aarch64-apple-darwin.tar.gz");
+        assert_eq!(asset_name("v0.6.1", "x86_64-pc-windows-msvc"), "herdr-tools-0.6.1-x86_64-pc-windows-msvc.zip");
+        assert_eq!(asset_name("0.6.1", "aarch64-apple-darwin"), "herdr-tools-0.6.1-aarch64-apple-darwin.tar.gz");
     }
 
     #[test]
     fn sums_are_matched_by_exact_name() {
         let h = "a".repeat(64);
-        let sums = format!("{h}  herdr-kit-1.0.0-x.tar.gz\n{}  *herdr-kit-1.0.0-y.zip\nnot a line\n", "B".repeat(64));
-        assert_eq!(sum_for(&sums, "herdr-kit-1.0.0-x.tar.gz"), Some(h.clone()));
-        assert_eq!(sum_for(&sums, "herdr-kit-1.0.0-y.zip"), Some("b".repeat(64)));
-        assert_eq!(sum_for(&sums, "herdr-kit-1.0.0-x.tar"), None);
+        let sums =
+            format!("{h}  herdr-tools-1.0.0-x.tar.gz\n{}  *herdr-tools-1.0.0-y.zip\nnot a line\n", "B".repeat(64));
+        assert_eq!(sum_for(&sums, "herdr-tools-1.0.0-x.tar.gz"), Some(h.clone()));
+        assert_eq!(sum_for(&sums, "herdr-tools-1.0.0-y.zip"), Some("b".repeat(64)));
+        assert_eq!(sum_for(&sums, "herdr-tools-1.0.0-x.tar"), None);
         assert_eq!(sum_for(&format!("{}  n\n", "a".repeat(63)), "n"), None);
     }
 
@@ -777,7 +780,7 @@ mod tests {
     #[test]
     fn unix_replace_is_a_rename_over_the_file() {
         let d = scratch("unix");
-        let exe = d.join("herdr-kit");
+        let exe = d.join("herdr-tools");
         let new = d.join("new");
         fs::write(&exe, "old").unwrap();
         fs::write(&new, "new").unwrap();
@@ -790,42 +793,42 @@ mod tests {
     #[test]
     fn windows_replace_moves_the_old_exe_aside_and_cleanup_removes_it() {
         let d = scratch("win");
-        let exe = d.join("herdr-kit.exe");
+        let exe = d.join("herdr-tools.exe");
         let new = d.join("new.exe");
         fs::write(&exe, "v1").unwrap();
         fs::write(&new, "v2").unwrap();
         replace_exe(&exe, &new, true).unwrap();
         assert_eq!(fs::read_to_string(&exe).unwrap(), "v2");
         // Not running here, so the old copy is already gone; a leftover from a crashed update is cleaned next time.
-        assert!(!d.join("herdr-kit.old.exe").exists());
-        fs::write(d.join("herdr-kit.old.exe"), "x").unwrap();
-        fs::write(d.join("herdr-kit.old-3.exe"), "x").unwrap();
-        fs::write(d.join("herdr-kit.older.exe"), "keep").unwrap();
+        assert!(!d.join("herdr-tools.old.exe").exists());
+        fs::write(d.join("herdr-tools.old.exe"), "x").unwrap();
+        fs::write(d.join("herdr-tools.old-3.exe"), "x").unwrap();
+        fs::write(d.join("herdr-tools.older.exe"), "keep").unwrap();
         cleanup_old(&exe);
-        assert!(!d.join("herdr-kit.old.exe").exists());
-        assert!(!d.join("herdr-kit.old-3.exe").exists());
-        assert!(d.join("herdr-kit.older.exe").exists(), "only our own names are removed");
+        assert!(!d.join("herdr-tools.old.exe").exists());
+        assert!(!d.join("herdr-tools.old-3.exe").exists());
+        assert!(d.join("herdr-tools.older.exe").exists(), "only our own names are removed");
     }
 
     #[cfg(unix)]
     #[test]
     fn windows_replace_skips_an_old_copy_it_cannot_remove() {
-        // Stand-in for "herdr-kit.old.exe is still running": a directory of that name cannot be removed as a file.
+        // Stand-in for "herdr-tools.old.exe is still running": a directory of that name cannot be removed as a file.
         let d = scratch("win-busy");
-        let exe = d.join("herdr-kit.exe");
+        let exe = d.join("herdr-tools.exe");
         let new = d.join("new.exe");
         fs::write(&exe, "v2").unwrap();
         fs::write(&new, "v3").unwrap();
-        fs::create_dir(d.join("herdr-kit.old.exe")).unwrap();
+        fs::create_dir(d.join("herdr-tools.old.exe")).unwrap();
         replace_exe(&exe, &new, true).unwrap();
         assert_eq!(fs::read_to_string(&exe).unwrap(), "v3");
-        assert!(d.join("herdr-kit.old.exe").is_dir(), "left alone");
+        assert!(d.join("herdr-tools.old.exe").is_dir(), "left alone");
     }
 
     #[test]
     fn a_failed_replace_leaves_the_old_binary() {
         let d = scratch("fail");
-        let exe = d.join("herdr-kit.exe");
+        let exe = d.join("herdr-tools.exe");
         fs::write(&exe, "v1").unwrap();
         for windows in [false, true] {
             assert!(replace_exe(&exe, &d.join("missing"), windows).is_err());

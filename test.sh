@@ -32,7 +32,7 @@ fi
 
 if have node; then
   echo "== node --test (agents-bg mod, pi extension)"
-  node --test tests/agents-bg.test.mjs tests/pi-herdr-kit.test.mjs || fail "node tests"
+  node --test tests/agents-bg.test.mjs tests/pi-herdr-tools.test.mjs || fail "node tests"
 else
   skip "JS tests of the agents-bg mod and the pi extension (node is not installed; they are optional)"
 fi

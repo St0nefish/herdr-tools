@@ -1,7 +1,7 @@
 // hooks/claude.rs: the Claude Code hooks.
 //
-// `herdr-kit hook bg-report` (Stop, SubagentStop, SessionEnd): mirror the session's background work into the hc
-// terminal label `bg`. `herdr-kit hook child-done` (Stop): tell the parent terminal when this session has really
+// `herdr-tools hook bg-report` (Stop, SubagentStop, SessionEnd): mirror the session's background work into the hc
+// terminal label `bg`. `herdr-tools hook child-done` (Stop): tell the parent terminal when this session has really
 // finished. hc itself pushes only blocked/error/exit, not a plain finish, and a session waiting on background work
 // looks finished to it. "Finished": the Stop payload lists no background tasks and no crons, no child terminal of
 // this one is still working or blocked, and this turn did not already `hc send` the parent. At most one alert per

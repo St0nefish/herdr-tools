@@ -6,22 +6,22 @@ Copilot session has really finished. The label schema, the parent alert rules an
 `plugins/herdr/README.md`; this file covers what differs for Copilot.
 
 ```bash
-copilot plugin marketplace add St0nefish/herdr-kit     # private repo: needs your GitHub access (unverified from GitHub)
-copilot plugin install herdr-copilot@herdr-kit
+copilot plugin marketplace add St0nefish/herdr-tools     # private repo: needs your GitHub access (unverified from GitHub)
+copilot plugin install herdr-copilot@herdr-tools
 ```
 
 From a clone: `copilot plugin marketplace add <path to the clone>` (verified on Copilot CLI 1.0.124). A plugin from a
 local marketplace folder is loaded live from that folder, not copied: `git pull` updates it, and deleting the clone
-breaks it. Or run `herdr-kit install` (README.md at the repo root). The plugin holds no code: needs the `herdr-kit`
+breaks it. Or run `herdr-tools install` (README.md at the repo root). The plugin holds no code: needs the `herdr-tools`
 binary on the PATH Copilot starts with. Copilot runs the hook's `bash` command on Linux and macOS and its `powershell`
-command on Windows; both are just `herdr-kit hook copilot <event>`, so neither shell does any work. Without `herdr-kit`
-on the PATH nothing happens: Copilot CLI 1.0.129 shows nothing and logs nothing (checked live); `herdr-kit doctor`
+command on Windows; both are just `herdr-tools hook copilot <event>`, so neither shell does any work. Without `herdr-tools`
+on the PATH nothing happens: Copilot CLI 1.0.129 shows nothing and logs nothing (checked live); `herdr-tools doctor`
 fails in that case.
 
 ## How it works
 
 Copilot's `agentStop` payload has no list of running work (Claude Code's `Stop` has one), so the hooks keep a small
-ledger per hc terminal (`$COPILOT_PLUGIN_DATA`, else the herdr-kit state folder) from the events that start and end
+ledger per hc terminal (`$COPILOT_PLUGIN_DATA`, else the herdr-tools state folder) from the events that start and end
 work, and write the label from it:
 
 | Event | Action |
@@ -38,7 +38,7 @@ work, and write the label from it:
 A finished shell or subagent while the session is idle rewrites the label at once. Shells become tasks of type `shell`
 (id `shell-<N>`, desc from the tool call's description, else `background shell`), subagents type `subagent` with
 `agent_type`. A subagent's own turns arrive as `agentStop`/`userPromptSubmitted` with its id as `sessionId`; they are
-ignored. Copilot hooks block the session, so each hook is one `herdr-kit` start (well under 1 ms on Linux), one lock
+ignored. Copilot hooks block the session, so each hook is one `herdr-tools` start (well under 1 ms on Linux), one lock
 and at most one `hc label`; the parent alert (several `hc` calls and an `hc send` that can wait a minute) runs in a detached
 process. Tool hooks are limited to the tools above by a `matcher`.
 
@@ -54,7 +54,7 @@ not while a child terminal of ours works, not when this turn already ran `hc sen
 - Claude Code event names (`Stop`, `PostToolUse`) also work in Copilot but carry Claude field names; the plugin uses
   Copilot's own names only.
 - An async shell result without a `shellId` (a Copilot change) is not tracked and records a drift marker that
-  `herdr-kit doctor` reports.
+  `herdr-tools doctor` reports.
 
 ## Settings
 
@@ -62,9 +62,9 @@ not while a child terminal of ours works, not when this turn already ran `hc sen
 line), `HERDR_COPILOT_TTL_H` (6), `HERDR_COPILOT_CAPTURE=<file>` (append every hook payload to that file, for
 debugging; payloads hold your prompts and tool output, so leave it off).
 
-## Verified (Copilot CLI 1.0.124 with the Node hooks; 1.0.129 with `herdr-kit`; model Copilot Fusion, Linux, `--plugin-dir`)
+## Verified (Copilot CLI 1.0.124 with the Node hooks; 1.0.129 with `herdr-tools`; model Copilot Fusion, Linux, `--plugin-dir`)
 
-With `herdr-kit` (1.0.129): `sleep 20` started async showed as `shell-0` in the label while it ran and was removed
+With `herdr-tools` (1.0.129): `sleep 20` started async showed as `shell-0` in the label while it ran and was removed
 when it finished; the agent's first "done" (shell still running) sent no alert, and the parent stand-in got exactly one
 alert after the shell ended. With the Node hooks (1.0.124):
 

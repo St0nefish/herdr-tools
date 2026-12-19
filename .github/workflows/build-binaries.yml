@@ -2,15 +2,15 @@ name: Build binaries
 
 # Builds one tree's release archives, called by slow.yml (the merge of a PR onto master)
 # and master.yml (a commit whose tree has none yet). The result is the Actions artifact
-# herdr-kit-tree-<tree>: every archive the release ships plus SHA256SUMS, kept 90 days.
+# herdr-tools-tree-<tree>: every archive the release ships plus SHA256SUMS, kept 90 days.
 # A tree that already has one is not rebuilt.
 #
-#   lookup  does herdr-kit-tree-<tree> exist? (.github/scripts/artifact.sh)
+#   lookup  does herdr-tools-tree-<tree> exist? (.github/scripts/artifact.sh)
 #   build   per release target, on its OS: `cargo build --release --locked`; on the
 #           runner's own CPU (Linux x86_64, macOS arm64, Windows x86_64) the binary is
 #           smoke-tested (.github/scripts/smoke-binary.sh)
-#   bundle  .github/scripts/package.sh: archives named herdr-kit-<version>-<target>,
-#           each binary's CPU checked, SHA256SUMS; uploaded as herdr-kit-tree-<tree>
+#   bundle  .github/scripts/package.sh: archives named herdr-tools-<version>-<target>,
+#           each binary's CPU checked, SHA256SUMS; uploaded as herdr-tools-tree-<tree>
 #
 # Merge mode (base-sha + head-sha) rebuilds the merge with merge-tree.sh and refuses a
 # tree other than `tree`; ref mode checks out `ref`.
@@ -63,9 +63,9 @@ jobs:
           TREE: ${{ inputs.tree }}
         run: |
           [[ "$TREE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::tree must be a full hash, got '${TREE}'"; exit 1; }
-          id=$(.github/scripts/artifact.sh find "herdr-kit-tree-${TREE}")
+          id=$(.github/scripts/artifact.sh find "herdr-tools-tree-${TREE}")
           if [[ -n "$id" ]]; then
-            echo "herdr-kit-tree-${TREE} exists (artifact ${id}); not rebuilding."
+            echo "herdr-tools-tree-${TREE} exists (artifact ${id}); not rebuilding."
             echo "found=true" >>"$GITHUB_OUTPUT"
           else
             echo "found=false" >>"$GITHUB_OUTPUT"
@@ -160,8 +160,8 @@ jobs:
             export "CARGO_TARGET_${t}_LINKER=rust-lld"
           fi
           cargo build --release --locked --target "$TARGET"
-          exe=herdr-kit
-          [[ "$TARGET" == *-windows-* ]] && exe=herdr-kit.exe
+          exe=herdr-tools
+          [[ "$TARGET" == *-windows-* ]] && exe=herdr-tools.exe
           mkdir -p "bins/${TARGET}"
           cp "target/${TARGET}/release/${exe}" "bins/${TARGET}/${exe}"
 
@@ -170,14 +170,14 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          exe=herdr-kit
-          [[ "$TARGET" == *-windows-* ]] && exe=herdr-kit.exe
+          exe=herdr-tools
+          [[ "$TARGET" == *-windows-* ]] && exe=herdr-tools.exe
           version=$(.github/scripts/crate-meta.sh | sed -n 's/^version=//p')
           .github/scripts/smoke-binary.sh "bins/${TARGET}/${exe}" "$version"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: herdr-kit-build-${{ inputs.tree }}-${{ matrix.target }}
+          name: herdr-tools-build-${{ inputs.tree }}-${{ matrix.target }}
           path: bins/
           retention-days: 1
           if-no-files-found: error
@@ -204,7 +204,7 @@ jobs:
 
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          pattern: herdr-kit-build-${{ inputs.tree }}-*
+          pattern: herdr-tools-build-${{ inputs.tree }}-*
           path: bins
           merge-multiple: true
 
@@ -217,7 +217,7 @@ jobs:
           version=$(.github/scripts/crate-meta.sh | sed -n 's/^version=//p')
           .github/scripts/package.sh bins "$version" dist
           {
-            echo "### herdr-kit-tree-${TREE}"
+            echo "### herdr-tools-tree-${TREE}"
             echo '```'
             cat dist/SHA256SUMS
             echo '```'
@@ -225,7 +225,7 @@ jobs:
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: herdr-kit-tree-${{ inputs.tree }}
+          name: herdr-tools-tree-${{ inputs.tree }}
           path: dist/
           retention-days: 90
           if-no-files-found: error

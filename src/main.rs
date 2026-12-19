@@ -1,4 +1,4 @@
-// herdr-kit: Herdr tooling for coding agents in one program. The Claude Code and Copilot CLI plugins call its `hook`
+// herdr-tools: Herdr tooling for coding agents in one program. The Claude Code and Copilot CLI plugins call its `hook`
 // subcommands from PATH; `watch` is the stuck-session watcher; `install`, `doctor` and `check-upstream` set up and
 // check a machine. No runtime (Node, Python, bash, jq) is needed.
 mod alert;
@@ -7,11 +7,11 @@ mod env;
 mod fsx;
 mod hooks;
 mod install;
-mod kit;
 mod label;
 mod paths;
 mod proc;
 mod selfupdate;
+mod tools;
 mod upstream;
 mod util;
 mod watch;
@@ -20,7 +20,7 @@ use std::io::Read;
 
 use env::Env;
 
-const USAGE: &str = "usage: herdr-kit <command>
+const USAGE: &str = "usage: herdr-tools <command>
   hook bg-report | hook child-done      Claude Code hooks (payload on stdin; silent, always exit 0)
   hook copilot <event>                  Copilot CLI hooks (agentStop, subagentStart, subagentStop, notification,
                                         postToolUse, postToolUseFailure, sessionStart, sessionEnd, userPromptSubmitted)
@@ -84,24 +84,24 @@ fn main() {
         "doctor" => doctor::main(&rest, env),
         "check-upstream" => {
             let source = match rest.as_slice() {
-                [] => kit::Source::Embedded,
+                [] => tools::Source::Embedded,
                 [h] if h == "--help" || h == "-h" => {
-                    crate::util::out("usage: herdr-kit check-upstream [--source <path to a herdr-kit clone>]\n  exit 0: the shipped Herdr mods our clones were cut from are unchanged (or Herdr is not here); 3: one changed");
+                    crate::util::out("usage: herdr-tools check-upstream [--source <path to a herdr-tools clone>]\n  exit 0: the shipped Herdr mods our clones were cut from are unchanged (or Herdr is not here); 3: one changed");
                     std::process::exit(0);
                 }
                 [flag, p] if flag == "--source" => {
-                    kit::Source::Dir(std::path::absolute(p).unwrap_or_else(|_| std::path::PathBuf::from(p)))
+                    tools::Source::Dir(std::path::absolute(p).unwrap_or_else(|_| std::path::PathBuf::from(p)))
                 }
                 _ => {
-                    crate::util::err("usage: herdr-kit check-upstream [--source <path to a herdr-kit clone>]");
+                    crate::util::err("usage: herdr-tools check-upstream [--source <path to a herdr-tools clone>]");
                     std::process::exit(2);
                 }
             };
-            let ctx = kit::Ctx::new(env, source);
+            let ctx = tools::Ctx::new(env, source);
             upstream::check(&ctx, &mut watch::Stdout)
         }
         "version" | "--version" | "-V" => {
-            crate::util::out(&format!("herdr-kit {}", kit::VERSION));
+            crate::util::out(&format!("herdr-tools {}", tools::VERSION));
             0
         }
         "help" | "--help" | "-h" => {

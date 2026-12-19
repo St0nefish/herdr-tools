@@ -1,12 +1,12 @@
-// install.rs: install, update, list and remove the herdr-kit pieces on this machine, on any OS.
+// install.rs: install, update, list and remove the herdr-tools pieces on this machine, on any OS.
 //
-//   herdr-kit install [install|uninstall|list|doctor] [--only a,b] [--skip a,b] [--dry-run] [--yes] [--force]
+//   herdr-tools install [install|uninstall|list|doctor] [--only a,b] [--skip a,b] [--dry-run] [--yes] [--force]
 //                     [--update] [--json] [--source <owner/repo|path>] [--clone-layout <layout>] [--uninstall]
 //
 // It prints the exact plan first and acts only after --yes (or a y at the prompt on a terminal). --dry-run never acts.
-// What it did is recorded in <state dir>/herdr-kit/install.json; uninstall removes exactly what that record lists.
+// What it did is recorded in <state dir>/herdr-tools/install.json; uninstall removes exactly what that record lists.
 // Agent settings change only through the agents' own plugin CLIs; PATH and the registry are never touched.
-// Test seams: HERDR_KIT_CLAUDE / _COPILOT / _PI / _HERDR_APP and HERDR_BG_HC name a stand-in for a program.
+// Test seams: HERDR_TOOLS_CLAUDE / _COPILOT / _PI / _HERDR_APP and HERDR_BG_HC name a stand-in for a program.
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -15,13 +15,13 @@ use std::path::{Path, PathBuf};
 
 use crate::env::Env;
 use crate::fsx::{read_json, write_atomic};
-use crate::kit::*;
+use crate::tools::*;
 use crate::util::{iso, parse_json, real_now_ms, sha256_hex, to_json, Obj};
 use crate::watch::{self, Buf};
 
 pub fn usage() -> String {
     format!(
-        "usage: herdr-kit install [install|uninstall|list|doctor] [options]
+        "usage: herdr-tools install [install|uninstall|list|doctor] [options]
   --only a,b          just these components ({})
   --skip a,b          leave these out
   --dry-run           print the plan, change nothing
@@ -36,7 +36,7 @@ pub fn usage() -> String {
   --uninstall         same as the uninstall command
   --list              same as the list command
 Default selection: Claude plugin if claude is installed, Copilot plugin if copilot is, both mods if herdr-app is, the pi
-extension if pi is. The watcher is only installed with --only watcher. herdr-kit itself must be on the PATH the agents
+extension if pi is. The watcher is only installed with --only watcher. herdr-tools itself must be on the PATH the agents
 see: the plugin hooks run it from there.",
         component_ids().join(", ")
     )
@@ -265,7 +265,7 @@ pub fn paren_version(s: &str) -> Option<String> {
         let r = s[p..].strip_prefix('v').unwrap_or(&s[p..]);
         let close = r.find(')')?;
         let inner = &r[..close];
-        if crate::kit::parse_version(inner).is_some() {
+        if crate::tools::parse_version(inner).is_some() {
             let b = inner.as_bytes();
             // \d+\.\d+\.\d+ must start right after "(" or "(v".
             if b.first().is_some_and(u8::is_ascii_digit) {
@@ -286,7 +286,7 @@ pub fn paren_version(s: &str) -> Option<String> {
     None
 }
 
-/// The rest of the line after `herdr-copilot@herdr-kit` in `copilot plugin list`, if listed.
+/// The rest of the line after `herdr-copilot@herdr-tools` in `copilot plugin list`, if listed.
 pub fn copilot_line_rest(text: &str) -> Option<String> {
     for line in text.split('\n') {
         let line = line.strip_suffix('\r').unwrap_or(line);
@@ -300,7 +300,7 @@ pub fn copilot_line_rest(text: &str) -> Option<String> {
     None
 }
 
-/// Does `copilot plugin marketplace list` list herdr-kit? (`^\s*\S\s+herdr-kit(\s|$)`)
+/// Does `copilot plugin marketplace list` list herdr-tools? (`^\s*\S\s+herdr-tools(\s|$)`)
 pub fn copilot_has_marketplace(text: &str) -> bool {
     text.split('\n').any(|l| {
         let l = l.trim_start();
@@ -469,7 +469,7 @@ fn plan_plugin(ctx: &Ctx, id: &str, o: &Opts, rec: &Record, source: &str, uninst
                 id,
                 "skipped",
                 format!(
-                    "already installed (version {}{}, this herdr-kit {VERSION}); re-run with --update",
+                    "already installed (version {}{}, this herdr-tools {VERSION}); re-run with --update",
                     inst.version.as_deref().unwrap_or("?"),
                     if inst.enabled { "" } else { ", disabled" }
                 ),
@@ -478,7 +478,7 @@ fn plan_plugin(ctx: &Ctx, id: &str, o: &Opts, rec: &Record, source: &str, uninst
         return out;
     }
     if crate::paths::is_absolute(ctx.env.platform(), source) && !Path::new(source).join(a.marketplace_file).exists() {
-        out.results.push(res(id, "error", format!("{source} has no {}: not a herdr-kit clone", a.marketplace_file)));
+        out.results.push(res(id, "error", format!("{source} has no {}: not a herdr-tools clone", a.marketplace_file)));
         return out;
     }
     if !mkt_has {
@@ -1104,7 +1104,7 @@ struct PiState {
 
 fn pi_state(ctx: &Ctx, src: &[u8]) -> PiState {
     let dir = PathBuf::from(pi_dir(ctx)).join("extensions");
-    let dst = dir.join("herdr-kit.ts");
+    let dst = dir.join("herdr-tools.ts");
     let st = fs::symlink_metadata(&dst).ok();
     let mut kind = PiKind::Absent;
     let mut linked = None;
@@ -1116,7 +1116,7 @@ fn pi_state(ctx: &Ctx, src: &[u8]) -> PiState {
                 Ok(real) => {
                     let same = match &ctx.source {
                         Source::Dir(d) => {
-                            fs::canonicalize(d.join("pi").join("herdr-kit.ts")).ok().as_ref() == Some(&real)
+                            fs::canonicalize(d.join("pi").join("herdr-tools.ts")).ok().as_ref() == Some(&real)
                         }
                         Source::Embedded => file_hash(&real).as_deref() == Some(src_hash.as_str()),
                     };
@@ -1159,8 +1159,8 @@ fn other_pi_copies(st: &PiState) -> Vec<String> {
 fn plan_pi(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
     let id = "pi-extension";
     let mut out = Plan::default();
-    let Some(src) = ctx.source.file("pi/herdr-kit.ts") else {
-        out.results.push(res(id, "error", format!("{} is missing", ctx.source.show("pi/herdr-kit.ts"))));
+    let Some(src) = ctx.source.file("pi/herdr-tools.ts") else {
+        out.results.push(res(id, "error", format!("{} is missing", ctx.source.show("pi/herdr-tools.ts"))));
         return out;
     };
     let st = pi_state(ctx, &src);
@@ -1208,7 +1208,7 @@ fn plan_pi(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
         let (dir, dst, src, src_hash, kind) = (st.dir.clone(), dst.clone(), src.clone(), src_hash.clone(), st.kind);
         step(
             id,
-            format!("copy {} -> {} ({why})", ctx.source.show("pi/herdr-kit.ts"), dst.display()),
+            format!("copy {} -> {} ({why})", ctx.source.show("pi/herdr-tools.ts"), dst.display()),
             move |_c, rec, _o| {
                 let r = (|| {
                     fs::create_dir_all(&dir)?;
@@ -1244,7 +1244,7 @@ fn plan_pi(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
             }
         }
         PiKind::RepoLink => {
-            out.results.push(res(id, "up-to-date", format!("{dst_s} is linked to the repo's pi/herdr-kit.ts")))
+            out.results.push(res(id, "up-to-date", format!("{dst_s} is linked to the repo's pi/herdr-tools.ts")))
         }
         kind => {
             let stale = mine.is_some()
@@ -1297,7 +1297,7 @@ fn plan_watcher(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
     let mine = comp(rec, id).cloned();
     let running = watch_cmd(ctx, "status").0 == 0;
     let sub = |name: &'static str, mark: bool| {
-        step(id, format!("run: herdr-kit watch {name}"), move |ctx, rec, _o| {
+        step(id, format!("run: herdr-tools watch {name}"), move |ctx, rec, _o| {
             let (code, lines) = watch_cmd(ctx, name);
             if code != 0 {
                 let n = lines.len();
@@ -1319,7 +1319,7 @@ fn plan_watcher(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
                 id,
                 "skipped",
                 if running {
-                    "the watcher runs but was not started by this tool (no record); stop it with: herdr-kit watch stop"
+                    "the watcher runs but was not started by this tool (no record); stop it with: herdr-tools watch stop"
                 } else {
                     "not installed"
                 },
@@ -1327,7 +1327,7 @@ fn plan_watcher(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
             return out;
         };
         out.steps.push(sub("stop", false));
-        // The Node version kept a copy of itself under <data>/herdr-kit/watcher: remove it when the record names it.
+        // The Node version kept a copy of itself under <data>/herdr-tools/watcher: remove it when the record names it.
         let legacy = mine.get("dir").and_then(Value::as_str).map(PathBuf::from);
         let text = match &legacy {
             Some(d) => format!("remove {} (the old watcher's own copy) and forget the record entry", d.display()),
@@ -1352,7 +1352,7 @@ fn plan_watcher(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
         out.results.push(res(
             id,
             "up-to-date",
-            "the watcher is already running (--update restarts it with this herdr-kit)",
+            "the watcher is already running (--update restarts it with this herdr-tools)",
         ));
         if mine.is_none() {
             out.notes.push("it was started outside this tool, so uninstall will not stop it".into());
@@ -1403,7 +1403,7 @@ fn live_state(ctx: &Ctx, id: &str, app: Option<&AppHome>, source: &str, rec: &Re
         return wrap(Some(!d.is_empty()), dst.display().to_string(), detail);
     }
     if id == "pi-extension" {
-        let src = ctx.source.file("pi/herdr-kit.ts").unwrap_or_default();
+        let src = ctx.source.file("pi/herdr-tools.ts").unwrap_or_default();
         let st = pi_state(ctx, &src);
         let detail = match st.kind {
             PiKind::Absent => String::new(),
@@ -1665,14 +1665,14 @@ mod tests {
 
     #[test]
     fn copilot_list_parsing() {
-        let t = "Built-in plugins:\n  \u{2022} computer-use (v0.1.102) [disabled]\n\nInstalled plugins:\n  \u{2022} herdr-copilot@herdr-kit (v0.6.0) (enabled)\n";
+        let t = "Built-in plugins:\n  \u{2022} computer-use (v0.1.102) [disabled]\n\nInstalled plugins:\n  \u{2022} herdr-copilot@herdr-tools (v0.6.0) (enabled)\n";
         let rest = copilot_line_rest(t).unwrap();
         assert_eq!(paren_version(&rest).as_deref(), Some("0.6.0"));
         assert!(!rest.contains("disabled"));
-        assert!(copilot_line_rest("herdr-copilot@herdr-kitx (v1.0.0)").is_none());
-        assert!(copilot_has_marketplace("Registered marketplaces:\n  \u{2022} herdr-kit (GitHub: x/y)\n"));
-        assert!(!copilot_has_marketplace("  \u{2022} herdr-kit-other (GitHub: x/y)\n"));
-        assert!(!copilot_has_marketplace("herdr-kit\n"));
+        assert!(copilot_line_rest("herdr-copilot@herdr-toolsx (v1.0.0)").is_none());
+        assert!(copilot_has_marketplace("Registered marketplaces:\n  \u{2022} herdr-tools (GitHub: x/y)\n"));
+        assert!(!copilot_has_marketplace("  \u{2022} herdr-tools-other (GitHub: x/y)\n"));
+        assert!(!copilot_has_marketplace("herdr-tools\n"));
     }
 
     #[test]

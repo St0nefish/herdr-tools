@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Smoke-tests a built herdr-kit binary on the machine it was built for, before it is packed:
-#   `version` prints "herdr-kit <version>"; `doctor --json` exits 0, 1 or 2 and prints a JSON array of
+# Smoke-tests a built herdr-tools binary on the machine it was built for, before it is packed:
+#   `version` prints "herdr-tools <version>"; `doctor --json` exits 0, 1 or 2 and prints a JSON array of
 #   {id, status, message, fix} with a known status; `self-update --help` exits 0.
 # Runs in a scratch HOME so it reads no real config. Usage: smoke-binary.sh <binary> <version>
 set -euo pipefail
@@ -14,8 +14,8 @@ export HOME="$scratch" USERPROFILE="$scratch" XDG_CONFIG_HOME="$scratch/.config"
 unset HC_TERMINAL_ID
 
 got=$("$bin" version | tr -d '\r')
-[[ "$got" == "herdr-kit ${version}" ]] || {
-  echo "::error::'${bin} version' printed '${got}', expected 'herdr-kit ${version}'"
+[[ "$got" == "herdr-tools ${version}" ]] || {
+  echo "::error::'${bin} version' printed '${got}', expected 'herdr-tools ${version}'"
   exit 1
 }
 echo "ok: version -> ${got}"

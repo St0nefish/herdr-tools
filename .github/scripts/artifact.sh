@@ -2,9 +2,9 @@
 # Finds and fetches the tested release archives that slow.yml and master.yml keep as Actions artifacts. They play the
 # part the template's image tags play (this repo ships binaries, not an image):
 #
-#   herdr-kit-tree-<tree>    the archives + SHA256SUMS built from a tree that passed its tests (build-binaries.yml,
+#   herdr-tools-tree-<tree>    the archives + SHA256SUMS built from a tree that passed its tests (build-binaries.yml,
 #                            from slow.yml or master.yml's fallback); never downloaded by users
-#   herdr-kit-sha-<commit>   the same archives, attached by master.yml to the master commit with that tree (or, for a
+#   herdr-tools-sha-<commit>   the same archives, attached by master.yml to the master commit with that tree (or, for a
 #                            docs-only commit, its parent's); what release.yml promotes to the GitHub release
 #
 # Only an artifact uploaded by a run of an allowed workflow (ARTIFACT_WORKFLOWS) on master of this repo counts: a
@@ -13,7 +13,7 @@
 #   artifact.sh find <name>          print the id of the newest unexpired accepted artifact; nothing when there is none
 #   artifact.sh get <name> <dir>     download and unpack it into <dir> and check SHA256SUMS; exit 3 when there is none
 #   artifact.sh wait-sha <commit> <dir>
-#                                    `get herdr-kit-sha-<commit>`, waiting (bounded, WAIT_TIMEOUT s, default 1200)
+#                                    `get herdr-tools-sha-<commit>`, waiting (bounded, WAIT_TIMEOUT s, default 1200)
 #                                    while a master.yml run for <commit> is still running; exit 3 when there is none
 #
 # Env: GH_TOKEN (actions: read), GITHUB_REPOSITORY. Needs gh, jq, unzip, sha256sum.
@@ -69,19 +69,19 @@ wait_sha() {
   deadline=$((SECONDS + ${WAIT_TIMEOUT:-1200}))
   while :; do
     rc=0
-    get "herdr-kit-sha-${commit}" "$dir" || rc=$?
+    get "herdr-tools-sha-${commit}" "$dir" || rc=$?
     ((rc != 3)) && return "$rc"
     n=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow master.yml --commit "$commit" \
       --json status --jq '[.[] | select(.status != "completed")] | length')
     if [[ "$n" == 0 ]]; then
-      echo "no herdr-kit-sha-${commit}, and no master.yml run for ${commit} is still running." >&2
+      echo "no herdr-tools-sha-${commit}, and no master.yml run for ${commit} is still running." >&2
       return 3
     fi
     if ((SECONDS >= deadline)); then
       echo "::error::timed out waiting for master.yml to finish on ${commit}." >&2
       return 1
     fi
-    echo "waiting for master.yml on ${commit} to attach herdr-kit-sha-${commit}" >&2
+    echo "waiting for master.yml on ${commit} to attach herdr-tools-sha-${commit}" >&2
     sleep 20
   done
 }

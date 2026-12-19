@@ -61,7 +61,7 @@ pub fn write_json_atomic(file: impl AsRef<Path>, v: &Value) -> std::io::Result<(
 }
 
 /// A 0700 folder only this user can write: $XDG_RUNTIME_DIR (not on Windows) or the temp folder, plus
-/// herdr-kit-<uid> (Windows: herdr-kit-<user name>). On Unix a folder someone else made, or opened up, is refused:
+/// herdr-tools-<uid> (Windows: herdr-tools-<user name>). On Unix a folder someone else made, or opened up, is refused:
 /// then no lock is taken.
 pub fn lock_dir(env: &Env) -> Option<PathBuf> {
     let win = env.platform().is_windows();
@@ -89,7 +89,7 @@ pub fn lock_dir(env: &Env) -> Option<PathBuf> {
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect();
-    let dir = base.join(format!("herdr-kit-{who}"));
+    let dir = base.join(format!("herdr-tools-{who}"));
     #[cfg_attr(not(unix), allow(unused_mut))]
     let mut b = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -172,7 +172,7 @@ mod tests {
     use super::*;
 
     fn scratch(name: &str) -> (PathBuf, Env) {
-        let d = std::env::temp_dir().join(format!("herdr-kit-fsx-{name}-{}-{}", std::process::id(), token()));
+        let d = std::env::temp_dir().join(format!("herdr-tools-fsx-{name}-{}-{}", std::process::id(), token()));
         let run = d.join("run");
         mkdirs(&run).unwrap();
         let env =

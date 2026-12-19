@@ -1,6 +1,6 @@
-// doctor.rs: read-only health check of a herdr-kit install. Writes nothing, changes nothing.
-//   herdr-kit doctor [--json] [--online] [--source <path to a clone>]
-// --online adds the one check that uses the network: is a newer herdr-kit release out (selfupdate::latest_tag)?
+// doctor.rs: read-only health check of a herdr-tools install. Writes nothing, changes nothing.
+//   herdr-tools doctor [--json] [--online] [--source <path to a clone>]
+// --online adds the one check that uses the network: is a newer herdr-tools release out (selfupdate::latest_tag)?
 // One line per check: pass | warn | fail | skip, what was found, and how to fix it. Exit 0 all pass/skip, 1 any warn,
 // 2 any fail.
 use serde_json::{json, Value};
@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use crate::env::Env;
 use crate::fsx::read_json;
-use crate::kit::*;
 use crate::proc::{run, self_exe, which};
+use crate::tools::*;
 use crate::util::{parse_json, safe_addr};
 use crate::watch::{self, Buf, Running};
 
@@ -58,7 +58,7 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                         &id,
                         "warn",
                         format!(
-                            "{name} {} is older than {}, the version this kit was tested with",
+                            "{name} {} is older than {}, the version this repo was tested with",
                             vstr(v),
                             tested(name)
                         ),
@@ -102,16 +102,16 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                             "hc-get",
                             "fail",
                             format!("hc get {t} --json lacks {what}: hc changed its output"),
-                            "update herdr-kit (hooks read these fields)",
+                            "update herdr-tools (hooks read these fields)",
                         );
                     } else if j.get("status") == Some(&Value::Null) {
-                        add("hc-get", "pass", format!("hc get {t} has the fields the kit reads (status is null: no agent status reported yet)"), "");
+                        add("hc-get", "pass", format!("hc get {t} has the fields herdr-tools reads (status is null: no agent status reported yet)"), "");
                     } else if !j.get("status").is_some_and(Value::is_object) {
                         add(
                             "hc-get",
                             "fail",
                             format!("hc get {t}: status is neither null nor an object"),
-                            "update herdr-kit",
+                            "update herdr-tools",
                         );
                     } else {
                         add(
@@ -126,7 +126,7 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                     "hc-get",
                     "fail",
                     format!("hc get {t} --json failed (exit {})", r.code),
-                    "run it by hand; update hc/herdr-kit if its output changed",
+                    "run it by hand; update hc/herdr-tools if its output changed",
                 ),
             }
         }
@@ -150,7 +150,7 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
             Some(t)
                 if !t.iter().all(|x| x.get("address").is_some_and(Value::is_string) && x.get("state").is_some()) =>
             {
-                add("hc-ls", "fail", "hc ls --json terminals lack address or state".into(), "update herdr-kit")
+                add("hc-ls", "fail", "hc ls --json terminals lack address or state".into(), "update herdr-tools")
             }
             Some(t) => {
                 live = t
@@ -163,33 +163,33 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
         }
     }
 
-    // herdr-kit on the PATH the agents see: the plugin hooks run it from there.
+    // herdr-tools on the PATH the agents see: the plugin hooks run it from there.
     {
         let me = self_exe().unwrap_or_default();
-        let note = "the Claude and Copilot plugin hooks run `herdr-kit` from the PATH the agent starts with";
-        match which("herdr-kit", &ctx.env) {
+        let note = "the Claude and Copilot plugin hooks run `herdr-tools` from the PATH the agent starts with";
+        match which("herdr-tools", &ctx.env) {
             None => add(
-                "herdr-kit",
+                "herdr-tools",
                 "fail",
-                format!("herdr-kit is not on PATH: {note}, so they do nothing (no label, no parent alert)"),
+                format!("herdr-tools is not on PATH: {note}, so they do nothing (no label, no parent alert)"),
                 &format!(
                     "put the folder of {me} on your PATH (install.sh / install.ps1 print how), then restart the agents"
                 ),
             ),
             Some(found) if same_file(&found, &me) => {
-                add("herdr-kit", "pass", format!("herdr-kit {VERSION} on PATH at {found} ({note})"), "")
+                add("herdr-tools", "pass", format!("herdr-tools {VERSION} on PATH at {found} ({note})"), "")
             }
             Some(found) => {
                 let r = run(&found, &["version".to_string()], false, 10000, &[]);
                 match parse_version(&r.stdout) {
-                    Some(v) if vstr(v) == VERSION => add("herdr-kit", "pass", format!("herdr-kit {VERSION} on PATH at {found} ({note})"), ""),
+                    Some(v) if vstr(v) == VERSION => add("herdr-tools", "pass", format!("herdr-tools {VERSION} on PATH at {found} ({note})"), ""),
                     Some(v) => add(
-                        "herdr-kit",
+                        "herdr-tools",
                         "warn",
-                        format!("the herdr-kit on PATH ({found}) is {}, this one ({me}) is {VERSION}: the hooks run the one on PATH", vstr(v)),
+                        format!("the herdr-tools on PATH ({found}) is {}, this one ({me}) is {VERSION}: the hooks run the one on PATH", vstr(v)),
                         "replace the one on PATH with this version (or run its own doctor)",
                     ),
-                    None => add("herdr-kit", "warn", format!("{found} version gave no version (exit {})", r.code), "check that it runs"),
+                    None => add("herdr-tools", "warn", format!("{found} version gave no version (exit {})", r.code), "check that it runs"),
                 }
             }
         }
@@ -211,13 +211,13 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                         "plugin-claude",
                         "warn",
                         format!("{CLAUDE_PLUGIN} is not installed"),
-                        "herdr-kit install --only claude-plugin",
+                        "herdr-tools install --only claude-plugin",
                     ),
                     Some(p) if p.get("enabled") == Some(&json!(false)) => add(
                         "plugin-claude",
                         "warn",
                         format!("{CLAUDE_PLUGIN} is installed but disabled"),
-                        "claude plugin enable herdr@herdr-kit",
+                        "claude plugin enable herdr@herdr-tools",
                     ),
                     Some(p) => {
                         let v = p.get("version").map(crate::util::js_string).unwrap_or_else(|| "undefined".into());
@@ -225,8 +225,8 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                             add(
                                 "plugin-claude",
                                 "warn",
-                                format!("{CLAUDE_PLUGIN} is {v}, this herdr-kit is {VERSION}"),
-                                "herdr-kit install --only claude-plugin --update --yes",
+                                format!("{CLAUDE_PLUGIN} is {v}, this herdr-tools is {VERSION}"),
+                                "herdr-tools install --only claude-plugin --update --yes",
                             );
                         } else {
                             add("plugin-claude", "pass", format!("{CLAUDE_PLUGIN} {v} enabled"), "");
@@ -256,17 +256,17 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                     "plugin-copilot",
                     "warn",
                     format!("{COPILOT_PLUGIN} is installed but disabled"),
-                    "copilot plugin enable herdr-copilot@herdr-kit",
+                    "copilot plugin enable herdr-copilot@herdr-tools",
                 );
             } else if ver.as_deref() != Some(VERSION) {
                 add(
                     "plugin-copilot",
                     "warn",
                     format!(
-                        "{COPILOT_PLUGIN} is {}, this herdr-kit is {VERSION}",
+                        "{COPILOT_PLUGIN} is {}, this herdr-tools is {VERSION}",
                         ver.as_deref().unwrap_or("of unknown version")
                     ),
-                    "herdr-kit install --only copilot-plugin --update --yes",
+                    "herdr-tools install --only copilot-plugin --update --yes",
                 );
             } else {
                 add("plugin-copilot", "pass", format!("{COPILOT_PLUGIN} {} enabled", ver.unwrap_or_default()), "");
@@ -276,7 +276,7 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                 "plugin-copilot",
                 "warn",
                 format!("{COPILOT_PLUGIN} is not installed"),
-                "herdr-kit install --only copilot-plugin",
+                "herdr-tools install --only copilot-plugin",
             );
         }
     }
@@ -314,8 +314,11 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                 add(
                     "drift",
                     "warn",
-                    format!("an agent's hook payload stopped carrying a field the kit needs ({})", parts.join(" | ")),
-                    "update herdr-kit and the agent; the marker clears when the field is back",
+                    format!(
+                        "an agent's hook payload stopped carrying a field herdr-tools needs ({})",
+                        parts.join(" | ")
+                    ),
+                    "update herdr-tools and the agent; the marker clears when the field is back",
                 );
             }
             _ => add(
@@ -339,7 +342,12 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                 let dst = Path::new(&app.path).join("mods").join(m.name);
                 let ds = dst.display().to_string();
                 if !dst.is_dir() {
-                    add(m.id, "warn", format!("{ds} is not installed"), &format!("herdr-kit install --only {}", m.id));
+                    add(
+                        m.id,
+                        "warn",
+                        format!("{ds} is not installed"),
+                        &format!("herdr-tools install --only {}", m.id),
+                    );
                     continue;
                 }
                 let same = ctx.source.tree(m.src).map(|t| hashes_of(&t)) == Some(tree_hashes(&dst));
@@ -366,7 +374,7 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                         "fail",
                         format!("{ds} has load errors: {}", errs.join(", ")),
                         &format!(
-                            "read the .error file, then reinstall: herdr-kit install --only {} --update --yes",
+                            "read the .error file, then reinstall: herdr-tools install --only {} --update --yes",
                             m.id
                         ),
                     );
@@ -375,14 +383,14 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                         m.id,
                         "fail",
                         format!("herdr-app check {ds} failed: {}", first(&format!("{}{}", c.stdout, c.stderr), 3)),
-                        "reinstall the mod: herdr-kit install --only <mod> --update --yes",
+                        "reinstall the mod: herdr-tools install --only <mod> --update --yes",
                     );
                 } else if !same {
                     add(
                         m.id,
                         "warn",
                         format!("{ds} differs from {}", ctx.source.describe()),
-                        &format!("herdr-kit install --only {} --update --yes (an edited copy needs --force)", m.id),
+                        &format!("herdr-tools install --only {} --update --yes (an edited copy needs --force)", m.id),
                     );
                 } else {
                     add(m.id, "pass", format!("{ds} matches {} and passes herdr-app check", ctx.source.describe()), "");
@@ -407,7 +415,7 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                     "layout",
                     "warn",
                     "no layout uses the agents-bg mod".into(),
-                    "see agents-bg/README.md, or: herdr-kit install --only mod-agents-bg --clone-layout <layout> --yes",
+                    "see agents-bg/README.md, or: herdr-tools install --only mod-agents-bg --clone-layout <layout> --yes",
                 ),
             }
             let file = Path::new(&app.path).join("keys.json");
@@ -418,7 +426,7 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                     "keys",
                     "warn",
                     format!("{fs_} does not exist: ctrl-p is not bound to the picker"),
-                    "herdr-kit install --only mod-picker-names --yes",
+                    "herdr-tools install --only mod-picker-names --yes",
                 );
             } else {
                 match read_json(&file) {
@@ -462,30 +470,30 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                 "upstream",
                 "warn",
                 format!("a shipped Herdr mod changed (check-upstream exit {code}): {}", first(&text, 2)),
-                "herdr-kit check-upstream, then re-merge the clone",
+                "herdr-tools check-upstream, then re-merge the clone",
             );
         }
     }
 
     // Watcher.
     let running = if ctx.tool("hc").is_some() { watch::running(&ctx.env) } else { None };
-    let watcher_running = matches!(running, Some(Running::Kit(_)));
+    let watcher_running = matches!(running, Some(Running::Tools(_)));
     match &running {
         Some(Running::LegacyBash) | Some(Running::LegacyNode) => {
             let which = if running == Some(Running::LegacyBash) { "bash" } else { "node" };
-            add("watcher", "warn", format!("the old {which} stuck-watch is running"), "herdr-kit watch restart");
+            add("watcher", "warn", format!("the old {which} stuck-watch is running"), "herdr-tools watch restart");
         }
         None => add("watcher", "pass", "stuck watcher is not running (optional)".into(), ""),
-        Some(Running::Kit(p)) => {
+        Some(Running::Tools(p)) => {
             let me = self_exe().unwrap_or_default();
             if same_file(p, &me) {
-                add("watcher", "pass", "stuck watcher is running (this herdr-kit)".into(), "");
+                add("watcher", "pass", "stuck watcher is running (this herdr-tools)".into(), "");
             } else {
                 add(
                     "watcher",
                     "warn",
-                    format!("stuck watcher is running, but from {p}, not this herdr-kit ({me})"),
-                    "herdr-kit watch restart",
+                    format!("stuck watcher is running, but from {p}, not this herdr-tools ({me})"),
+                    "herdr-tools watch restart",
                 );
             }
         }
@@ -531,7 +539,7 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
             if n == 0 {
                 status = "warn";
                 parts.push(format!("the pi extension is not in {ds}"));
-                fix = "herdr-kit install --only pi-extension --yes".into();
+                fix = "herdr-tools install --only pi-extension --yes".into();
             } else if n > 1 {
                 status = "warn";
                 parts.push(format!(
@@ -630,8 +638,8 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
 pub fn version_check(env: &Env) -> Check {
     let (status, message, fix) = match crate::selfupdate::latest_tag(env) {
         Ok(tag) => match cmp_version(tag.trim_start_matches('v'), VERSION) {
-            Some(1) => ("warn", format!("herdr-kit {VERSION}; release {tag} is out"), "herdr-kit self-update"),
-            _ => ("pass", format!("herdr-kit {VERSION} (latest release {tag})"), ""),
+            Some(1) => ("warn", format!("herdr-tools {VERSION}; release {tag} is out"), "herdr-tools self-update"),
+            _ => ("pass", format!("herdr-tools {VERSION} (latest release {tag})"), ""),
         },
         Err(e) => ("skip", format!("could not check for a newer release: {e}"), ""),
     };
@@ -658,7 +666,7 @@ pub fn main(argv: &[String], env: Env) -> i32 {
             "--json" => json_out = true,
             "--online" => online = true,
             "--help" | "-h" => {
-                crate::util::out("usage: herdr-kit doctor [--json] [--online] [--source <path to a herdr-kit clone>]\n  read-only health check; exit 0 all pass, 1 a warning, 2 a failure (or a usage error)\n  --online  also ask GitHub whether a newer herdr-kit release is out (the only check that uses the network)");
+                crate::util::out("usage: herdr-tools doctor [--json] [--online] [--source <path to a herdr-tools clone>]\n  read-only health check; exit 0 all pass, 1 a warning, 2 a failure (or a usage error)\n  --online  also ask GitHub whether a newer herdr-tools release is out (the only check that uses the network)");
                 return 0;
             }
             "--source" if i + 1 < argv.len() => {
@@ -666,7 +674,9 @@ pub fn main(argv: &[String], env: Env) -> i32 {
                 source = Source::Dir(std::path::absolute(&argv[i]).unwrap_or_else(|_| PathBuf::from(&argv[i])));
             }
             _ => {
-                crate::util::err("usage: herdr-kit doctor [--json] [--online] [--source <path to a herdr-kit clone>]");
+                crate::util::err(
+                    "usage: herdr-tools doctor [--json] [--online] [--source <path to a herdr-tools clone>]",
+                );
                 return 2;
             }
         }

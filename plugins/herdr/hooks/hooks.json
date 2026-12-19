@@ -1,19 +1,19 @@
 {
-  "description": "Report background work to the hc terminal label; alert the parent terminal when a child session finishes. Runs herdr-kit from PATH.",
+  "description": "Report background work to the hc terminal label; alert the parent terminal when a child session finishes. Runs herdr-tools from PATH.",
   "hooks": {
     "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "herdr-kit",
+            "command": "herdr-tools",
             "args": ["hook", "bg-report"],
             "async": true,
             "timeout": 10
           },
           {
             "type": "command",
-            "command": "herdr-kit",
+            "command": "herdr-tools",
             "args": ["hook", "child-done"],
             "async": true,
             "timeout": 10
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "herdr-kit",
+            "command": "herdr-tools",
             "args": ["hook", "bg-report"],
             "async": true,
             "timeout": 10
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "herdr-kit",
+            "command": "herdr-tools",
             "args": ["hook", "bg-report"],
             "timeout": 2
           }

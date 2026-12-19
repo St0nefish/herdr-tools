@@ -2,7 +2,7 @@
 //   Linux:   data ~/.local/share, state ~/.local/state, config ~/.config (XDG_* override each)
 //   macOS:   ~/Library/Application Support for all three (XDG_* still override)
 //   Windows: data and state %LOCALAPPDATA%, config %APPDATA% (XDG_* still override)
-// Callers add "herdr-kit".
+// Callers add "herdr-tools".
 use crate::env::{Env, Platform};
 
 /// Join path parts with the platform's separator (a part that already ends in a separator is not doubled).
@@ -91,9 +91,9 @@ pub fn kit_paths(env: &Env) -> KitPaths {
     let p = env.platform();
     let h = home(env);
     let b = base_dirs(env, &h);
-    let data = join(p, &[&b.data, "herdr-kit"]);
-    let state = join(p, &[&b.state, "herdr-kit"]);
-    let config = join(p, &[&b.config, "herdr-kit"]);
+    let data = join(p, &[&b.data, "herdr-tools"]);
+    let state = join(p, &[&b.state, "herdr-tools"]);
+    let config = join(p, &[&b.config, "herdr-tools"]);
     KitPaths {
         drift: join(p, &[&state, "drift.json"]),
         alerts: join(p, &[&state, "child-alert.json"]),
@@ -143,26 +143,26 @@ mod tests {
     fn linux_xdg_defaults_and_overrides() {
         let e = env(Platform::Linux, &[("HOME", "/home/u")]);
         let k = kit_paths(&e);
-        assert_eq!(k.state, "/home/u/.local/state/herdr-kit");
-        assert_eq!(k.data, "/home/u/.local/share/herdr-kit");
-        assert_eq!(k.stuck_conf, "/home/u/.config/herdr-kit/stuck.env");
-        assert_eq!(k.install, "/home/u/.local/state/herdr-kit/install.json");
+        assert_eq!(k.state, "/home/u/.local/state/herdr-tools");
+        assert_eq!(k.data, "/home/u/.local/share/herdr-tools");
+        assert_eq!(k.stuck_conf, "/home/u/.config/herdr-tools/stuck.env");
+        assert_eq!(k.install, "/home/u/.local/state/herdr-tools/install.json");
         let e = env(Platform::Linux, &[("HOME", "/home/u"), ("XDG_STATE_HOME", "/s"), ("XDG_CONFIG_HOME", "/c")]);
         let k = kit_paths(&e);
-        assert_eq!(k.drift, "/s/herdr-kit/drift.json");
-        assert_eq!(k.stuck_conf, "/c/herdr-kit/stuck.env");
+        assert_eq!(k.drift, "/s/herdr-tools/drift.json");
+        assert_eq!(k.stuck_conf, "/c/herdr-tools/stuck.env");
         // An empty XDG variable is unset (XDG spec; Node's `||`).
         let e = env(Platform::Linux, &[("HOME", "/home/u"), ("XDG_STATE_HOME", "")]);
-        assert_eq!(kit_paths(&e).state, "/home/u/.local/state/herdr-kit");
+        assert_eq!(kit_paths(&e).state, "/home/u/.local/state/herdr-tools");
     }
 
     #[test]
     fn macos_application_support() {
         let e = env(Platform::Mac, &[("HOME", "/Users/u")]);
         let k = kit_paths(&e);
-        assert_eq!(k.state, "/Users/u/Library/Application Support/herdr-kit");
-        assert_eq!(k.config, "/Users/u/Library/Application Support/herdr-kit");
-        assert_eq!(k.copilot, "/Users/u/Library/Application Support/herdr-kit/copilot");
+        assert_eq!(k.state, "/Users/u/Library/Application Support/herdr-tools");
+        assert_eq!(k.config, "/Users/u/Library/Application Support/herdr-tools");
+        assert_eq!(k.copilot, "/Users/u/Library/Application Support/herdr-tools/copilot");
     }
 
     #[test]
@@ -176,11 +176,11 @@ mod tests {
             ],
         );
         let k = kit_paths(&e);
-        assert_eq!(k.state, "C:\\Users\\u\\AppData\\Local\\herdr-kit");
-        assert_eq!(k.stuck_conf, "C:\\Users\\u\\AppData\\Roaming\\herdr-kit\\stuck.env");
+        assert_eq!(k.state, "C:\\Users\\u\\AppData\\Local\\herdr-tools");
+        assert_eq!(k.stuck_conf, "C:\\Users\\u\\AppData\\Roaming\\herdr-tools\\stuck.env");
         let e = env(Platform::Windows, &[("USERPROFILE", "C:\\Users\\u")]);
-        assert_eq!(kit_paths(&e).data, "C:\\Users\\u\\AppData\\Local\\herdr-kit");
-        assert_eq!(kit_paths(&e).config, "C:\\Users\\u\\AppData\\Roaming\\herdr-kit");
+        assert_eq!(kit_paths(&e).data, "C:\\Users\\u\\AppData\\Local\\herdr-tools");
+        assert_eq!(kit_paths(&e).config, "C:\\Users\\u\\AppData\\Roaming\\herdr-tools");
     }
 
     #[test]
@@ -190,6 +190,6 @@ mod tests {
         assert_eq!(expand_tilde(Platform::Windows, "~\\x", "C:\\h"), "C:\\h\\x");
         assert_eq!(expand_tilde(Platform::Windows, "~/.config/herdr-app", "C:\\h"), "C:\\h\\.config\\herdr-app");
         assert!(is_absolute(Platform::Windows, "C:\\x") && !is_absolute(Platform::Windows, "x\\y"));
-        assert!(is_absolute(Platform::Linux, "/x") && !is_absolute(Platform::Linux, "St0nefish/herdr-kit"));
+        assert!(is_absolute(Platform::Linux, "/x") && !is_absolute(Platform::Linux, "St0nefish/herdr-tools"));
     }
 }

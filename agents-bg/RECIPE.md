@@ -66,11 +66,11 @@ The shipped Agents list (priority or grouped by space, pins, rail mode, sort men
 - The orbit rule needs the status word and the label written in that order by the hook; clock skew or a hook that
   writes the label before the status changes shows a spinner instead. A wake-up turn that keeps the status word
   `working` does not move `since`, so the orbit stays until that turn's `Stop` writes a new `at`.
-- A pi `turn` item (a long pi run, `pi/herdr-kit.ts`) is foreground work: it never makes the orbit, the pi keeps its spinner.
+- A pi `turn` item (a long pi run, `pi/herdr-tools.ts`) is foreground work: it never makes the orbit, the pi keeps its spinner.
 - Labels with a `v` other than 1 are ignored; a `v` above 1 also puts a one-line amber note at the top of the list
   ("agents-bg needs an update"). The same note appears when `terminals()` stops carrying a `labels` object on agent
   terminals, or `hc get --json` stops carrying `status_ms`: both are undocumented fields this mod depends on.
-- `herdr-kit check-upstream` tells when the shipped `agents` mod (base copy in `upstream/`) has changed: re-merge then.
+- `herdr-tools check-upstream` tells when the shipped `agents` mod (base copy in `upstream/`) has changed: re-merge then.
 - Tree connectors for items are drawn like helpers' (a `├`/`└` cell per row); they are not dashed, because dashed borders drew nothing.
 - `init()` starts no timer under `herdr-app check` (`checking()`), so the check prints no stranded-timer warning.
 

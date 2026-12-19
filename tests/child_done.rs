@@ -1,4 +1,4 @@
-// `herdr-kit hook child-done`: the parent alert, with the stub hc. Every case of the Node and bash suites.
+// `herdr-tools hook child-done`: the parent alert, with the stub hc. Every case of the Node and bash suites.
 mod common;
 use common::*;
 use serde_json::{json, Value};

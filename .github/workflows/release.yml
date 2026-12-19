@@ -6,16 +6,16 @@ name: Release
 # the full sha: `master` as a target would carry along any PR merged in the meantime.
 # --latest=false keeps the previous release as "latest" until `binaries` has attached
 # this one's archives and marks it latest, so `releases/latest` (what install.sh,
-# install.ps1 and `herdr-kit self-update` read) never names a release without them.
+# install.ps1 and `herdr-tools self-update` read) never names a release without them.
 #
 # Runs from the TAGGED commit's copy of this file and its scripts. It never builds: it
-# promotes the archives master.yml attached to the commit (herdr-kit-sha-<commit>).
+# promotes the archives master.yml attached to the commit (herdr-tools-sha-<commit>).
 #
 #   check     read-only, fails closed unless: the sender is in RELEASE_SENDERS; not a
 #             draft or prerelease; the tag is vX.Y.Z == Cargo.toml's version at the
 #             tagged commit, which is this run's commit and on master; the tag is the
 #             highest stable v* tag; the commit carries master.yml's `verified` status
-#             and its herdr-kit-sha-<commit> archives (named for X.Y.Z, all six
+#             and its herdr-tools-sha-<commit> archives (named for X.Y.Z, all six
 #             targets, SHA256SUMS matching). A docs-only commit has both by inheriting
 #             its parent's; a version-only commit (the roll PR, a hand bump) has
 #             neither, so releasing it fails — there is nothing new to release.
@@ -106,7 +106,7 @@ jobs:
         id: meta
         run: |
           .github/scripts/crate-meta.sh
-          grep -qx 'initialised=true' "$GITHUB_OUTPUT" || { echo "::error::not St0nefish/herdr-kit (a fork or copy); nothing is released."; exit 1; }
+          grep -qx 'initialised=true' "$GITHUB_OUTPUT" || { echo "::error::not St0nefish/herdr-tools (a fork or copy); nothing is released."; exit 1; }
 
       - name: Require tag == Cargo.toml version
         env:
@@ -165,7 +165,7 @@ jobs:
             sleep 20
           done
 
-      - name: Require the tested archives (herdr-kit-sha-<commit>)
+      - name: Require the tested archives (herdr-tools-sha-<commit>)
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.meta.outputs.version }}
@@ -173,7 +173,7 @@ jobs:
           rc=0
           .github/scripts/artifact.sh wait-sha "$GITHUB_SHA" dist || rc=$?
           if ((rc == 3)); then
-            echo "::error::no herdr-kit-sha-${GITHUB_SHA}: nothing tested to promote. A version-only commit (the roll PR, a hand bump) has none; release a commit with a build. Archives expire after 90 days: gh workflow run master.yml --ref master -f sha=${GITHUB_SHA}, then re-run this run."
+            echo "::error::no herdr-tools-sha-${GITHUB_SHA}: nothing tested to promote. A version-only commit (the roll PR, a hand bump) has none; release a commit with a build. Archives expire after 90 days: gh workflow run master.yml --ref master -f sha=${GITHUB_SHA}, then re-run this run."
             exit 1
           fi
           ((rc == 0)) || exit "$rc"
@@ -212,7 +212,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          .github/scripts/artifact.sh get "herdr-kit-sha-${GITHUB_SHA}" dist
+          .github/scripts/artifact.sh get "herdr-tools-sha-${GITHUB_SHA}" dist
           .github/scripts/check-dist.sh dist "$VERSION"
 
       - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
@@ -246,7 +246,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          .github/scripts/artifact.sh get "herdr-kit-sha-${GITHUB_SHA}" dist
+          .github/scripts/artifact.sh get "herdr-tools-sha-${GITHUB_SHA}" dist
           .github/scripts/check-dist.sh dist "$VERSION"
 
       # Immediately before the upload, so a release published meanwhile is seen.

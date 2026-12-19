@@ -1,4 +1,4 @@
-// upstream.rs: `herdr-kit check-upstream`: tell when a shipped Herdr mod that one of our clones was cut from has
+// upstream.rs: `herdr-tools check-upstream`: tell when a shipped Herdr mod that one of our clones was cut from has
 // changed.
 //
 // Each clone keeps the exact shipped file it was cut from in <folder>/upstream/main.js, described by
@@ -11,7 +11,7 @@
 use serde_json::Value;
 use std::path::Path;
 
-use crate::kit::{rel_path, resolve_app_home, Ctx, Source};
+use crate::tools::{rel_path, resolve_app_home, Ctx, Source};
 use crate::util::parse_json;
 use crate::watch::Out;
 
@@ -60,7 +60,7 @@ pub fn check(ctx: &Ctx, out: &mut dyn Out) -> i32 {
             let clone_dir = clone.rsplit_once('/').map(|(d, _)| d.to_string()).unwrap_or_default();
             out.line(&format!(
                 "DRIFT {folder}: shipped mods/{shipped_name}/{file} changed since the clone was cut (Herdr {herdr_app}): re-merge.\n  \
-                 (in a herdr-kit clone) git merge-file {} {} {}\n  \
+                 (in a herdr-tools clone) git merge-file {} {} {}\n  \
                  # resolve any conflict markers in {}, then: herdr-app check {}\n  \
                  # record the new base:\n  \
                  cp {} {}   # and set herdr_app in {} to the installed version",

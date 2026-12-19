@@ -6,22 +6,22 @@ trust. Start children only with names prefixed `lc-`, and remove them at the end
 sidebar yourself. Nothing here changes your installed plugins or mods: the children load this checkout with
 `--plugin-dir` (Copilot: `COPILOT_PLUGIN_DIR_ONLY=true` so installed plugins stay out; Claude: the installed `herdr`
 plugin switched off for that session with `--settings`), and find the freshly built binary first on their `PATH`.
-`jq` is used to read labels here; the kit itself does not need it.
+`jq` is used to read labels here; herdr-tools itself does not need it.
 
 ## 1. Static
 
 ```bash
 ./test.sh                                   # ALL CHECKS PASSED; note any upstream DRIFT line
 cargo build --release
-export KIT="$PWD/target/release"            # the children get PATH="$KIT:$PATH"
-"$KIT/herdr-kit" install --dry-run          # plan names the right folders, changes nothing
-"$KIT/herdr-kit" doctor
+export TOOLS="$PWD/target/release"            # the children get PATH="$TOOLS:$PATH"
+"$TOOLS/herdr-tools" install --dry-run          # plan names the right folders, changes nothing
+"$TOOLS/herdr-tools" doctor
 ```
 
 ## 2. A stand-in parent
 
 Alerts go to the parent terminal. Use a stand-in agent that logs what it is sent instead of a real session (it reports
-an agent status, so the kit will type into it):
+an agent status, so herdr-tools will type into it):
 
 ```bash
 cat > /tmp/lc-parent.sh <<'EOF'
@@ -35,7 +35,7 @@ hc run --bg --no-notify --name lc-parent -- sh /tmp/lc-parent.sh /tmp/lc-parent.
 ## 3. Copilot CLI
 
 ```bash
-hc run --bg --no-notify --name lc-cp --parent lc-parent -- env PATH="$KIT:$PATH" COPILOT_PLUGIN_DIR_ONLY=true \
+hc run --bg --no-notify --name lc-cp --parent lc-parent -- env PATH="$TOOLS:$PATH" COPILOT_PLUGIN_DIR_ONLY=true \
   copilot --allow-tool 'shell(sleep:*)' --plugin-dir "$PWD/plugins/herdr-copilot"
 hc keys lc-cp / e n v enter                  # "Hooks" lists 9 events from herdr-copilot
 hc send lc-cp 'Run `sleep 20` in async (background) mode, then reply "done". Do nothing else.'
@@ -49,8 +49,8 @@ sent with `hc send` arrives wrapped in `<hc from=...>` and is not a command.
 ## 4. Claude Code
 
 ```bash
-hc run --bg --no-notify --name lc-cl --parent lc-parent -- env PATH="$KIT:$PATH" claude --model haiku \
-  --settings '{"enabledPlugins":{"herdr@herdr-kit":false}}' --plugin-dir "$PWD/plugins/herdr" \
+hc run --bg --no-notify --name lc-cl --parent lc-parent -- env PATH="$TOOLS:$PATH" claude --model haiku \
+  --settings '{"enabledPlugins":{"herdr@herdr-tools":false}}' --plugin-dir "$PWD/plugins/herdr" \
   --allowedTools 'Bash(sleep:*)' -- 'Start `sleep 20` as a background Bash command, then end your turn. Do nothing else.'
 hc get lc-cl --json | jq -r .labels.bg      # one shell task
 ```
@@ -58,17 +58,17 @@ hc get lc-cl --json | jq -r .labels.bg      # one shell task
 The label shows the sleep while it runs and is gone after the session wakes and stops; `/tmp/lc-parent.log` gets one
 alert from `lc-cl`. With `agents-bg` in your layout the sidebar shows the waiting ring and a `sleep` row meanwhile.
 Compare a Stop payload with `tests/fixtures/claude-code-*-stop-tasks.json` if anything looks off; a renamed or missing
-`background_tasks`/`session_crons` field shows up in `herdr-kit doctor` as drift.
+`background_tasks`/`session_crons` field shows up in `herdr-tools doctor` as drift.
 
 ## 5. pi
 
 ```bash
-hc run --bg --no-notify --name lc-pi --parent lc-parent -- env HERDR_PI_LONG_MIN=0.05 pi -ne -e "$PWD/pi/herdr-kit.ts" \
+hc run --bg --no-notify --name lc-pi --parent lc-parent -- env HERDR_PI_LONG_MIN=0.05 pi -ne -e "$PWD/pi/herdr-tools.ts" \
   "Without using any tools, write a 500-word story about a lighthouse."
 hc get lc-pi --json | jq -r .labels.bg      # one "turn" task
 ```
 
-After it finishes: no `bg` label, one alert in `/tmp/lc-parent.log`, and `hc read lc-pi` shows no `herdr-kit:` warning.
+After it finishes: no `bg` label, one alert in `/tmp/lc-parent.log`, and `hc read lc-pi` shows no `herdr-tools:` warning.
 
 ## 6. Stuck watcher (one pass, private state, a stand-in child)
 
@@ -78,9 +78,9 @@ now=$(($(date +%s) * 1000))
 hc label lc-child "bg={\"v\":1,\"at\":$now,\"tasks\":[{\"id\":\"x\",\"type\":\"shell\",\"desc\":\"lc\",\"since\":$((now-3600000))}],\"crons\":[]}"
 addr=$(hc get lc-child --json | jq -r .address)
 export HERDR_STUCK_STATE=/tmp/lc-stuck.json HERDR_STUCK_ONLY=$addr HERDR_STUCK_NOTIFY_CMD=none HERDR_STUCK_MAX_POKES=1 HERDR_STUCK_EVERY_MIN=0
-"$KIT/herdr-kit" watch once    # a stuck-check in /tmp/lc-child.log
-"$KIT/herdr-kit" watch once    # escalation: a line in /tmp/lc-parent.log, label stuck on lc-child
-hc label lc-child bg= && "$KIT/herdr-kit" watch once   # stuck label removed
+"$TOOLS/herdr-tools" watch once    # a stuck-check in /tmp/lc-child.log
+"$TOOLS/herdr-tools" watch once    # escalation: a line in /tmp/lc-parent.log, label stuck on lc-child
+hc label lc-child bg= && "$TOOLS/herdr-tools" watch once   # stuck label removed
 ```
 
 ## 7. Clean up

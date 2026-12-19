@@ -1,4 +1,4 @@
-// `herdr-kit install`: plans, idempotence, uninstall by record, conflicts, the layout clone, the pi extension, the
+// `herdr-tools install`: plans, idempotence, uninstall by record, conflicts, the layout clone, the pi extension, the
 // watcher and list, against stub CLIs in a scratch world. (The Windows program rules are unit tests in src/proc.rs.)
 mod common;
 use common::*;
@@ -31,13 +31,13 @@ fn keys_file(w: &World) -> PathBuf {
     w.dir("app").join("keys.json")
 }
 fn rec_file(w: &World) -> PathBuf {
-    w.dir("state").join("herdr-kit").join("install.json")
+    w.dir("state").join("herdr-tools").join("install.json")
 }
 fn record(w: &World) -> Value {
     read_json(rec_file(w))
 }
 fn pi_file(w: &World) -> PathBuf {
-    w.dir("pi").join("extensions").join("herdr-kit.ts")
+    w.dir("pi").join("extensions").join("herdr-tools.ts")
 }
 fn status(j: &Value, c: &str) -> Vec<String> {
     j["results"]
@@ -83,9 +83,9 @@ fn dry_run_prints_the_plan_and_changes_nothing() {
     assert_eq!(r.status, 0, "{}", r.stderr);
     assert_eq!(w.snapshot(), before);
     assert!(r.stdout.contains("Dry run"));
-    assert!(r.stdout.contains("claude plugin marketplace add St0nefish/herdr-kit --scope user"));
-    assert!(r.stdout.contains("claude plugin install herdr@herdr-kit --scope user"));
-    assert!(r.stdout.contains("copilot plugin install herdr-copilot@herdr-kit"));
+    assert!(r.stdout.contains("claude plugin marketplace add St0nefish/herdr-tools --scope user"));
+    assert!(r.stdout.contains("claude plugin install herdr@herdr-tools --scope user"));
+    assert!(r.stdout.contains("copilot plugin install herdr-copilot@herdr-tools"));
     assert_eq!(w.cli_count("claude", &["plugin", "install"]), 0);
     assert_eq!(w.cli_count("claude", &["plugin", "marketplace", "add"]), 0);
     assert_eq!(w.cli_count("copilot", &["plugin", "install"]), 0);
@@ -129,7 +129,7 @@ fn default_selection_never_includes_the_watcher_only_watcher_does() {
     assert!(record(&w)["components"].get("watcher").is_none());
     assert!(w.of("run").is_empty());
     let d = inst(&w, &["--only", "watcher", "--dry-run"], &[]);
-    assert!(d.stdout.contains("[watcher] run: herdr-kit watch start"), "{}", d.stdout);
+    assert!(d.stdout.contains("[watcher] run: herdr-tools watch start"), "{}", d.stdout);
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn help_prints_usage() {
     let w = w();
     let r = inst(&w, &["--help"], &[]);
     assert_eq!(r.status, 0);
-    assert!(r.stdout.starts_with("usage: herdr-kit install"));
+    assert!(r.stdout.starts_with("usage: herdr-tools install"));
 }
 
 // install, idempotence, uninstall
@@ -170,16 +170,16 @@ fn full_install_then_a_second_run_is_up_to_date_and_calls_nothing() {
     let r = inst(&w, &["--yes"], &[]);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     assert_eq!(w.cli_count("claude", &["plugin", "marketplace", "add"]), 1);
-    assert!(joined(&w, "claude").contains(&"plugin marketplace add St0nefish/herdr-kit --scope user".to_string()));
-    assert!(joined(&w, "claude").contains(&"plugin install herdr@herdr-kit --scope user".to_string()));
-    assert!(joined(&w, "copilot").contains(&"plugin install herdr-copilot@herdr-kit".to_string()));
+    assert!(joined(&w, "claude").contains(&"plugin marketplace add St0nefish/herdr-tools --scope user".to_string()));
+    assert!(joined(&w, "claude").contains(&"plugin install herdr@herdr-tools --scope user".to_string()));
+    assert!(joined(&w, "copilot").contains(&"plugin install herdr-copilot@herdr-tools".to_string()));
     for (src, name) in [("agents-bg/mods/agents-bg", "agents-bg"), ("picker-names/mods/picker-names", "picker-names")] {
         assert_eq!(tree(&mod_dir(&w, name)), tree(&repo(src)));
         assert!(record(&w)["components"][format!("mod-{name}")]["files"]["main.js"].is_string());
         assert!(w.cli("herdr-app").iter().any(|a| a[0] == "check" && a[1] == mod_dir(&w, name).display().to_string()));
     }
     assert_eq!(read_json(keys_file(&w)), json!({"global": {"ctrl-p": "mod.open:picker-names"}}));
-    assert_eq!(fs::read(pi_file(&w)).unwrap(), fs::read(repo("pi/herdr-kit.ts")).unwrap());
+    assert_eq!(fs::read(pi_file(&w)).unwrap(), fs::read(repo("pi/herdr-tools.ts")).unwrap());
     let rec = record(&w);
     assert_eq!(rec["v"], 1);
     assert_eq!(rec["components"]["claude-plugin"]["marketplace_added"], true);
@@ -224,9 +224,9 @@ fn uninstall_removes_only_what_the_record_lists() {
     assert_eq!(read_json(keys_file(&w)), json!({"global": {"alt-9": "space.select:9"}}));
     assert!(!pi_file(&w).exists());
     assert!(w.dir("pi").join("extensions").join("other.ts").exists());
-    assert!(joined(&w, "claude").contains(&"plugin uninstall herdr@herdr-kit --scope user".to_string()));
-    assert!(joined(&w, "claude").contains(&"plugin marketplace remove herdr-kit".to_string()));
-    assert!(joined(&w, "copilot").contains(&"plugin uninstall herdr-copilot@herdr-kit".to_string()));
+    assert!(joined(&w, "claude").contains(&"plugin uninstall herdr@herdr-tools --scope user".to_string()));
+    assert!(joined(&w, "claude").contains(&"plugin marketplace remove herdr-tools".to_string()));
+    assert!(joined(&w, "copilot").contains(&"plugin uninstall herdr-copilot@herdr-tools".to_string()));
     assert!(!rec_file(&w).exists());
 }
 
@@ -254,7 +254,7 @@ fn uninstall_with_nothing_recorded_says_so() {
 #[test]
 fn a_marketplace_that_was_already_there_is_not_removed() {
     let w = w();
-    w.set(json!({"claude": {"initial": {"plugins": [], "marketplaces": ["herdr-kit"]}}}));
+    w.set(json!({"claude": {"initial": {"plugins": [], "marketplaces": ["herdr-tools"]}}}));
     inst(&w, &["--yes", "--only", "claude-plugin"], &[]);
     assert_eq!(w.cli_count("claude", &["plugin", "marketplace", "add"]), 0);
     assert_eq!(record(&w)["components"]["claude-plugin"]["marketplace_added"], false);
@@ -286,8 +286,8 @@ fn uninstall_keeps_a_mod_file_the_user_edited_and_force_removes_it() {
 fn uninstall_never_touches_what_the_record_does_not_list() {
     let w = w();
     fs::create_dir_all(w.dir("pi").join("extensions")).unwrap();
-    fs::copy(repo("pi/herdr-kit.ts"), pi_file(&w)).unwrap();
-    w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-kit", "version": env!("CARGO_PKG_VERSION"), "enabled": true}], "marketplaces": ["herdr-kit"]}}}));
+    fs::copy(repo("pi/herdr-tools.ts"), pi_file(&w)).unwrap();
+    w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-tools", "version": env!("CARGO_PKG_VERSION"), "enabled": true}], "marketplaces": ["herdr-tools"]}}}));
     let r = inst(&w, &["uninstall", "--yes", "--only", "claude-plugin,pi-extension"], &[]);
     assert_eq!(r.status, 0, "{}", r.stdout);
     assert!(r.stdout.contains("not by this tool") || r.stdout.contains("not installed by this tool"));
@@ -361,13 +361,13 @@ fn update_a_recorded_mod_whose_repo_copy_changed_is_copied_only_with_update() {
 #[test]
 fn update_runs_the_update_commands_for_an_installed_plugin() {
     let w = w();
-    w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-kit", "version": "0.4.0", "enabled": true}], "marketplaces": ["herdr-kit"]}}}));
+    w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-tools", "version": "0.4.0", "enabled": true}], "marketplaces": ["herdr-tools"]}}}));
     let r1 = inst(&w, &["--yes", "--only", "claude-plugin"], &[]);
     assert!(r1.stdout.contains("re-run with --update"), "{}", r1.stdout);
     assert_eq!(w.cli_count("claude", &["plugin", "update"]), 0);
     inst(&w, &["--yes", "--update", "--only", "claude-plugin"], &[]);
-    assert!(joined(&w, "claude").contains(&"plugin marketplace update herdr-kit".to_string()));
-    assert!(joined(&w, "claude").contains(&"plugin update herdr@herdr-kit --scope user".to_string()));
+    assert!(joined(&w, "claude").contains(&"plugin marketplace update herdr-tools".to_string()));
+    assert!(joined(&w, "claude").contains(&"plugin update herdr@herdr-tools --scope user".to_string()));
 }
 
 #[test]
@@ -389,11 +389,11 @@ fn copilot_runs_without_auto_update() {
     let w = w();
     let r = inst(&w, &["--yes", "--only", "copilot-plugin"], &[]);
     assert_eq!(r.status, 0, "{}", r.stdout);
-    assert!(joined(&w, "copilot").contains(&"plugin install herdr-copilot@herdr-kit".to_string()));
+    assert!(joined(&w, "copilot").contains(&"plugin install herdr-copilot@herdr-tools".to_string()));
 }
 
 #[test]
-fn source_a_path_is_made_absolute_and_must_be_a_herdr_kit_clone() {
+fn source_a_path_is_made_absolute_and_must_be_a_herdr_tools_clone() {
     let w = w();
     let r = inst(&w, &["--yes", "--only", "claude-plugin", "--source", REPO], &[]);
     assert_eq!(r.status, 0, "{}", r.stdout);
@@ -406,7 +406,7 @@ fn source_a_path_is_made_absolute_and_must_be_a_herdr_kit_clone() {
     fs::create_dir_all(&empty).unwrap();
     let bad = inst(&w, &["--yes", "--only", "copilot-plugin", "--source", &empty.display().to_string()], &[]);
     assert_eq!(bad.status, 1);
-    assert!(bad.stdout.contains("not a herdr-kit clone"), "{}", bad.stdout);
+    assert!(bad.stdout.contains("not a herdr-tools clone"), "{}", bad.stdout);
 }
 
 #[test]
@@ -426,14 +426,14 @@ fn source_a_clone_also_supplies_the_mod_files() {
         }
     }
     fs::create_dir_all(clone.join("pi")).unwrap();
-    fs::write(clone.join("pi").join("herdr-kit.ts"), "// herdr-kit for pi (clone copy)\n").unwrap();
+    fs::write(clone.join("pi").join("herdr-tools.ts"), "// herdr-tools for pi (clone copy)\n").unwrap();
     fs::copy(repo("picker-names/keys.json"), clone.join("picker-names").join("keys.json")).unwrap();
     fs::write(clone.join("agents-bg/mods/agents-bg/main.js"), "// the clone's own agents-bg\n").unwrap();
     let c = clone.display().to_string();
     let r = inst(&w, &["--yes", "--only", "mod-agents-bg,pi-extension", "--source", &c], &[]);
     assert_eq!(r.status, 0, "{}", r.stdout);
     assert_eq!(fs::read_to_string(mod_dir(&w, "agents-bg").join("main.js")).unwrap(), "// the clone's own agents-bg\n");
-    assert_eq!(fs::read_to_string(pi_file(&w)).unwrap(), "// herdr-kit for pi (clone copy)\n");
+    assert_eq!(fs::read_to_string(pi_file(&w)).unwrap(), "// herdr-tools for pi (clone copy)\n");
     // Without --source the binary's copy differs from what is installed now: an update, not a conflict.
     let r = inst(&w, &["--yes", "--only", "mod-agents-bg"], &[]);
     assert!(r.stdout.contains("update available"), "{}", r.stdout);
@@ -447,7 +447,7 @@ fn a_missing_tool_skips_its_component_with_a_reason() {
     let (r, j) = json_out(
         &w,
         &["--yes"],
-        &[("HERDR_KIT_CLAUDE", "no-such-claude-binary"), ("HERDR_KIT_PI", "no-such-pi-binary")],
+        &[("HERDR_TOOLS_CLAUDE", "no-such-claude-binary"), ("HERDR_TOOLS_PI", "no-such-pi-binary")],
     );
     assert_eq!(r.status, 0, "{}", r.stdout);
     assert_eq!(status(&j, "claude-plugin"), ["skipped"]);
@@ -759,7 +759,7 @@ fn pi_a_different_file_or_a_foreign_symlink_is_refused_without_force() {
 fn pi_a_symlink_to_this_repos_file_counts_as_installed() {
     let w = w();
     fs::create_dir_all(w.dir("pi").join("extensions")).unwrap();
-    std::os::unix::fs::symlink(repo("pi/herdr-kit.ts"), pi_file(&w)).unwrap();
+    std::os::unix::fs::symlink(repo("pi/herdr-tools.ts"), pi_file(&w)).unwrap();
     let r = inst(&w, &["--yes", "--only", "pi-extension"], &[]);
     assert_eq!(r.status, 0);
     assert!(r.stdout.contains("linked to the repo"), "{}", r.stdout);
@@ -771,7 +771,7 @@ fn pi_warns_when_another_extension_also_contains_the_kits_marker() {
     let w = w();
     let ext = w.dir("pi").join("extensions");
     fs::create_dir_all(&ext).unwrap();
-    fs::write(ext.join("old-copy.ts"), "// herdr-kit for pi\n").unwrap();
+    fs::write(ext.join("old-copy.ts"), "// herdr-tools for pi\n").unwrap();
     let r = inst(&w, &["--yes", "--only", "pi-extension"], &[]);
     assert!(
         r.stdout.contains("warning: ") && r.stdout.contains("old-copy.ts") && r.stdout.contains("twice"),
@@ -796,7 +796,7 @@ fn pi_uninstall_keeps_a_copy_that_was_edited() {
 fn pi_uninstall_never_removes_a_symlink_put_in_place_of_its_copy() {
     let w = w();
     inst(&w, &["--yes", "--only", "pi-extension"], &[]);
-    let real = w.root.join("my-herdr-kit.ts");
+    let real = w.root.join("my-herdr-tools.ts");
     fs::copy(pi_file(&w), &real).unwrap();
     fs::remove_file(pi_file(&w)).unwrap();
     std::os::unix::fs::symlink(&real, pi_file(&w)).unwrap();
@@ -821,7 +821,7 @@ fn pi_an_edited_copy_this_tool_installed_is_updated_only_with_update() {
     fs::write(rec_file(&w), rec.to_string()).unwrap();
     assert!(inst(&w, &["--yes", "--only", "pi-extension"], &[]).stdout.contains("update available"));
     assert_eq!(inst(&w, &["--yes", "--update", "--only", "pi-extension"], &[]).status, 0);
-    assert_eq!(fs::read(pi_file(&w)).unwrap(), fs::read(repo("pi/herdr-kit.ts")).unwrap());
+    assert_eq!(fs::read(pi_file(&w)).unwrap(), fs::read(repo("pi/herdr-tools.ts")).unwrap());
 }
 
 // watcher
@@ -834,11 +834,11 @@ fn watcher_install_starts_it_and_uninstall_stops_it_and_touches_nothing_else() {
     assert_eq!(w.of("run").len(), 1, "hc run once");
     assert!(w.of("run")[0].ends_with(&["watch".to_string(), "run".to_string()]));
     assert!(record(&w)["components"].get("watcher").is_some());
-    fs::create_dir_all(w.dir("data").join("herdr-kit")).unwrap();
-    fs::write(w.dir("data").join("herdr-kit").join("keep.txt"), "x").unwrap();
+    fs::create_dir_all(w.dir("data").join("herdr-tools")).unwrap();
+    fs::write(w.dir("data").join("herdr-tools").join("keep.txt"), "x").unwrap();
     let u = inst(&w, &["uninstall", "--yes"], &[]);
     assert_eq!(u.status, 0, "{}{}", u.stdout, u.stderr);
-    assert!(w.dir("data").join("herdr-kit").join("keep.txt").exists());
+    assert!(w.dir("data").join("herdr-tools").join("keep.txt").exists());
     assert!(!w.of("kill").is_empty());
     assert!(!rec_file(&w).exists());
 }
@@ -846,17 +846,17 @@ fn watcher_install_starts_it_and_uninstall_stops_it_and_touches_nothing_else() {
 #[test]
 fn watcher_uninstall_removes_the_node_versions_copy_when_the_record_names_it() {
     let w = w();
-    let old = w.dir("data").join("herdr-kit").join("watcher");
+    let old = w.dir("data").join("herdr-tools").join("watcher");
     fs::create_dir_all(old.join("scripts")).unwrap();
     fs::write(old.join("scripts").join("herdr-stuck-watch.mjs"), "//").unwrap();
-    fs::write(w.dir("data").join("herdr-kit").join("keep.txt"), "x").unwrap();
-    fs::create_dir_all(w.dir("state").join("herdr-kit")).unwrap();
+    fs::write(w.dir("data").join("herdr-tools").join("keep.txt"), "x").unwrap();
+    fs::create_dir_all(w.dir("state").join("herdr-tools")).unwrap();
     let rec = json!({"v": 1, "repo_version": "0.5.0", "components": {"watcher": {"at": "x", "dir": old.display().to_string()}}});
     fs::write(rec_file(&w), rec.to_string()).unwrap();
     let u = inst(&w, &["uninstall", "--yes"], &[]);
     assert_eq!(u.status, 0, "{}", u.stdout);
     assert!(!old.exists());
-    assert!(w.dir("data").join("herdr-kit").join("keep.txt").exists());
+    assert!(w.dir("data").join("herdr-tools").join("keep.txt").exists());
 }
 
 #[test]
@@ -865,7 +865,7 @@ fn watcher_uninstall_never_removes_a_watcher_folder_the_record_names_elsewhere()
     let elsewhere = w.dir("home").join("watcher");
     fs::create_dir_all(&elsewhere).unwrap();
     fs::write(elsewhere.join("mine.txt"), "x").unwrap();
-    fs::create_dir_all(w.dir("state").join("herdr-kit")).unwrap();
+    fs::create_dir_all(w.dir("state").join("herdr-tools")).unwrap();
     let rec = json!({"v": 1, "components": {"watcher": {"at": "x", "dir": elsewhere.display().to_string()}}});
     fs::write(rec_file(&w), rec.to_string()).unwrap();
     inst(&w, &["uninstall", "--yes", "--force"], &[]);
@@ -875,7 +875,7 @@ fn watcher_uninstall_never_removes_a_watcher_folder_the_record_names_elsewhere()
 #[test]
 fn a_running_watcher_is_up_to_date_and_update_restarts_it() {
     let w = w();
-    w.set(json!({"get": {"stuck-watch": {"state": "live", "argv": ["/x/herdr-kit", "watch", "run"]}}}));
+    w.set(json!({"get": {"stuck-watch": {"state": "live", "argv": ["/x/herdr-tools", "watch", "run"]}}}));
     let r = inst(&w, &["--yes", "--only", "watcher"], &[]);
     assert!(r.stdout.contains("already running"), "{}", r.stdout);
     assert!(w.of("run").is_empty());

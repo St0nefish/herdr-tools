@@ -661,7 +661,7 @@ export default class Agents extends View {
       )
       .when(notes.length > 0 && !collapsed, (el) =>
         el.child(div().id("ag-drift").mx(12).mb(6).px(8).py(4).rounded(6).bg((t.ansi3 ?? t.blocked) + "1a").text_size(11).text_color(t.foreground)
-          .child(`agents-bg needs an update (herdr-kit): ${notes.join("; ")}.`)),
+          .child(`agents-bg needs an update (herdr-tools): ${notes.join("; ")}.`)),
       )
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),

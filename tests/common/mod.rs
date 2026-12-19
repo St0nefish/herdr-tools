@@ -1,6 +1,6 @@
 // Test harness: a scratch world per test (HOME, XDG dirs, the lock dir, a Herdr app home, a pi agent dir and
 // COPILOT_HOME under one folder in target/tmp), the stand-in programs (examples/stub.rs, linked as hc, claude,
-// copilot, herdr-app, pi and notify), and helpers to run herdr-kit with a payload and read what the stubs saw.
+// copilot, herdr-app, pi and notify), and helpers to run herdr-tools with a payload and read what the stubs saw.
 // Tests never touch the real terminals or the user's config: every run starts from an empty environment.
 #![allow(dead_code)]
 use serde_json::{json, Value};
@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub const BIN: &str = env!("CARGO_BIN_EXE_herdr-kit");
+pub const BIN: &str = env!("CARGO_BIN_EXE_herdr-tools");
 pub const REPO: &str = env!("CARGO_MANIFEST_DIR");
 pub const EXE: &str = std::env::consts::EXE_SUFFIX;
 
@@ -28,7 +28,7 @@ fn tmp_root() -> PathBuf {
 pub fn stubs() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
-        let profile_dir = Path::new(BIN).parent().unwrap().to_path_buf(); // target/<profile>, next to herdr-kit
+        let profile_dir = Path::new(BIN).parent().unwrap().to_path_buf(); // target/<profile>, next to herdr-tools
         let stub = profile_dir.join("examples").join(format!("stub{EXE}"));
         if !stub.exists() {
             // `cargo test --test x` builds no examples: build the stub now.
@@ -120,10 +120,10 @@ impl World {
             ("HC_TERMINAL_ID", "t9".into()),
             ("COPILOT_HOME", s(&dirs["copilot"])),
             ("PI_CODING_AGENT_DIR", s(&dirs["pi"])),
-            ("HERDR_KIT_CLAUDE", stub("claude")),
-            ("HERDR_KIT_COPILOT", stub("copilot")),
-            ("HERDR_KIT_HERDR_APP", stub("herdr-app")),
-            ("HERDR_KIT_PI", stub("pi")),
+            ("HERDR_TOOLS_CLAUDE", stub("claude")),
+            ("HERDR_TOOLS_COPILOT", stub("copilot")),
+            ("HERDR_TOOLS_HERDR_APP", stub("herdr-app")),
+            ("HERDR_TOOLS_PI", stub("pi")),
             ("HERDR_APP_HOME", s(&dirs["app"])),
         ] {
             env.insert(k.into(), v);
@@ -226,11 +226,11 @@ impl World {
         c
     }
 
-    /// Run herdr-kit with these arguments, stdin and environment; wait for it (60 s at most).
+    /// Run herdr-tools with these arguments, stdin and environment; wait for it (60 s at most).
     pub fn run_env(&self, args: &[&str], input: &str, env: &EnvMap) -> Out {
         let mut c = self.command(args, env);
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = c.spawn().expect("start herdr-kit");
+        let mut child = c.spawn().expect("start herdr-tools");
         let mut si = child.stdin.take().unwrap();
         let input = input.to_string();
         let w = std::thread::spawn(move || {
@@ -245,13 +245,13 @@ impl World {
         self.run_env(args, input, &self.env_with(extra))
     }
 
-    /// Start herdr-kit without waiting (overlap tests).
+    /// Start herdr-tools without waiting (overlap tests).
     pub fn spawn(&self, args: &[&str], input: &str, env: &EnvMap) -> std::thread::JoinHandle<Out> {
         let mut c = self.command(args, env);
         let input = input.to_string();
         std::thread::spawn(move || {
             c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-            let mut child = c.spawn().expect("start herdr-kit");
+            let mut child = c.spawn().expect("start herdr-tools");
             let mut si = child.stdin.take().unwrap();
             let _ = si.write_all(input.as_bytes());
             drop(si);
@@ -283,7 +283,7 @@ impl World {
             walk(&self.dirs[k], k, &mut out);
         }
         // The lock folder is created by any hook run; it is not installer state.
-        out.retain(|k, _| !k.starts_with("run/herdr-kit-"));
+        out.retain(|k, _| !k.starts_with("run/herdr-tools-"));
         out
     }
 

@@ -1,37 +1,37 @@
 #!/bin/sh
-# herdr-kit installer for Linux and macOS: downloads the herdr-kit binary for this machine from a GitHub release,
+# herdr-tools installer for Linux and macOS: downloads the herdr-tools binary for this machine from a GitHub release,
 # checks it against the release's SHA256SUMS, puts it in ~/.local/bin, then sets up the plugins and mods with
-# `herdr-kit install` (it shows its plan and asks first). Re-run it to upgrade.
+# `herdr-tools install` (it shows its plan and asks first). Re-run it to upgrade.
 #
-#   curl -fsSL https://raw.githubusercontent.com/St0nefish/herdr-kit/master/install.sh | sh
-#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/St0nefish/herdr-kit/master/install.sh)"
+#   curl -fsSL https://raw.githubusercontent.com/St0nefish/herdr-tools/master/install.sh | sh
+#   sh -c "$(curl -fsSL https://raw.githubusercontent.com/St0nefish/herdr-tools/master/install.sh)"
 #   curl -fsSL .../install.sh | sh -s -- --yes --components claude-plugin,watcher
 #
 # While the repo is private, fetch the script with gh instead (and log in to gh, or set GH_TOKEN):
-#   gh api repos/St0nefish/herdr-kit/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
+#   gh api repos/St0nefish/herdr-tools/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
 #
 # Options (or the environment variable beside each):
-#   --version <vX.Y.Z>        HERDR_KIT_VERSION       a release (default: the latest)
-#   --install-dir <dir>       HERDR_KIT_INSTALL_DIR   where the binary goes (default: ~/.local/bin)
-#   --no-install              HERDR_KIT_NO_INSTALL=1  the binary only; do not run `herdr-kit install`
-#   --components <a,b>        HERDR_KIT_COMPONENTS    passed to `herdr-kit install --only`
-#   --yes                     HERDR_KIT_YES=1         install the components without asking
-#   --add-to-path             HERDR_KIT_ADD_TO_PATH=1 append the folder to PATH in your shell's startup file
-#   anything else             passed to `herdr-kit install` (e.g. --dry-run, --force, --source <path>)
+#   --version <vX.Y.Z>        HERDR_TOOLS_VERSION       a release (default: the latest)
+#   --install-dir <dir>       HERDR_TOOLS_INSTALL_DIR   where the binary goes (default: ~/.local/bin)
+#   --no-install              HERDR_TOOLS_NO_INSTALL=1  the binary only; do not run `herdr-tools install`
+#   --components <a,b>        HERDR_TOOLS_COMPONENTS    passed to `herdr-tools install --only`
+#   --yes                     HERDR_TOOLS_YES=1         install the components without asking
+#   --add-to-path             HERDR_TOOLS_ADD_TO_PATH=1 append the folder to PATH in your shell's startup file
+#   anything else             passed to `herdr-tools install` (e.g. --dry-run, --force, --source <path>)
 # Without --add-to-path nothing outside the install folder is changed: when the folder is not on PATH it says what to
 # add. Without --yes and without a terminal to ask on (no /dev/tty), it shows the plan and prints the command to run.
 #
-# Downloads, first that applies: HERDR_KIT_BASE_URL (a mirror: <base>/latest holds the tag, <base>/download/<tag>/
+# Downloads, first that applies: HERDR_TOOLS_BASE_URL (a mirror: <base>/latest holds the tag, <base>/download/<tag>/
 # the files); gh, when it is logged in (works while the repo is private); GH_TOKEN or GITHUB_TOKEN with curl (the
 # token is passed on curl's stdin, never in its arguments); anonymous curl or wget (once the repo is public).
-# HERDR_KIT_REPO names another owner/repo. Needs: uname, tar, gzip, curl or wget (or gh), sha256sum or shasum.
+# HERDR_TOOLS_REPO names another owner/repo. Needs: uname, tar, gzip, curl or wget (or gh), sha256sum or shasum.
 #
 # Everything is in main(), called on the last line: a download cut short runs nothing.
 set -eu
 
-say() { printf 'herdr-kit: %s\n' "$*"; }
+say() { printf 'herdr-tools: %s\n' "$*"; }
 die() {
-  printf 'herdr-kit: %s\n' "$*" >&2
+  printf 'herdr-tools: %s\n' "$*" >&2
   exit 1
 }
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -45,15 +45,15 @@ quote() {
 
 usage() {
   cat <<'EOF'
-usage: install.sh [options] [herdr-kit install options]
+usage: install.sh [options] [herdr-tools install options]
   (piped: curl -fsSL <url>/install.sh | sh -s -- [options])
-  --version <vX.Y.Z>    a release (default: the latest)               HERDR_KIT_VERSION
-  --install-dir <dir>   where the binary goes (default ~/.local/bin)   HERDR_KIT_INSTALL_DIR
-  --no-install          the binary only, no `herdr-kit install`        HERDR_KIT_NO_INSTALL=1
-  --components <a,b>    `herdr-kit install --only a,b`                 HERDR_KIT_COMPONENTS
-  --yes                 install the components without asking          HERDR_KIT_YES=1
-  --add-to-path         add the folder to PATH in your shell's rc file HERDR_KIT_ADD_TO_PATH=1
-  anything else goes to `herdr-kit install` (--dry-run, --force, --source <path>, ...)
+  --version <vX.Y.Z>    a release (default: the latest)               HERDR_TOOLS_VERSION
+  --install-dir <dir>   where the binary goes (default ~/.local/bin)   HERDR_TOOLS_INSTALL_DIR
+  --no-install          the binary only, no `herdr-tools install`        HERDR_TOOLS_NO_INSTALL=1
+  --components <a,b>    `herdr-tools install --only a,b`                 HERDR_TOOLS_COMPONENTS
+  --yes                 install the components without asking          HERDR_TOOLS_YES=1
+  --add-to-path         add the folder to PATH in your shell's rc file HERDR_TOOLS_ADD_TO_PATH=1
+  anything else goes to `herdr-tools install` (--dry-run, --force, --source <path>, ...)
 EOF
 }
 
@@ -97,7 +97,7 @@ fetch() {
 
 private_hint() {
   cat >&2 <<EOF
-herdr-kit: GitHub has no release of $repo for an anonymous download (HTTP $http).
+herdr-tools: GitHub has no release of $repo for an anonymous download (HTTP $http).
   While $repo is private, downloads need your GitHub login. Either:
     gh auth login                    then re-run (gh is used when it is logged in), or
     export GH_TOKEN=<a token that can read $repo>   then re-run.
@@ -194,7 +194,7 @@ add_to_path() {
     return 0
     ;;
   esac
-  mark="# added by herdr-kit install.sh"
+  mark="# added by herdr-tools install.sh"
   case $(basename "${SHELL:-sh}") in
     zsh) rc=${ZDOTDIR:-$HOME}/.zshrc line="export PATH=\"$1:\$PATH\" $mark" ;;
     bash)
@@ -202,13 +202,13 @@ add_to_path() {
       line="export PATH=\"$1:\$PATH\" $mark"
       ;;
     fish)
-      rc=${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/herdr-kit.fish
+      rc=${XDG_CONFIG_HOME:-$HOME/.config}/fish/conf.d/herdr-tools.fish
       line="fish_add_path -g \"$1\" $mark"
       ;;
     *) rc=$HOME/.profile line="export PATH=\"$1:\$PATH\" $mark" ;;
   esac
   if [ -f "$rc" ] && grep -F "$mark" "$rc" >/dev/null 2>&1; then
-    say "$rc already adds a herdr-kit folder to PATH; left alone"
+    say "$rc already adds a herdr-tools folder to PATH; left alone"
     return 0
   fi
   mkdir -p "$(dirname "$rc")"
@@ -217,7 +217,7 @@ add_to_path() {
 }
 
 path_hint() {
-  say "$1 is not on your PATH. The agents' hooks run herdr-kit from PATH: add this line to your shell's startup file"
+  say "$1 is not on your PATH. The agents' hooks run herdr-tools from PATH: add this line to your shell's startup file"
   say "(~/.zshrc, ~/.bashrc or ~/.profile; ~/.zprofile on macOS), then restart your terminals and agents:"
   # shellcheck disable=SC2016 # $PATH is printed for the user to paste, not expanded
   printf '    export PATH="%s:$PATH"\n' "$1"
@@ -227,18 +227,18 @@ path_hint() {
 # ---- main -----------------------------------------------------------------------------------------------------------
 
 main() {
-  repo=${HERDR_KIT_REPO:-St0nefish/herdr-kit}
-  want=${HERDR_KIT_VERSION:-}
-  dir=${HERDR_KIT_INSTALL_DIR:-${HERDR_KIT_BIN_DIR:-$HOME/.local/bin}}
-  no_install=${HERDR_KIT_NO_INSTALL:-}
-  components=${HERDR_KIT_COMPONENTS:-}
-  yes=${HERDR_KIT_YES:-}
-  add_path=${HERDR_KIT_ADD_TO_PATH:-}
-  api=${HERDR_KIT_API_URL:-https://api.github.com}
-  gh_web=${HERDR_KIT_GITHUB_URL:-https://github.com}
-  tty=${HERDR_KIT_TTY:-/dev/tty}
+  repo=${HERDR_TOOLS_REPO:-St0nefish/herdr-tools}
+  want=${HERDR_TOOLS_VERSION:-}
+  dir=${HERDR_TOOLS_INSTALL_DIR:-${HERDR_TOOLS_BIN_DIR:-$HOME/.local/bin}}
+  no_install=${HERDR_TOOLS_NO_INSTALL:-}
+  components=${HERDR_TOOLS_COMPONENTS:-}
+  yes=${HERDR_TOOLS_YES:-}
+  add_path=${HERDR_TOOLS_ADD_TO_PATH:-}
+  api=${HERDR_TOOLS_API_URL:-https://api.github.com}
+  gh_web=${HERDR_TOOLS_GITHUB_URL:-https://github.com}
+  tty=${HERDR_TOOLS_TTY:-/dev/tty}
 
-  # Our options are taken out; everything else is kept, in order, for `herdr-kit install`.
+  # Our options are taken out; everything else is kept, in order, for `herdr-tools install`.
   n=$#
   while [ "$n" -gt 0 ]; do
     a=$1
@@ -272,8 +272,8 @@ main() {
       *) set -- "$@" "$a" ;;
     esac
   done
-  case $repo in */*) ;; *) die "HERDR_KIT_REPO=$repo is not owner/repo" ;; esac
-  case $repo in *[!A-Za-z0-9._/-]* | */*/*) die "HERDR_KIT_REPO=$repo is not owner/repo" ;; esac
+  case $repo in */*) ;; *) die "HERDR_TOOLS_REPO=$repo is not owner/repo" ;; esac
+  case $repo in *[!A-Za-z0-9._/-]* | */*/*) die "HERDR_TOOLS_REPO=$repo is not owner/repo" ;; esac
   if [ -n "$want" ]; then
     want=v${want#v}
     case ${want#v} in *[!0-9.]* | *..* | .* | *.) die "--version $want is not vX.Y.Z" ;; esac
@@ -300,9 +300,9 @@ main() {
   token=${GH_TOKEN:-${GITHUB_TOKEN:-}}
   dl=
   if have curl; then dl=curl; elif have wget; then dl=wget; fi
-  if [ -n "${HERDR_KIT_BASE_URL:-}" ]; then
+  if [ -n "${HERDR_TOOLS_BASE_URL:-}" ]; then
     via=base
-    base=${HERDR_KIT_BASE_URL%/}
+    base=${HERDR_TOOLS_BASE_URL%/}
   elif have gh && gh auth status >/dev/null 2>&1; then
     via=gh
   elif [ -n "$token" ]; then
@@ -314,14 +314,14 @@ main() {
   [ "$via" = gh ] || [ -n "$dl" ] || die "need curl or wget (or gh) to download"
   have tar || die "need tar to unpack the download"
 
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/herdr-kit.XXXXXX") || die "cannot create a temporary folder in ${TMPDIR:-/tmp}"
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/herdr-tools.XXXXXX") || die "cannot create a temporary folder in ${TMPDIR:-/tmp}"
   trap 'rm -rf "$tmp"' EXIT
   trap 'rm -rf "$tmp"; exit 130' INT TERM
 
   resolve_tag
   version=${tag#v}
-  asset=herdr-kit-$version-$target.tar.gz
-  say "installing herdr-kit $version ($target) into $dir"
+  asset=herdr-tools-$version-$target.tar.gz
+  say "installing herdr-tools $version ($target) into $dir"
 
   get SHA256SUMS || die "release $tag has no SHA256SUMS yet (published moments ago? retry in a few minutes)"
   get "$asset" || die "release $tag has no $asset (no build for this machine, or still being published; retry in a few minutes)"
@@ -332,29 +332,29 @@ main() {
 
   mkdir "$tmp/x"
   tar -xzf "$tmp/$asset" -C "$tmp/x" || die "could not unpack $asset"
-  [ -f "$tmp/x/herdr-kit" ] || die "$asset holds no herdr-kit"
-  chmod 755 "$tmp/x/herdr-kit"
-  says=$("$tmp/x/herdr-kit" version 2>/dev/null || true)
-  [ "$says" = "herdr-kit $version" ] || die "the downloaded herdr-kit does not run here or is not $version (it said '$says'); nothing installed"
+  [ -f "$tmp/x/herdr-tools" ] || die "$asset holds no herdr-tools"
+  chmod 755 "$tmp/x/herdr-tools"
+  says=$("$tmp/x/herdr-tools" version 2>/dev/null || true)
+  [ "$says" = "herdr-tools $version" ] || die "the downloaded herdr-tools does not run here or is not $version (it said '$says'); nothing installed"
 
   mkdir -p "$dir" || die "cannot create $dir"
-  bin=$dir/herdr-kit
+  bin=$dir/herdr-tools
   before=
   if [ -x "$bin" ]; then before=$("$bin" version 2>/dev/null || true); fi
   # Replace by rename: a running watcher keeps its old copy until it is restarted.
-  cp "$tmp/x/herdr-kit" "$dir/.herdr-kit.new.$$" || die "cannot write in $dir"
-  chmod 755 "$dir/.herdr-kit.new.$$"
-  mv -f "$dir/.herdr-kit.new.$$" "$bin" || die "cannot replace $bin"
+  cp "$tmp/x/herdr-tools" "$dir/.herdr-tools.new.$$" || die "cannot write in $dir"
+  chmod 755 "$dir/.herdr-tools.new.$$"
+  mv -f "$dir/.herdr-tools.new.$$" "$bin" || die "cannot replace $bin"
   if [ -z "$before" ]; then
-    say "installed herdr-kit $version at $bin"
-  elif [ "$before" = "herdr-kit $version" ]; then
-    say "herdr-kit $version was already at $bin (reinstalled)"
+    say "installed herdr-tools $version at $bin"
+  elif [ "$before" = "herdr-tools $version" ]; then
+    say "herdr-tools $version was already at $bin (reinstalled)"
   else
-    say "updated ${before#herdr-kit } -> $version at $bin"
+    say "updated ${before#herdr-tools } -> $version at $bin"
   fi
 
   if on_path "$dir"; then
-    first=$(command -v herdr-kit 2>/dev/null || true)
+    first=$(command -v herdr-tools 2>/dev/null || true)
     if [ -n "$first" ] && [ "$first" != "$bin" ]; then
       say "warning: PATH finds $first before $bin; remove it or put $dir first"
     fi
@@ -368,10 +368,10 @@ main() {
   trap - EXIT INT TERM
 
   if [ "$no_install" = 1 ]; then
-    say "binary only (--no-install). Set up the plugins and mods later with: herdr-kit install"
+    say "binary only (--no-install). Set up the plugins and mods later with: herdr-tools install"
     exit 0
   fi
-  # `herdr-kit install` arguments: --only, the passed-through options, --update on an upgrade.
+  # `herdr-tools install` arguments: --only, the passed-through options, --update on an upgrade.
   if [ -n "$components" ]; then set -- --only "$components" "$@"; fi
   if [ -n "$before" ]; then set -- "$@" --update; fi
   dry=

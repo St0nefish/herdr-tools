@@ -4,32 +4,32 @@
     "sessionStart": [
       {
         "type": "command",
-        "bash": "herdr-kit hook copilot sessionStart",
-        "powershell": "herdr-kit hook copilot sessionStart",
+        "bash": "herdr-tools hook copilot sessionStart",
+        "powershell": "herdr-tools hook copilot sessionStart",
         "timeoutSec": 5
       }
     ],
     "sessionEnd": [
       {
         "type": "command",
-        "bash": "herdr-kit hook copilot sessionEnd",
-        "powershell": "herdr-kit hook copilot sessionEnd",
+        "bash": "herdr-tools hook copilot sessionEnd",
+        "powershell": "herdr-tools hook copilot sessionEnd",
         "timeoutSec": 5
       }
     ],
     "userPromptSubmitted": [
       {
         "type": "command",
-        "bash": "herdr-kit hook copilot userPromptSubmitted",
-        "powershell": "herdr-kit hook copilot userPromptSubmitted",
+        "bash": "herdr-tools hook copilot userPromptSubmitted",
+        "powershell": "herdr-tools hook copilot userPromptSubmitted",
         "timeoutSec": 5
       }
     ],
     "postToolUse": [
       {
         "type": "command",
-        "bash": "herdr-kit hook copilot postToolUse",
-        "powershell": "herdr-kit hook copilot postToolUse",
+        "bash": "herdr-tools hook copilot postToolUse",
+        "powershell": "herdr-tools hook copilot postToolUse",
         "timeoutSec": 5,
         "matcher": "bash|powershell|stop_bash|stop_powershell|task|stop_agent"
       }
@@ -37,8 +37,8 @@
     "postToolUseFailure": [
       {
         "type": "command",
-        "bash": "herdr-kit hook copilot postToolUseFailure",
-        "powershell": "herdr-kit hook copilot postToolUseFailure",
+        "bash": "herdr-tools hook copilot postToolUseFailure",
+        "powershell": "herdr-tools hook copilot postToolUseFailure",
         "timeoutSec": 5,
         "matcher": "bash|powershell|stop_bash|stop_powershell|task|stop_agent"
       }
@@ -46,32 +46,32 @@
     "notification": [
       {
         "type": "command",
-        "bash": "herdr-kit hook copilot notification",
-        "powershell": "herdr-kit hook copilot notification",
+        "bash": "herdr-tools hook copilot notification",
+        "powershell": "herdr-tools hook copilot notification",
         "timeoutSec": 5
       }
     ],
     "subagentStart": [
       {
         "type": "command",
-        "bash": "herdr-kit hook copilot subagentStart",
-        "powershell": "herdr-kit hook copilot subagentStart",
+        "bash": "herdr-tools hook copilot subagentStart",
+        "powershell": "herdr-tools hook copilot subagentStart",
         "timeoutSec": 5
       }
     ],
     "subagentStop": [
       {
         "type": "command",
-        "bash": "herdr-kit hook copilot subagentStop",
-        "powershell": "herdr-kit hook copilot subagentStop",
+        "bash": "herdr-tools hook copilot subagentStop",
+        "powershell": "herdr-tools hook copilot subagentStop",
         "timeoutSec": 5
       }
     ],
     "agentStop": [
       {
         "type": "command",
-        "bash": "herdr-kit hook copilot agentStop",
-        "powershell": "herdr-kit hook copilot agentStop",
+        "bash": "herdr-tools hook copilot agentStop",
+        "powershell": "herdr-tools hook copilot agentStop",
         "timeoutSec": 5
       }
     ]

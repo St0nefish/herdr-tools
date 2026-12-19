@@ -1,5 +1,5 @@
 {
-  "name": "herdr-kit",
+  "name": "herdr-tools",
   "description": "Herdr (herdr.dev) tooling for GitHub Copilot CLI: the herdr-copilot plugin, which reports background work and child completion to herdr-core terminals.",
   "owner": {
     "name": "Logan Gagne"

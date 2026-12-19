@@ -1,4 +1,4 @@
-// `herdr-kit hook copilot <event>`: the Copilot CLI ledger, label and parent alert, with the stub hc. Replays real
+// `herdr-tools hook copilot <event>`: the Copilot CLI ledger, label and parent alert, with the stub hc. Replays real
 // Copilot CLI 1.0.124 payloads (tests/fixtures/copilot-*.jsonl, captured live and sanitized) and synthetic cases.
 mod common;
 use common::*;
@@ -326,7 +326,7 @@ fn no_shell_id_in_an_async_result_a_drift_marker_nothing_tracked() {
     c.ev("userPromptSubmitted", &c.main(json!({})), &[]);
     c.ev("postToolUse", &c.main(json!({"toolName": "bash", "toolArgs": {"command": "x", "mode": "async"}, "toolResult": "{\"textResultForLlm\":\"started\"}"})), &[]);
     assert_eq!(c.ledger()["shells"], json!({}));
-    let d = read_json(c.w.dir("state").join("herdr-kit").join("drift.json"));
+    let d = read_json(c.w.dir("state").join("herdr-tools").join("drift.json"));
     assert!(d.get("copilot").is_some());
 }
 
@@ -334,7 +334,7 @@ fn no_shell_id_in_an_async_result_a_drift_marker_nothing_tracked() {
 fn a_completion_notification_without_a_shell_id_records_drift() {
     let c = Cp::new();
     c.ev("notification", &c.main(json!({"message": "done", "notification_type": "shell_completed"})), &[]);
-    let d = read_json(c.w.dir("state").join("herdr-kit").join("drift.json"));
+    let d = read_json(c.w.dir("state").join("herdr-tools").join("drift.json"));
     assert_eq!(d["copilot"]["missing"], json!(["shellId in message"]));
 }
 

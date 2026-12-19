@@ -1,5 +1,5 @@
-// `herdr-kit self-update` and `doctor --online` against local release fixtures: a file:// mirror
-// (HERDR_KIT_BASE_URL) and a loopback HTTP server standing in for the GitHub REST API (HERDR_KIT_API_URL), with the
+// `herdr-tools self-update` and `doctor --online` against local release fixtures: a file:// mirror
+// (HERDR_TOOLS_BASE_URL) and a loopback HTTP server standing in for the GitHub REST API (HERDR_TOOLS_API_URL), with the
 // real curl and tar. The "new release" is a shell script that prints the next version, so these run on Unix only;
 // the Windows replace rules are unit tests in src/selfupdate.rs.
 #![cfg(unix)]
@@ -60,7 +60,7 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// A world, a copy of herdr-kit to update in its own folder, and an empty mirror.
+    /// A world, a copy of herdr-tools to update in its own folder, and an empty mirror.
     fn new(name: &str) -> Option<Fixture> {
         if host_tool("curl").is_none() || host_tool("tar").is_none() {
             eprintln!("skipped: curl or tar is not installed");
@@ -70,13 +70,13 @@ impl Fixture {
         let root = world.root.clone();
         let bin = root.join("bin");
         fs::create_dir_all(&bin).unwrap();
-        let exe = bin.join("herdr-kit");
+        let exe = bin.join("herdr-tools");
         fs::copy(BIN, &exe).unwrap();
         fs::create_dir_all(root.join("mirror")).unwrap();
         Some(Fixture { root, world, exe })
     }
 
-    /// Publish `version` in the mirror: an archive whose herdr-kit prints `prints`, and SHA256SUMS (`sum` overrides
+    /// Publish `version` in the mirror: an archive whose herdr-tools prints `prints`, and SHA256SUMS (`sum` overrides
     /// the archive's line).
     fn publish(&self, version: &str, prints: &str, sum: Option<&str>, latest: bool) -> String {
         let tag = format!("v{version}");
@@ -84,26 +84,29 @@ impl Fixture {
         let stage = self.root.join(format!("stage-{version}"));
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir_all(&stage).unwrap();
-        let script = stage.join("herdr-kit");
+        let script = stage.join("herdr-tools");
         fs::write(&script, format!("#!/bin/sh\necho '{prints}'\n")).unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(stage.join("README.md"), "readme\n").unwrap();
-        let name = format!("herdr-kit-{version}-{}.tar.gz", target());
+        let name = format!("herdr-tools-{version}-{}.tar.gz", target());
         let st = Command::new("tar")
             .args([
                 "-czf",
                 &dir.join(&name).display().to_string(),
                 "-C",
                 &stage.display().to_string(),
-                "herdr-kit",
+                "herdr-tools",
                 "README.md",
             ])
             .status()
             .unwrap();
         assert!(st.success());
         let h = sum.map(str::to_string).unwrap_or_else(|| sha256(&dir.join(&name)));
-        fs::write(dir.join("SHA256SUMS"), format!("{h}  {name}\n{}  herdr-kit-{version}-other.zip\n", "0".repeat(64)))
-            .unwrap();
+        fs::write(
+            dir.join("SHA256SUMS"),
+            format!("{h}  {name}\n{}  herdr-tools-{version}-other.zip\n", "0".repeat(64)),
+        )
+        .unwrap();
         if latest {
             fs::write(self.root.join("mirror").join("latest"), format!("{tag}\n")).unwrap();
         }
@@ -112,10 +115,10 @@ impl Fixture {
 
     fn env(&self, extra: &[(&str, &str)]) -> EnvMap {
         let mut e = self.world.env_with(&[
-            ("HERDR_KIT_BASE_URL", &format!("file://{}", self.root.join("mirror").display())),
-            ("HERDR_KIT_CURL", &host_tool("curl").unwrap()),
-            ("HERDR_KIT_TAR", &host_tool("tar").unwrap()),
-            ("HERDR_KIT_GH", "/nonexistent/gh"),
+            ("HERDR_TOOLS_BASE_URL", &format!("file://{}", self.root.join("mirror").display())),
+            ("HERDR_TOOLS_CURL", &host_tool("curl").unwrap()),
+            ("HERDR_TOOLS_TAR", &host_tool("tar").unwrap()),
+            ("HERDR_TOOLS_GH", "/nonexistent/gh"),
         ]);
         for (k, v) in extra {
             e.insert(k.to_string(), v.to_string());
@@ -147,7 +150,7 @@ impl Fixture {
 fn updates_to_the_latest_release_from_a_mirror() {
     let Some(f) = Fixture::new("su-ok") else { return };
     let next = bump(V, 1);
-    f.publish(&next, &format!("herdr-kit {next}"), None, true);
+    f.publish(&next, &format!("herdr-tools {next}"), None, true);
     let env = f.env(&[]);
 
     let r = f.run(&["self-update", "--check"], &env);
@@ -156,20 +159,20 @@ fn updates_to_the_latest_release_from_a_mirror() {
 
     let r = f.run(&["self-update", "--dry-run"], &env);
     assert_eq!(r.status, 0, "{}", r.stderr);
-    assert_eq!(f.version(), format!("herdr-kit {V}"), "dry run replaced nothing");
+    assert_eq!(f.version(), format!("herdr-tools {V}"), "dry run replaced nothing");
 
     // No terminal and no --yes: the plan only.
     let r = f.run(&["self-update"], &env);
     assert_eq!(r.status, 0, "{}", r.stderr);
     assert!(r.stdout.contains("Not applied: re-run with --yes"), "{}", r.stdout);
-    assert_eq!(f.version(), format!("herdr-kit {V}"));
+    assert_eq!(f.version(), format!("herdr-tools {V}"));
 
     let r = f.run(&["self-update", "--yes"], &env);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("sha256 ok"), "{}", r.stdout);
-    assert!(r.stdout.contains(&format!("herdr-kit {V} -> {next}")), "{}", r.stdout);
-    assert!(r.stdout.contains("Next: herdr-kit install --update"), "{}", r.stdout);
-    assert_eq!(f.version(), format!("herdr-kit {next}"));
+    assert!(r.stdout.contains(&format!("herdr-tools {V} -> {next}")), "{}", r.stdout);
+    assert!(r.stdout.contains("Next: herdr-tools install --update"), "{}", r.stdout);
+    assert_eq!(f.version(), format!("herdr-tools {next}"));
     let left: Vec<_> = fs::read_dir(f.exe.parent().unwrap()).unwrap().flatten().map(|e| e.file_name()).collect();
     assert_eq!(left.len(), 1, "no temporary file left beside the binary: {left:?}");
 }
@@ -177,7 +180,7 @@ fn updates_to_the_latest_release_from_a_mirror() {
 #[test]
 fn up_to_date_and_never_downgrades_without_to() {
     let Some(f) = Fixture::new("su-same") else { return };
-    f.publish(V, &format!("herdr-kit {V}"), None, true);
+    f.publish(V, &format!("herdr-tools {V}"), None, true);
     let env = f.env(&[]);
     let r = f.run(&["self-update", "--check"], &env);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
@@ -190,34 +193,34 @@ fn up_to_date_and_never_downgrades_without_to() {
     if older == V {
         return; // x.y.0 with y = 0: nothing older to publish
     }
-    f.publish(&older, &format!("herdr-kit {older}"), None, true);
+    f.publish(&older, &format!("herdr-tools {older}"), None, true);
     let env = f.env(&[]);
     let r = f.run(&["self-update", "--yes"], &env);
     assert_eq!(r.status, 0, "{}", r.stderr);
     assert!(r.stdout.contains("is newer than the latest release"), "{}", r.stdout);
-    assert_eq!(f.version(), format!("herdr-kit {V}"));
+    assert_eq!(f.version(), format!("herdr-tools {V}"));
     // --to names it: an explicit downgrade.
     let r = f.run(&["self-update", "--yes", "--to", &older], &env);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("downgrade"), "{}", r.stdout);
-    assert_eq!(f.version(), format!("herdr-kit {older}"));
+    assert_eq!(f.version(), format!("herdr-tools {older}"));
 }
 
 #[test]
 fn refuses_a_checksum_mismatch_and_a_binary_that_is_not_the_release() {
     let Some(f) = Fixture::new("su-bad") else { return };
     let next = bump(V, 1);
-    f.publish(&next, &format!("herdr-kit {next}"), Some(&"ab".repeat(32)), true);
+    f.publish(&next, &format!("herdr-tools {next}"), Some(&"ab".repeat(32)), true);
     let r = f.run(&["self-update", "--yes"], &f.env(&[]));
     assert_eq!(r.status, 1);
     assert!(r.stderr.contains("does not match SHA256SUMS"), "{}", r.stderr);
-    assert_eq!(f.version(), format!("herdr-kit {V}"));
+    assert_eq!(f.version(), format!("herdr-tools {V}"));
 
-    f.publish(&next, "herdr-kit 9.9.9", None, true);
+    f.publish(&next, "herdr-tools 9.9.9", None, true);
     let r = f.run(&["self-update", "--yes"], &f.env(&[]));
     assert_eq!(r.status, 1);
     assert!(r.stderr.contains("nothing replaced"), "{}", r.stderr);
-    assert_eq!(f.version(), format!("herdr-kit {V}"));
+    assert_eq!(f.version(), format!("herdr-tools {V}"));
 
     // A release without this machine's archive.
     let tag_dir = f.root.join("mirror").join("download").join(format!("v{next}"));
@@ -228,7 +231,7 @@ fn refuses_a_checksum_mismatch_and_a_binary_that_is_not_the_release() {
     }
     let r = f.run(&["self-update", "--yes"], &f.env(&[]));
     assert_eq!(r.status, 1);
-    assert!(r.stderr.contains("has no herdr-kit-"), "{}", r.stderr);
+    assert!(r.stderr.contains("has no herdr-tools-"), "{}", r.stderr);
 }
 
 /// A loopback HTTP/1.1 server; `routes` gets its base URL and returns path -> (status, body). Records every request's
@@ -288,7 +291,7 @@ fn release_json(base: &str, version: &str, name: &str) -> Vec<u8> {
 fn a_token_goes_to_the_api_and_the_asset_download_as_a_header() {
     let Some(f) = Fixture::new("su-api") else { return };
     let next = bump(V, 1);
-    let name = f.publish(&next, &format!("herdr-kit {next}"), None, false);
+    let name = f.publish(&next, &format!("herdr-tools {next}"), None, false);
     let dir = f.root.join("mirror").join("download").join(format!("v{next}"));
     let (archive, sums) = (fs::read(dir.join(&name)).unwrap(), fs::read(dir.join("SHA256SUMS")).unwrap());
     let srv = serve(|base| {
@@ -299,15 +302,15 @@ fn a_token_goes_to_the_api_and_the_asset_download_as_a_header() {
         r
     });
     let env = f.env(&[
-        ("HERDR_KIT_BASE_URL", ""),
-        ("HERDR_KIT_API_URL", &srv.url),
-        ("HERDR_KIT_REPO", "o/r"),
+        ("HERDR_TOOLS_BASE_URL", ""),
+        ("HERDR_TOOLS_API_URL", &srv.url),
+        ("HERDR_TOOLS_REPO", "o/r"),
         ("GH_TOKEN", "tok-123"),
     ]);
     let r = f.run(&["self-update", "--yes"], &env);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("curl with GH_TOKEN"), "{}", r.stdout);
-    assert_eq!(f.version(), format!("herdr-kit {next}"));
+    assert_eq!(f.version(), format!("herdr-tools {next}"));
     let seen = srv.seen.lock().unwrap().clone();
     let paths: Vec<&str> = seen.iter().map(|(p, _)| p.as_str()).collect();
     assert_eq!(paths, ["/repos/o/r/releases/latest", "/assets/2", "/assets/1"]);
@@ -321,7 +324,7 @@ fn a_token_goes_to_the_api_and_the_asset_download_as_a_header() {
 fn anonymous_downloads_use_the_public_urls_and_a_404_says_what_to_do() {
     let Some(f) = Fixture::new("su-anon") else { return };
     let next = bump(V, 1);
-    let name = f.publish(&next, &format!("herdr-kit {next}"), None, false);
+    let name = f.publish(&next, &format!("herdr-tools {next}"), None, false);
     let dir = f.root.join("mirror").join("download").join(format!("v{next}"));
     let (archive, sums) = (fs::read(dir.join(&name)).unwrap(), fs::read(dir.join("SHA256SUMS")).unwrap());
     let srv = serve(|base| {
@@ -331,7 +334,7 @@ fn anonymous_downloads_use_the_public_urls_and_a_404_says_what_to_do() {
         r.insert("/dl/2".to_string(), (200, sums));
         r
     });
-    let env = f.env(&[("HERDR_KIT_BASE_URL", ""), ("HERDR_KIT_API_URL", &srv.url), ("HERDR_KIT_REPO", "o/r")]);
+    let env = f.env(&[("HERDR_TOOLS_BASE_URL", ""), ("HERDR_TOOLS_API_URL", &srv.url), ("HERDR_TOOLS_REPO", "o/r")]);
     let r = f.run(&["self-update", "--yes"], &env);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     assert!(r.stdout.contains("curl (anonymous)"), "{}", r.stdout);
@@ -344,7 +347,8 @@ fn anonymous_downloads_use_the_public_urls_and_a_404_says_what_to_do() {
 
     // A private repo answers 404 to an anonymous client.
     let Some(f) = Fixture::new("su-anon-404") else { return };
-    let env = f.env(&[("HERDR_KIT_BASE_URL", ""), ("HERDR_KIT_API_URL", &srv.url), ("HERDR_KIT_REPO", "o/private")]);
+    let env =
+        f.env(&[("HERDR_TOOLS_BASE_URL", ""), ("HERDR_TOOLS_API_URL", &srv.url), ("HERDR_TOOLS_REPO", "o/private")]);
     let r = f.run(&["self-update", "--check"], &env);
     assert_eq!(r.status, 1);
     for want in ["was not found on github.com/o/private", "gh auth login", "GH_TOKEN", "public"] {
@@ -356,7 +360,7 @@ fn anonymous_downloads_use_the_public_urls_and_a_404_says_what_to_do() {
 fn doctor_checks_the_release_only_when_asked() {
     let Some(f) = Fixture::new("su-doctor") else { return };
     let next = bump(V, 1);
-    f.publish(&next, &format!("herdr-kit {next}"), None, true);
+    f.publish(&next, &format!("herdr-tools {next}"), None, true);
     let env = f.env(&[]);
     let ids = |o: &Out| -> Vec<Value> { parse(&o.stdout).as_array().unwrap().clone() };
     let r = f.run(&["doctor", "--json"], &env);
@@ -364,10 +368,10 @@ fn doctor_checks_the_release_only_when_asked() {
     let r = f.run(&["doctor", "--json", "--online"], &env);
     let v = ids(&r).into_iter().find(|c| c["id"] == "version").expect("a version check");
     assert_eq!(v["status"], "warn");
-    assert_eq!(v["fix"], "herdr-kit self-update");
+    assert_eq!(v["fix"], "herdr-tools self-update");
     assert!(v["message"].as_str().unwrap().contains(&format!("v{next}")));
     // Unreachable: a skip, not a failure.
-    let env = f.env(&[("HERDR_KIT_BASE_URL", "file:///nonexistent/mirror")]);
+    let env = f.env(&[("HERDR_TOOLS_BASE_URL", "file:///nonexistent/mirror")]);
     let r = f.run(&["doctor", "--json", "--online"], &env);
     let v = ids(&r).into_iter().find(|c| c["id"] == "version").unwrap();
     assert_eq!(v["status"], "skip", "{v}");

@@ -15,10 +15,10 @@ name: Master
 #     none      no code path changed but the version moved (the roll PR, a hand bump):
 #               nothing — that version names a build that does not exist yet
 #   fallback  checks.yml, both tiers, on the commit                     (fallback only)
-#   build     build-binaries.yml: herdr-kit-tree-<tree> (reused when the tree has it,
+#   build     build-binaries.yml: herdr-tools-tree-<tree> (reused when the tree has it,
 #             which a `tested` commit does unless the artifact expired)
-#   attach    the Actions artifact herdr-kit-sha-<commit> (kept 90 days): the tree's
-#             archives (inherit: the parent's herdr-kit-sha-); release.yml promotes it
+#   attach    the Actions artifact herdr-tools-sha-<commit> (kept 90 days): the tree's
+#             archives (inherit: the parent's herdr-tools-sha-); release.yml promotes it
 #   verified  commit status `verified` = this tree was tested (tested, fallback passed,
 #             or inherited from a verified parent). release.yml requires it.
 #   rolls     closes roll PRs this commit made obsolete (a hand minor/major bump landed)
@@ -95,7 +95,7 @@ jobs:
           parent=$(git rev-parse --verify --quiet 'HEAD^1' || true)
           out parent "$parent"
           if [[ "$INITIALISED" != true ]]; then
-            echo "::warning::not St0nefish/herdr-kit (a fork or copy); nothing is built or attached."
+            echo "::warning::not St0nefish/herdr-tools (a fork or copy); nothing is built or attached."
             out mode none
             exit 0
           fi
@@ -174,14 +174,14 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      # An existing herdr-kit-sha-<commit> wins (a re-run changes nothing).
+      # An existing herdr-tools-sha-<commit> wins (a re-run changes nothing).
       - name: Pick the tested archives
         id: pick
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ -n "$(.github/scripts/artifact.sh find "herdr-kit-sha-${COMMIT}")" ]]; then
-            echo "herdr-kit-sha-${COMMIT} already exists; nothing to do."
+          if [[ -n "$(.github/scripts/artifact.sh find "herdr-tools-sha-${COMMIT}")" ]]; then
+            echo "herdr-tools-sha-${COMMIT} already exists; nothing to do."
             echo "attached=exists" >>"$GITHUB_OUTPUT"
             exit 0
           fi
@@ -189,17 +189,17 @@ jobs:
           if [[ "$MODE" == inherit ]]; then
             .github/scripts/artifact.sh wait-sha "$PARENT" dist || rc=$?
             if ((rc == 3)); then
-              echo "::notice::the parent ${PARENT} has no herdr-kit-sha- archives; nothing to inherit."
+              echo "::notice::the parent ${PARENT} has no herdr-tools-sha- archives; nothing to inherit."
               echo "attached=none" >>"$GITHUB_OUTPUT"
               exit 0
             fi
           else
-            .github/scripts/artifact.sh get "herdr-kit-tree-${TREE}" dist || rc=$?
+            .github/scripts/artifact.sh get "herdr-tools-tree-${TREE}" dist || rc=$?
           fi
           ((rc == 0)) || { echo "::error::could not fetch the archives (exit ${rc})"; exit 1; }
           echo "attached=new" >>"$GITHUB_OUTPUT"
           {
-            echo "### herdr-kit-sha-${COMMIT} (${MODE})"
+            echo "### herdr-tools-sha-${COMMIT} (${MODE})"
             echo '```'
             cat dist/SHA256SUMS
             echo '```'
@@ -208,7 +208,7 @@ jobs:
       - if: steps.pick.outputs.attached == 'new'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: herdr-kit-sha-${{ needs.prepare.outputs.commit }}
+          name: herdr-tools-sha-${{ needs.prepare.outputs.commit }}
           path: dist/
           retention-days: 90
           if-no-files-found: error
