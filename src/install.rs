@@ -1598,22 +1598,21 @@ pub fn main(argv: &[String], env: Env) -> i32 {
         }
         code
     };
+    // An error or conflict found while planning fails the run however it ends: nothing to do, a dry run, a plan not
+    // applied, or applied.
     let bad = |rs: &[Res]| i32::from(rs.iter().any(|r| r.status == "error" || r.status == "conflict"));
-    if steps.is_empty() {
+    if steps.is_empty() || o.dry_run {
         return finish(bad(&results), &results);
-    }
-    if o.dry_run {
-        return finish(0, &results);
     }
     if !o.yes {
         if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && !o.json {
             if !confirm() {
                 say("Not applied.");
-                return finish(0, &results);
+                return finish(bad(&results), &results);
             }
         } else {
             say("Not applied: re-run with --yes to apply this plan.");
-            return finish(0, &results);
+            return finish(bad(&results), &results);
         }
     }
     // Apply, component by component; an error stops that component's remaining steps.
