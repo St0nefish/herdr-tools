@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::env::{Env, Platform};
 use crate::fsx::{read_json, write_json_atomic};
-use crate::paths::{expand_tilde, home, join, kit_paths, KitPaths};
+use crate::paths::{expand_tilde, home, join, tools_paths, ToolsPaths};
 use crate::proc::{find_tool, run_tool, RunResult, Tool};
 use crate::util::{sha256_hex, Obj};
 
@@ -234,13 +234,13 @@ pub struct Ctx {
     pub home: String,
     pub source: Source,
     pub tools: BTreeMap<&'static str, Option<Tool>>,
-    pub paths: KitPaths,
+    pub paths: ToolsPaths,
 }
 
 impl Ctx {
     pub fn new(env: Env, source: Source) -> Ctx {
         let tools = TOOL_NAMES.iter().map(|n| (*n, find_tool(n, &env))).collect();
-        Ctx { home: home(&env), paths: kit_paths(&env), tools, source, env }
+        Ctx { home: home(&env), paths: tools_paths(&env), tools, source, env }
     }
 
     pub fn tool(&self, name: &str) -> Option<&Tool> {

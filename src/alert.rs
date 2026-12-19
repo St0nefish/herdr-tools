@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use crate::env::Env;
 use crate::fsx::{read_json, with_lock, write_json_atomic};
-use crate::paths::kit_paths;
+use crate::paths::tools_paths;
 use crate::proc::{hc, hc_json, hc_program, spawn_detached};
 use crate::util::{clean_addr, clean_name, obj, real_now_ms, safe_addr, Obj};
 
@@ -226,7 +226,7 @@ pub fn alert_target(env: &Env, tid: &str, reported: &dyn Fn(&[&str]) -> bool) ->
 
 /// At most one alert per (terminal, turn id): true the first time `id` is claimed for `key`.
 pub fn claim_once(env: &Env, key: &str, id: &str) -> bool {
-    let file = kit_paths(env).alerts;
+    let file = tools_paths(env).alerts;
     with_lock(env, "child-alert", 10000, 15000, || {
         let mut map: Obj = read_json(&file).and_then(|v| v.as_object().cloned()).unwrap_or_default();
         if map.get(key).and_then(Value::as_object).and_then(|o| o.get("id")) == Some(&json!(id)) {
@@ -257,7 +257,7 @@ pub fn deliver(env: &Env, parent: &str, msg: &str, wait: bool) -> bool {
 /// Drift markers: an agent's hook payload stopped carrying a field herdr-tools needs. `herdr-tools doctor` reads them.
 /// `info` None removes the key.
 pub fn set_drift(env: &Env, key: &str, info: Option<Value>) {
-    let file = kit_paths(env).drift;
+    let file = tools_paths(env).drift;
     if info.is_none() && !std::path::Path::new(&file).exists() {
         return;
     }
@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn claim_once_survives_a_corrupt_store_and_prunes_month_old_entries() {
         let (d, env) = store_env("claim");
-        let file = kit_paths(&env).alerts;
+        let file = tools_paths(&env).alerts;
         std::fs::create_dir_all(std::path::Path::new(&file).parent().unwrap()).unwrap();
         for corrupt in ["{ not json", "[1,2]", "\"x\""] {
             std::fs::write(&file, corrupt).unwrap();

@@ -25,7 +25,7 @@ use std::collections::HashSet;
 
 use crate::env::{Env, Platform};
 use crate::fsx::{read_json, write_json_atomic};
-use crate::paths::{home, kit_paths};
+use crate::paths::{home, tools_paths};
 use crate::proc::{hc, hc_json, resolve_program, run, self_exe, which};
 use crate::util::{as_num, clock_hms, js_number, now_ms, num_str, parse_json, safe_addr, to_json, truthy, Obj};
 
@@ -143,7 +143,7 @@ pub struct Settings {
 }
 
 pub fn settings(base: &Env) -> Settings {
-    let paths = kit_paths(base);
+    let paths = tools_paths(base);
     let conf_file = base.get("HERDR_STUCK_CONF").map(str::to_string).unwrap_or(paths.stuck_conf);
     let c = load_conf(&conf_file, base);
     let e = c.env;

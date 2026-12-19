@@ -788,7 +788,7 @@ fn pi_a_symlink_to_this_repos_file_counts_as_installed() {
 }
 
 #[test]
-fn pi_warns_when_another_extension_also_contains_the_kits_marker() {
+fn pi_warns_when_another_extension_also_contains_our_marker() {
     let w = w();
     let ext = w.dir("pi").join("extensions");
     fs::create_dir_all(&ext).unwrap();
