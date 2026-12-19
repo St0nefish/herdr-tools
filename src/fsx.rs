@@ -141,19 +141,24 @@ pub fn with_lock<T>(env: &Env, name: &str, wait_ms: u64, stale_ms: u64, f: impl 
             Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {}
             Err(_) => break,
         }
-        match fs::metadata(&file).and_then(|m| m.modified()) {
+        // symlink_metadata: the lock entry itself, not what a link at that name points to (a dangling link would
+        // otherwise read as "gone" for ever). Every retry below still honours the deadline: never spin.
+        match fs::symlink_metadata(&file).and_then(|m| m.modified()) {
             Ok(mtime) => {
                 let age = SystemTime::now().duration_since(mtime).unwrap_or_default();
                 if age > Duration::from_millis(stale_ms) {
-                    // Move it aside first: of two waiters taking over, only one rename succeeds.
+                    // Move it aside first: of two waiters taking over, only one rename succeeds. One that fails
+                    // waits like any other.
                     let aside = PathBuf::from(format!("{}.{}.stale", file.display(), tok));
                     if fs::rename(&file, &aside).is_ok() {
                         let _ = fs::remove_file(&aside);
+                        continue;
                     }
-                    continue;
                 }
             }
-            Err(_) => continue, // released (or taken over) meanwhile: try again
+            // Released (or taken over) meanwhile: try again at once.
+            Err(_) if Instant::now() <= deadline => continue,
+            Err(_) => {}
         }
         if Instant::now() > deadline {
             break;
@@ -230,6 +235,23 @@ mod tests {
         fs::remove_file(&lock).unwrap();
         with_lock(&env, "n", 1000, 15000, || ());
         assert!(!lock.exists(), "its own lock is released");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_at_the_lock_path_is_waited_out_not_spun_on() {
+        // create_new says the name exists, but metadata (which follows the link) says it does not: the loop must
+        // still give up at its deadline (a hook that never returns blocks the agent's session).
+        let (d, env) = scratch("dangling");
+        let lock = lock_dir(&env).unwrap().join("n.lock");
+        std::os::unix::fs::symlink(d.join("nowhere"), &lock).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let env2 = env.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(with_lock(&env2, "n", 200, 15000, || 7));
+        });
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)).ok(), Some(7), "with_lock did not return");
         let _ = fs::remove_dir_all(&d);
     }
 
