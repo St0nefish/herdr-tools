@@ -392,7 +392,7 @@ fn a_failed_visibility_lookup_is_not_reported_as_a_private_repo() {
             "#!/bin/sh\ncase \"$1 $2\" in\n\
              'auth status') exit 0 ;;\n\
              'release view') echo '{{\"tagName\":\"v{next}\",\"assets\":[{{\"name\":\"{name}\"}},{{\"name\":\"SHA256SUMS\"}}]}}' ;;\n\
-             'release download') while [ $# -gt 0 ]; do case \"$1\" in --pattern) p=$2 ;; --dir) d=$2 ;; esac; shift; done; cp \"{dl}/$p\" \"$d/$p\" ;;\n\
+             'release download') while [ $# -gt 0 ]; do case \"$1\" in --pattern) p=$2 ;; --dir) d=$2 ;; esac; shift; done; /bin/cp \"{dl}/$p\" \"$d/$p\" ;;\n\
              *) echo 'HTTP 502: Bad Gateway' >&2; exit 1 ;;\n\
              esac\n",
             dl = dl.display()
