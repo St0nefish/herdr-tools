@@ -76,7 +76,11 @@ pub fn which(name: &str, env: &Env) -> Option<String> {
 
 /// A program the hooks may start directly: found, and on Windows not a .cmd/.bat (those need a shell).
 pub fn resolve_program(name: &str, env: &Env) -> Option<String> {
-    let f = which(name, env)?;
+    resolve_program_with(name, env, &is_executable)
+}
+
+fn resolve_program_with(name: &str, env: &Env, exists: &dyn Fn(&str) -> bool) -> Option<String> {
+    let f = which_with(name, env, exists)?;
     let lower = f.to_ascii_lowercase();
     if env.platform().is_windows() && (lower.ends_with(".cmd") || lower.ends_with(".bat")) {
         return None;
@@ -575,9 +579,10 @@ mod tests {
         let (env, files) = win();
         let ex = |f: &str| files.contains(f);
         assert_eq!(which_with("hcbat", &env, &ex).as_deref(), Some("C:\\bin\\hcbat.bat"));
-        // resolve_program checks the real file system; its .cmd/.bat rule is checked on the name it found.
-        let f = which_with("hcbat", &env, &ex).unwrap();
-        assert!(f.to_ascii_lowercase().ends_with(".bat"));
+        assert_eq!(resolve_program_with("hcbat", &env, &ex), None);
+        assert_eq!(resolve_program_with("claude", &env, &ex), None, "claude.cmd");
+        assert_eq!(resolve_program_with("C:\\npm\\CLAUDE.CMD", &env, &|f| f == "C:\\npm\\CLAUDE.CMD"), None);
+        assert_eq!(resolve_program_with("hc", &env, &ex).as_deref(), Some("C:\\bin\\hc.exe"));
     }
 
     #[test]
