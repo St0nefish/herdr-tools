@@ -421,7 +421,11 @@ impl<'a> Net<'a> {
             API_MS,
             &[],
         );
-        if r.code != 0 || r.stdout.trim() != "false" {
+        // A failed lookup is not "private": say which it was, so a skipped check is never mistaken for the expected one.
+        if r.code != 0 {
+            return Ok(Some(format!("could not ask GitHub whether {} is public: {}", self.repo, first_line(&r))));
+        }
+        if r.stdout.trim() != "false" {
             return Ok(Some("the repo is private (GitHub attests public repos only)".into()));
         }
         let r = run(
