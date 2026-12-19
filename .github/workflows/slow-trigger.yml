@@ -1,26 +1,35 @@
 name: CI slow trigger
 
-# Starts slow.yml for a PR when it is armed for auto-merge (`auto_merge_enabled`), or
-# when an armed PR gets a new head (`synchronize`, `reopened`).
+# Starts slow.yml for a PR when it is armed for auto-merge (`auto_merge_enabled`), when
+# an armed PR gets a new head (`synchronize`, `reopened`), and when `CI fast` finishes on
+# an armed PR (`workflow_run`): slow.yml does not wait for ci-fast (a waiting job would
+# hold one of the few self-hosted runners ci-fast needs), so a run dispatched before
+# ci-fast finished does nothing and this one does the work.
 #
-# pull_request_target, and nothing but a dispatch: pull_request_target runs MASTER's copy
+# pull_request_target and workflow_run, and nothing but a dispatch: both run MASTER's copy
 # of this file, and the dispatch names `--ref master`, so a PR cannot change how its slow
-# tier is started or what it runs. NEVER check out or run PR code here — this event's
-# token can write to the repo even for a fork's PR. A workflow_dispatch made with
+# tier is started or what it runs. NEVER check out or run PR code here — these events'
+# tokens can write to the repo even for a fork's PR. A workflow_dispatch made with
 # GITHUB_TOKEN is the one GITHUB_TOKEN event that does start a run.
 
 on:
   pull_request_target:
     branches: [master]
     types: [auto_merge_enabled, synchronize, reopened]
+  workflow_run:
+    workflows: [CI fast]
+    types: [completed]
 
 permissions:
   actions: write
+  pull-requests: read
 
 jobs:
   dispatch:
-    if: github.event.action == 'auto_merge_enabled' || github.event.pull_request.auto_merge != null
-    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'pull_request_target' &&
+      (github.event.action == 'auto_merge_enabled' || github.event.pull_request.auto_merge != null)
+    runs-on: self-hosted
     timeout-minutes: 5
     steps:
       - name: Dispatch slow.yml on master for this PR
@@ -28,3 +37,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: gh workflow run slow.yml --ref master --repo "$GITHUB_REPOSITORY" -f pr="$PR"
+
+  after-ci-fast:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+    runs-on: self-hosted
+    timeout-minutes: 5
+    steps:
+      # The run's PRs (a fork PR's run lists none: found by its head sha instead), each
+      # dispatched only when it is open, into master, armed and still at that head.
+      - name: Dispatch slow.yml on master for each armed PR at this head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PRS: ${{ join(github.event.workflow_run.pull_requests.*.number, ' ') }}
+        run: |
+          [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad head sha '${HEAD_SHA}'"; exit 1; }
+          if [[ -z "$PRS" ]]; then
+            PRS=$(gh pr list --repo "$GITHUB_REPOSITORY" --base master --state open --search "$HEAD_SHA" \
+              --json number --jq '.[].number' | paste -sd' ' -)
+          fi
+          for pr in $PRS; do
+            [[ "$pr" =~ ^[0-9]+$ ]] || continue
+            armed=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" | jq --arg sha "$HEAD_SHA" \
+              '.state == "open" and .base.ref == "master" and .auto_merge != null and .head.sha == $sha')
+            if [[ "$armed" == true ]]; then
+              echo "dispatching slow.yml for #${pr} (${HEAD_SHA})"
+              gh workflow run slow.yml --ref master --repo "$GITHUB_REPOSITORY" -f pr="$pr"
+            else
+              echo "#${pr}: not an armed open PR into master at ${HEAD_SHA}; nothing to do."
+            fi
+          done

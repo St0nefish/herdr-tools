@@ -14,14 +14,19 @@ name: Master
 #               takes its first parent's archives, so master's tip stays releasable
 #     none      no code path changed but the version moved (the roll PR, a hand bump):
 #               nothing — that version names a build that does not exist yet
-#   fallback  checks.yml, both tiers, on the commit                     (fallback only)
+#   fallback  checks.yml (Linux) on the commit                          (fallback only)
 #   build     build-binaries.yml: herdr-tools-tree-<tree> (reused when the tree has it,
-#             which a `tested` commit does unless the artifact expired)
+#             which a `tested` commit does unless the artifact expired); the macOS and
+#             Windows test suites run there first in fallback mode only
 #   attach    the Actions artifact herdr-tools-sha-<commit> (kept 90 days): the tree's
 #             archives (inherit: the parent's herdr-tools-sha-); release.yml promotes it
 #   verified  commit status `verified` = this tree was tested (tested, fallback passed,
 #             or inherited from a verified parent). release.yml requires it.
 #   rolls     closes roll PRs this commit made obsolete (a hand minor/major bump landed)
+#   tools     keeps master's cache of the lint tools warm: ci-fast's `lint` runs only on
+#             PRs, which read master's caches but never write them
+#
+# Every job runs on the self-hosted Linux runners except build-binaries.yml's `native`.
 #
 # Re-process one commit (a failed or cancelled run, or archives that expired before a
 # release): gh workflow run master.yml --ref master -f sha=<commit>
@@ -47,7 +52,7 @@ permissions:
 
 jobs:
   prepare:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 10
     permissions:
       contents: read
@@ -134,8 +139,6 @@ jobs:
     uses: ./.github/workflows/checks.yml
     with:
       ref: ${{ needs.prepare.outputs.commit }}
-      fast: true
-      slow: true
 
   build:
     needs: [prepare, fallback]
@@ -150,13 +153,15 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.commit }}
       tree: ${{ needs.prepare.outputs.tree }}
+      # `tested`: ci-slow ran them on this tree; only an expired artifact gets here.
+      test: ${{ needs.prepare.outputs.mode == 'fallback' }}
 
   attach:
     needs: [prepare, build]
     if: >-
       !cancelled() && needs.prepare.result == 'success' &&
       (needs.prepare.outputs.mode == 'inherit' || needs.build.result == 'success')
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 30
     permissions:
       contents: read
@@ -217,7 +222,7 @@ jobs:
     needs: [prepare, fallback]
     if: >-
       !cancelled() && needs.prepare.result == 'success' && needs.prepare.outputs.mode != 'none'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 30
     permissions:
       contents: read
@@ -272,7 +277,7 @@ jobs:
 
   rolls:
     needs: [prepare]
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 5
     permissions:
       contents: write # --delete-branch
@@ -303,3 +308,18 @@ jobs:
                   --comment "Closed automatically: master's version is already ${current}, so rolling to ${target} is obsolete (a version bump landed by hand)."
               fi
             done
+
+  tools:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - uses: ./.github/actions/ci-tools
+        with:
+          set: lint
+          warm-only: "true"

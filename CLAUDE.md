@@ -18,9 +18,16 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
   history with `git log --first-parent`. Edit files in place: no `.bak`/`.orig` copies.
 - `ci-fast` (`ci-fast.yml`): lint always; fmt, clippy (host and all six release targets), `cargo test`, cargo deny when
   a code path changed (`.github/scripts/code-paths.sh`). `ci-slow` (status from `slow.yml`, run from master once the PR
-  is armed): tests on Linux, macOS, Windows and the six release builds of the PR merged onto master, smoke-tested and
-  packed (`build-binaries.yml`, `.github/scripts/package.sh`). Re-test a head: `gh workflow run slow.yml --ref master
-  -f pr=<n>`.
+  is armed and `ci-fast` passed): tests on Linux, macOS, Windows and the six release builds of the PR merged onto
+  master, smoke-tested and packed (`build-binaries.yml`, `.github/scripts/package.sh`). Re-test a head: `gh run rerun
+  <id> --failed` (keeps the paid jobs that passed), or `gh workflow run slow.yml --ref master -f pr=<n>`.
+- Runners: every job is `runs-on: self-hosted` (the owner's ephemeral Linux runners on atlas, one fresh container per
+  job: only `actions/cache` survives) except `build-binaries.yml` `native` (`macos-latest`, `windows-latest`: paid
+  minutes, one job per OS per untested tree) and `release.yml` `attest`/`binaries` (`ubuntu-latest`: they hold the
+  publish credential). `.github/scripts/check-runners.sh` enforces it; never add a GitHub-hosted job without the
+  owner's say. Self-hosted jobs install what the image lacks: Rust via `.github/actions/rust` (pin from
+  `rust-toolchain.toml`), tools via `.github/actions/ci-tools` (pins in `.github/scripts/ci-tools.sh`). Only
+  master-ref runs (`slow.yml`, `master.yml`) write caches.
 - **Releasing is the owner's act**, never a merge or a version change:
   `gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-notes --latest=false`.
   `release.yml` never builds: it promotes the archives `master.yml` attached to that commit (`herdr-tools-sha-<commit>`)

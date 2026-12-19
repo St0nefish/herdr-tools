@@ -1,5 +1,6 @@
 # The only place the Rust version is written (.github/scripts/check-rust-pin.sh enforces it). rustup reads this file
-# for every cargo command in the repo, CI included; Cargo.toml's rust-version names the same major.minor.
+# for every cargo command in the repo; CI reads its channel (.github/scripts/rust-toolchain.sh) and installs it with
+# only the components and targets each job needs. Cargo.toml's rust-version names the same major.minor.
 [toolchain]
 channel = "1.98.0"
 components = ["clippy", "rustfmt", "rust-analyzer"]

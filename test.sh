@@ -3,7 +3,7 @@
 # these tools is installed: cargo deny, node (the JS tests of the agents-bg mod and the pi extension, which run inside Herdr and
 # pi; optional), shellcheck (install.sh, test.sh, scripts/, .github/scripts/), actionlint, rumdl, claude plugin validate,
 # herdr-app check on both mods. Always: every manifest names Cargo.toml's version, the Rust version only in
-# rust-toolchain.toml. A missing optional tool is
+# rust-toolchain.toml, every workflow job on an allowed runner (.github/scripts/check-runners.sh). A missing optional tool is
 # reported as SKIPPED. A shipped Herdr mod that changed (check-upstream) is a warning, not a failure.
 # Exit nonzero on any failure.
 set -u
@@ -40,6 +40,9 @@ fi
 echo "== versions and the Rust pin"
 scripts/set-version.sh --check || fail "scripts/set-version.sh --check"
 .github/scripts/check-rust-pin.sh || fail "check-rust-pin"
+
+echo "== runner labels (GitHub-hosted only where allowed)"
+.github/scripts/check-runners.sh || fail "check-runners: a workflow job uses a GitHub-hosted runner it may not"
 
 echo "== bash 3.2 portability (macOS runners and /bin/bash)"
 # shellcheck disable=SC2016  # the patterns are literal text for grep

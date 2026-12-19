@@ -3,12 +3,16 @@ name: Build binaries
 # Builds one tree's release archives, called by slow.yml (the merge of a PR onto master)
 # and master.yml (a commit whose tree has none yet). The result is the Actions artifact
 # herdr-tools-tree-<tree>: every archive the release ships plus SHA256SUMS, kept 90 days.
-# A tree that already has one is not rebuilt.
+# A tree that already has one is not rebuilt, and its macOS and Windows tests are not
+# re-run: the artifact exists only for a tree whose native tests passed (here, or in the
+# ci-slow that a `tested` master commit names).
 #
 #   lookup  does herdr-tools-tree-<tree> exist? (.github/scripts/artifact.sh)
-#   build   per release target, on its OS: `cargo build --release --locked`; on the
-#           runner's own CPU (Linux x86_64, macOS arm64, Windows x86_64) the binary is
-#           smoke-tested (.github/scripts/smoke-binary.sh)
+#   linux   self-hosted: both static musl builds (rust-lld, no C toolchain; aarch64
+#           cross-built), the x86_64 one smoke-tested (.github/scripts/smoke-binary.sh)
+#   native  GitHub-hosted, one job per OS (the only jobs that spend paid minutes): with
+#           `test`, the whole test suite on that OS; then both of its release targets in
+#           one cargo build, the runner's own CPU smoke-tested (macOS arm64, Windows x86_64)
 #   bundle  .github/scripts/package.sh: archives named herdr-tools-<version>-<target>,
 #           each binary's CPU checked, SHA256SUMS; uploaded as herdr-tools-tree-<tree>
 #
@@ -33,6 +37,11 @@ on:
       tree:
         type: string
         required: true
+      test:
+        description: Run the test suite on macOS and Windows before building (false only for a tree ci-slow tested)
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
@@ -40,10 +49,11 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
 
 jobs:
   lookup:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 5
     permissions:
       contents: read
@@ -71,50 +81,82 @@ jobs:
             echo "found=false" >>"$GITHUB_OUTPUT"
           fi
 
-  build:
+  linux:
+    needs: [lookup]
+    if: needs.lookup.outputs.found == 'false'
+    runs-on: self-hosted
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: ${{ inputs.base-sha || inputs.ref }}
+          fetch-depth: ${{ inputs.head-sha == '' && 1 || 0 }}
+          # merge-tree.sh may fetch the PR head, then drops the credentials.
+          persist-credentials: ${{ inputs.head-sha != '' }}
+
+      - name: Merge the PR onto the pinned master
+        if: inputs.head-sha != ''
+        env:
+          BASE_SHA: ${{ inputs.base-sha }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          TREE: ${{ inputs.tree }}
+        run: .github/scripts/merge-tree.sh "$BASE_SHA" "$HEAD_SHA" "$TREE"
+
+      - name: Refuse a different tree
+        env:
+          TREE: ${{ inputs.tree }}
+        run: |
+          got=$(git rev-parse 'HEAD^{tree}')
+          [[ "$got" == "$TREE" ]] || { echo "::error::checked out tree ${got}, expected ${TREE}"; exit 1; }
+
+      # The same components and targets as checks.yml's `unit`: one Linux toolchain cache.
+      - uses: ./.github/actions/rust
+        with:
+          components: clippy rustfmt
+          targets: >-
+            x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin
+            aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+          kind: release-linux-musl
+
+      - name: Build
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          cargo build --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+          for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
+            mkdir -p "bins/${t}"
+            cp "target/${t}/release/herdr-tools" "bins/${t}/herdr-tools"
+          done
+
+      - name: Smoke test (the runner's own CPU)
+        run: |
+          version=$(.github/scripts/crate-meta.sh | sed -n 's/^version=//p')
+          .github/scripts/smoke-binary.sh bins/x86_64-unknown-linux-musl/herdr-tools "$version"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: herdr-tools-build-${{ inputs.tree }}-linux
+          path: bins/
+          retention-days: 1
+          if-no-files-found: error
+
+  native:
     needs: [lookup]
     if: needs.lookup.outputs.found == 'false'
     strategy:
-      fail-fast: false
+      # One OS failing makes the tree unshippable: stop paying for the other.
+      fail-fast: true
       matrix:
         include:
-          # Static Linux builds linked by rust-lld: no C toolchain; aarch64 cross-builds on x86_64.
-          - {
-              target: x86_64-unknown-linux-musl,
-              os: ubuntu-latest,
-              lld: true,
-              smoke: true,
-            }
-          - {
-              target: aarch64-unknown-linux-musl,
-              os: ubuntu-latest,
-              lld: true,
-              smoke: false,
-            }
-          - {
-              target: x86_64-apple-darwin,
-              os: macos-latest,
-              lld: false,
-              smoke: false,
-            }
-          - {
-              target: aarch64-apple-darwin,
-              os: macos-latest,
-              lld: false,
-              smoke: true,
-            }
-          - {
-              target: x86_64-pc-windows-msvc,
-              os: windows-latest,
-              lld: false,
-              smoke: true,
-            }
-          - {
-              target: aarch64-pc-windows-msvc,
-              os: windows-latest,
-              lld: false,
-              smoke: false,
-            }
+          - os: macos-latest # arm64
+            name: macos
+            targets: x86_64-apple-darwin aarch64-apple-darwin
+            smoke: aarch64-apple-darwin
+          - os: windows-latest # x86_64
+            name: windows
+            targets: x86_64-pc-windows-msvc aarch64-pc-windows-msvc
+            smoke: x86_64-pc-windows-msvc
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -143,49 +185,50 @@ jobs:
           got=$(git rev-parse 'HEAD^{tree}')
           [[ "$got" == "$TREE" ]] || { echo "::error::checked out tree ${got}, expected ${TREE}"; exit 1; }
 
-      - name: Install pinned toolchain and the target
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          rustup toolchain install
-          rustup target add "$TARGET"
+      # No clippy/rustfmt/rust-analyzer here: the host std plus the two release targets.
+      - uses: ./.github/actions/rust
+        with:
+          targets: ${{ matrix.targets }}
+          kind: native-${{ matrix.name }}
+
+      - name: cargo test
+        if: inputs.test
+        run: cargo test --locked
 
       - name: Build
         env:
-          TARGET: ${{ matrix.target }}
-          LLD: ${{ matrix.lld }}
+          TARGETS: ${{ matrix.targets }}
         run: |
-          if [[ "$LLD" == true ]]; then
-            t=$(tr 'a-z-' 'A-Z_' <<<"$TARGET")
-            export "CARGO_TARGET_${t}_LINKER=rust-lld"
-          fi
-          cargo build --release --locked --target "$TARGET"
+          args=()
+          for t in $TARGETS; do args+=(--target "$t"); done
+          cargo build --release --locked "${args[@]}"
           exe=herdr-tools
-          [[ "$TARGET" == *-windows-* ]] && exe=herdr-tools.exe
-          mkdir -p "bins/${TARGET}"
-          cp "target/${TARGET}/release/${exe}" "bins/${TARGET}/${exe}"
+          [[ "$RUNNER_OS" == Windows ]] && exe=herdr-tools.exe
+          for t in $TARGETS; do
+            mkdir -p "bins/${t}"
+            cp "target/${t}/release/${exe}" "bins/${t}/${exe}"
+          done
 
       - name: Smoke test (the runner's own CPU)
-        if: matrix.smoke
         env:
-          TARGET: ${{ matrix.target }}
+          TARGET: ${{ matrix.smoke }}
         run: |
           exe=herdr-tools
-          [[ "$TARGET" == *-windows-* ]] && exe=herdr-tools.exe
+          [[ "$RUNNER_OS" == Windows ]] && exe=herdr-tools.exe
           version=$(.github/scripts/crate-meta.sh | sed -n 's/^version=//p')
           .github/scripts/smoke-binary.sh "bins/${TARGET}/${exe}" "$version"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
-          name: herdr-tools-build-${{ inputs.tree }}-${{ matrix.target }}
+          name: herdr-tools-build-${{ inputs.tree }}-${{ matrix.name }}
           path: bins/
           retention-days: 1
           if-no-files-found: error
 
   bundle:
-    needs: [lookup, build]
+    needs: [lookup, linux, native]
     if: needs.lookup.outputs.found == 'false'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
