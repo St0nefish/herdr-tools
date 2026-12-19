@@ -321,7 +321,8 @@ installed. `cargo deny check` and `cargo audit` cover the three dependencies (`s
 
 Every job runs on the owner's self-hosted Linux runners (label `self-hosted`) except one GitHub-hosted job per OS for
 macOS and Windows (their test suite and two release builds, only for a tree with a code change that has no archives
-yet) and the two release jobs that hold a publish credential (`ubuntu-latest`). `.github/scripts/check-runners.sh`
+yet) and the jobs that hold a publish credential or mint the App token (`ubuntu-latest`: `attest`, `binaries`, `roll`,
+`auto-merge`). `.github/scripts/check-runners.sh`
 (in `test.sh` and `ci-fast`) fails any other GitHub-hosted runner.
 
 A merge ships nothing. The master workflow attaches the tested archives to the merge commit (an Actions artifact,

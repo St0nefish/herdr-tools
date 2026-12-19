@@ -1,7 +1,7 @@
 name: Rust toolchain and caches
 description: >-
-  The pinned toolchain (rust-toolchain.toml) with only the components and targets a job needs, cached; then the cargo
-  registry and the dependencies' build output (Swatinem/rust-cache, workspace crate pruned). Only master-ref runs
+  The pinned toolchain (rust-toolchain.toml) with only the components and targets a job needs, installed by rustup on
+  each run (not cached: ~13 s, against a ~436 MB cache entry); then the cargo registry and the dependencies' build output (Swatinem/rust-cache, workspace crate pruned). Only master-ref runs
   (slow.yml, master.yml) write caches; a PR run (ci-fast) restores master's.
 
 inputs:
@@ -22,37 +22,16 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Plan the toolchain
-      id: plan
+    - name: Set up rustup
       shell: bash
-      env:
-        COMPONENTS: ${{ inputs.components }}
-        TARGETS: ${{ inputs.targets }}
       run: .github/scripts/rust-toolchain.sh plan
 
-    # Keyed on channel + host + components + targets: an exact key or nothing (an older
-    # toolchain is a different folder, so a fallback key would restore nothing useful).
-    - name: Restore the toolchain
-      id: toolchain
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.plan.outputs.dir }}
-        key: ${{ steps.plan.outputs.key }}
-
     - name: Install the toolchain
-      if: steps.toolchain.outputs.cache-hit != 'true'
       shell: bash
       env:
         COMPONENTS: ${{ inputs.components }}
         TARGETS: ${{ inputs.targets }}
       run: .github/scripts/rust-toolchain.sh install
-
-    - name: Save the toolchain (master only)
-      if: steps.toolchain.outputs.cache-hit != 'true' && github.ref == 'refs/heads/master'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.plan.outputs.dir }}
-        key: ${{ steps.plan.outputs.key }}
 
     - name: Toolchain
       shell: bash

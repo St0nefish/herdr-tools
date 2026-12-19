@@ -23,7 +23,7 @@ permissions:
 jobs:
   auto-merge:
     if: github.event.pull_request.user.login == 'St0nefish' && !github.event.pull_request.draft
-    runs-on: self-hosted
+    runs-on: ubuntu-latest # mints the App token: GitHub-hosted only (see check-runners.sh)
     timeout-minutes: 10
     steps:
       - name: Generate App token

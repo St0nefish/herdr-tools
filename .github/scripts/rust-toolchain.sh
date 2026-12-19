@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Installs the Rust toolchain rust-toolchain.toml pins, with only the components and targets a CI job needs, and names
-# the folder it lands in so .github/actions/rust can cache it. Runs on the self-hosted Linux runners (no Rust at all:
+# Installs the Rust toolchain rust-toolchain.toml pins, with only the components and targets a CI job needs (not
+# cached: rustup installs it in ~13 s on each run). Runs on the self-hosted Linux runners (no Rust at all:
 # rustup-init is downloaded, pinned and checksum-verified) and on the GitHub-hosted macOS and Windows runners (rustup
 # preinstalled).
 #
@@ -8,8 +8,7 @@
 # overrides the file for the rest of the job: rustup then installs neither the file's extra components (rust-analyzer,
 # and clippy/rustfmt where a job does not lint) nor anything else on first use.
 #
-#   rust-toolchain.sh plan      ensure rustup; print (and add to $GITHUB_OUTPUT) dir=<toolchain folder> and
-#                               key=<cache key>; export RUSTUP_TOOLCHAIN (and rustup's bin folder) to later steps
+#   rust-toolchain.sh plan      ensure rustup; export RUSTUP_TOOLCHAIN (and rustup's bin folder) to later steps
 #   rust-toolchain.sh install   install that toolchain (profile minimal) with COMPONENTS and TARGETS
 #
 # Env: COMPONENTS, TARGETS (space-separated, may be empty). Run from the repo root.
@@ -73,13 +72,6 @@ ensure_rustup() {
 case "${1:-}" in
   plan)
     ensure_rustup
-    home=$(rustup show home)
-    command -v cygpath >/dev/null 2>&1 && home=$(cygpath -m "$home") # Windows: C:/Users/... for actions/cache
-    out=${GITHUB_OUTPUT:-/dev/null}
-    {
-      echo "dir=${home}/toolchains/${channel}-${host}"
-      echo "key=rustup-v1-${host}-${channel}-c:$(sorted "${COMPONENTS:-}")-t:$(sorted "${TARGETS:-}")"
-    } | tee -a "$out"
     echo "RUSTUP_TOOLCHAIN=${channel}" >>"${GITHUB_ENV:-/dev/null}"
     if [[ -n "${GITHUB_PATH:-}" ]]; then dirname "$(command -v rustup)" >>"$GITHUB_PATH"; fi
     ;;
@@ -89,11 +81,6 @@ case "${1:-}" in
     for c in ${COMPONENTS:-}; do args+=(--component "$c"); done
     for t in ${TARGETS:-}; do args+=(--target "$t"); done
     rustup "${args[@]}"
-    home=$(rustup show home)
-    [[ -d "${home}/toolchains/${channel}-${host}" ]] || {
-      echo "::error::rustup did not install ${home}/toolchains/${channel}-${host}; the cache path would be wrong"
-      exit 1
-    }
     ;;
   *)
     echo "usage: rust-toolchain.sh plan | install" >&2

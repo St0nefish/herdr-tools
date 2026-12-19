@@ -63,7 +63,7 @@ jobs:
           EXPECTED_TREE: ${{ inputs.expected-tree }}
         run: .github/scripts/merge-tree.sh "$BASE_SHA" "$HEAD_SHA" "$EXPECTED_TREE"
 
-      # All six release targets: the same toolchain cache as build-binaries.yml's `linux`.
+      # All six release targets: the same rust-cache kind as build-binaries.yml's `linux`.
       - uses: ./.github/actions/rust
         with:
           components: clippy rustfmt

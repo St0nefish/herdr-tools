@@ -17,7 +17,7 @@ R=St0nefish/herdr-tools
 
 ## 0. Self-hosted runners (before the migration PR)
 
-Every workflow job runs on the owner's self-hosted runners (`runs-on: self-hosted`) except three kinds, which run on
+Every workflow job runs on the owner's self-hosted runners (`runs-on: self-hosted`) except these, which run on
 GitHub-hosted runners and are the only ones billed against the account's included minutes:
 
 | Job | Runner | Why GitHub-hosted |
@@ -25,6 +25,7 @@ GitHub-hosted runners and are the only ones billed against the account's include
 | `build-binaries.yml` `native` (one job per OS) | `macos-latest`, `windows-latest` | the macOS and Windows test suites and the four `apple-darwin`/`windows-msvc` release builds need a real macOS or Windows |
 | `release.yml` `attest` (public repo only) | `ubuntu-latest` | obtains the OIDC token that signs the build provenance |
 | `release.yml` `binaries` | `ubuntu-latest` | `contents: write` in the `release` environment: uploads the archives and marks the release latest |
+| `auto-merge.yml` `auto-merge`, `release.yml` `roll` | `ubuntu-latest` | mint the `stonefish-ci` App token; the App's private key covers every repo it is installed on, so it never reaches the shared atlas runners |
 
 The KB rule (`dev/tools/repo-workflow-patterns.md`, release security): the job that can obtain a publish credential
 runs on a GitHub-hosted runner. `.github/scripts/check-runners.sh` (run by `test.sh` and `ci-fast`'s `lint`) fails any
@@ -42,31 +43,31 @@ standard runners are free). `fail-fast` stops the other OS when one fails; re-ru
 (`RUNNER_SCOPE=repo`: a personal account's runners cannot be shared between repos), `EPHEMERAL` (one job per fresh
 container), labels `self-hosted,linux,x64`, no Docker, root inside the container with a reduced capability set.
 Register them before the migration PR: until one is online, every self-hosted job queues (GitHub cancels a job that
-waited 24 hours) and nothing merges. Size: **three** runners (the widest fan-out is `slow.yml` with `integration`,
+waited 24 hours) and nothing merges. Size: **three** runners, `herdr-tools-1` to `herdr-tools-3` (the widest fan-out is `slow.yml` with `integration`,
 `linux` and `bundle` next to other PRs' `ci-fast`; two work, with more queueing — and with two, `master.yml`'s
 `inherit` jobs, which wait up to 20 minutes for a parent commit's run, can hold both runners that run would need, until
 they time out). Each runner gets 2 CPUs and 16 GB. Check: `gh api "repos/$R/actions/runners" --jq '.runners[] |
 "\(.name) \(.status) \([.labels[].name] | join(","))"'` lists them `online`.
 
 The runner image has git, gh, jq, curl, zstd, zip/unzip, build-essential, node and python3, and no Rust: each job
-installs what it needs, pinned, and caches it with `actions/cache` (nothing else survives an ephemeral container):
+installs what it needs, pinned (rustup installs the toolchain on every run, ~13 s: no cache), and caches the rest
+with `actions/cache` (nothing else survives an ephemeral container):
 
 | Cache (key) | Written by | Holds | Size (zstd, measured locally) |
 | --- | --- | --- | --- |
-| `rustup-v1-<host>-<channel>-c:<components>-t:<targets>` | first master-ref job after a toolchain change | `~/.rustup/toolchains/<channel>-<host>` (`.github/scripts/rust-toolchain.sh`; channel from `rust-toolchain.toml`) | Linux (clippy, rustfmt, six targets) 436 MB; macOS and Windows (two targets each, no clippy/rustfmt) smaller, not measured |
 | `v0-rust-<kind>-…` (`Swatinem/rust-cache`, kinds `unit`, `release-linux-musl`, `native-macos`, `native-windows`) | master-ref jobs, when `Cargo.lock`, the toolchain or `CARGO_*` env changed | `~/.cargo/registry`, `~/.cargo/git`, `target/` without this crate's own artifacts | `unit` 70 MB plus the registry; each release kind well under that |
 | `ci-tools-v1-Linux-<set>-<hash of ci-tools.sh>` | `master.yml` `tools` (`lint`), `checks.yml` `unit` (`deny`) | pinned actionlint, shellcheck, rumdl, claude / cargo-deny (`.github/scripts/ci-tools.sh`) | `lint` 165 MB (claude is most of it), `deny` 4 MB |
 
 Only runs on the `master` ref save (`slow.yml` and `master.yml` run there); `ci-fast` runs on `refs/pull/<n>/merge`,
 reads master's caches and writes none, so PRs never fill the 10 GB per-repo limit or evict master's entries. A
-toolchain cache has an exact key or nothing; a `rust-cache` miss restores the newest cache of the same kind (an older
+`rust-cache` miss restores the newest cache of the same kind (an older
 `Cargo.lock`), so only the changed crates rebuild. `CARGO_INCREMENTAL=0` (incremental data is useless to a fresh
 container and bloats the cache) and `CARGO_PROFILE_DEV_DEBUG=line-tables-only` (smaller test builds). The total stays
-around 1.5 GB; entries unused for 7 days are evicted by GitHub.
+around 1.1 GB; entries unused for 7 days are evicted by GitHub.
 
 ## 1. App credentials (before the migration PR)
 
-`auto-merge.yml` and `release.yml`'s `roll` job (both self-hosted) mint a token for the `stonefish-ci` GitHub App. Without these,
+`auto-merge.yml` and `release.yml`'s `roll` job (both GitHub-hosted, `ubuntu-latest`) mint a token for the `stonefish-ci` GitHub App. Without these,
 `auto-merge` fails on every owner PR (nothing arms, so `ci-slow` never starts and nothing merges by itself) and `roll`
 fails after a release (no roll PR, master keeps the released version).
 

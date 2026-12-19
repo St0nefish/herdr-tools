@@ -109,7 +109,7 @@ jobs:
           got=$(git rev-parse 'HEAD^{tree}')
           [[ "$got" == "$TREE" ]] || { echo "::error::checked out tree ${got}, expected ${TREE}"; exit 1; }
 
-      # The same components and targets as checks.yml's `unit`: one Linux toolchain cache.
+      # The same components and targets as checks.yml's `unit`: one Linux rust-cache kind.
       - uses: ./.github/actions/rust
         with:
           components: clippy rustfmt
