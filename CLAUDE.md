@@ -24,7 +24,7 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
 - Runners: every job is `runs-on: self-hosted` (the owner's ephemeral Linux runners on atlas, one fresh container per
   job: only `actions/cache` survives; three runners, `herdr-tools-1`..`3`, shared with other repos) except
   `build-binaries.yml` `native` (`macos-latest`, `windows-latest`: paid minutes, one job per OS per untested tree),
-  `release.yml` `attest`/`binaries` (`ubuntu-latest`: they hold the publish credential) and `release.yml` `roll` /
+  `release.yml` `attest`/`binaries`/`notes` (`ubuntu-latest`: they hold the publish credential) and `release.yml` `roll` /
   `auto-merge.yml` `auto-merge` (`ubuntu-latest`: they mint the all-repo App token, which must not reach the shared
   runners). `.github/scripts/check-runners.sh` enforces it; never add a GitHub-hosted job without the
   owner's say. Self-hosted jobs install what the image lacks: Rust via `.github/actions/rust` (pin from

@@ -288,7 +288,7 @@ jobs:
 
   notes:
     needs: [check]
-    runs-on: self-hosted
+    runs-on: ubuntu-latest # holds a contents: write token: GitHub-hosted only (see the header)
     timeout-minutes: 10
     permissions:
       contents: write

@@ -25,6 +25,7 @@ GitHub-hosted runners and are the only ones billed against the account's include
 | `build-binaries.yml` `native` (one job per OS) | `macos-latest`, `windows-latest` | the macOS and Windows test suites and the four `apple-darwin`/`windows-msvc` release builds need a real macOS or Windows |
 | `release.yml` `attest` (public repo only) | `ubuntu-latest` | obtains the OIDC token that signs the build provenance |
 | `release.yml` `binaries` | `ubuntu-latest` | `contents: write` in the `release` environment: uploads the archives and marks the release latest |
+| `release.yml` `notes` | `ubuntu-latest` | `contents: write`: fills an empty release body |
 | `auto-merge.yml` `auto-merge`, `release.yml` `roll` | `ubuntu-latest` | mint the `stonefish-ci` App token; the App's private key covers every repo it is installed on, so it never reaches the shared atlas runners |
 
 The KB rule (`dev/tools/repo-workflow-patterns.md`, release security): the job that can obtain a publish credential
