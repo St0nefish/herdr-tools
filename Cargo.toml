@@ -1,6 +1,6 @@
 [package]
 name = "herdr-tools"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2021"
 rust-version = "1.98"
 description = "Herdr tooling for coding agents: hook handlers for Claude Code and Copilot CLI, a stuck-session watcher, an installer and a doctor."
