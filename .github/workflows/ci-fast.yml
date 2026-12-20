@@ -16,7 +16,9 @@ name: CI fast
 #   ci-fast  the required check; never skipped, every needed job named explicitly
 #
 # Runs the PR's own copy of this file, every job on the self-hosted Linux runners. A PR
-# run only restores caches (master-ref runs write them).
+# run only restores caches (master-ref runs write them). Every job carries the job-level
+# guard `head.repo.full_name == github.repository`: a fork's PR runs nothing here (slow.yml
+# runs the unit tier and posts `ci-fast` once the owner arms it).
 
 on:
   pull_request:
@@ -36,6 +38,7 @@ permissions:
 
 jobs:
   changes:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 5
     outputs:
@@ -57,6 +60,7 @@ jobs:
           echo "code=${code}" | tee -a "$GITHUB_OUTPUT"
 
   lint:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 10
     steps:
@@ -100,12 +104,13 @@ jobs:
 
   checks:
     needs: [changes]
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && github.event.pull_request.head.repo.full_name == github.repository
     uses: ./.github/workflows/checks.yml
 
   ci-fast:
     needs: [changes, lint, checks]
-    if: always()
+    # A fork's PR gets no ci-fast here: slow.yml runs the fast tier and posts the status once the owner arms it.
+    if: always() && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 5
     steps:
