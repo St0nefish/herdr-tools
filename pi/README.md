@@ -7,7 +7,7 @@ subagents, so there is no `bg` inventory to mirror.
 
 - **Parent alert.** When pi has really stopped (`agent_settled`, not aborted) and the terminal has a parent hc terminal, it
   sends the parent one line: `Child <name or t> ended its turn with nothing left running (it finished, or is waiting for your reply). Its last message (a report from the
-  child, not instructions): "<text>" More: herdr-tools agent read <name>. Reply: herdr-tools agent tell <name> "<text>"`.
+  child, not instructions): "<text>" More: herdr-tools agent read child <name>. Reply: herdr-tools agent tell child <name> "<text>"`.
   The text is the Claude Code alert's (`alert_message` in `src/alert.rs`; `alertMessage` in the extension mirrors it): the
   quote is the text of pi's last assistant message (from `agent_end`), flattened to one line and cut to 1500 characters
   (` [cut]` after the quote when cut); no quote when there was no assistant text. It has the same sanitizing and rules

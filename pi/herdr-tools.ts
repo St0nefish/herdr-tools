@@ -42,7 +42,7 @@ export function alertMessage(addr: string, name: string, parent: string, last: s
     const named = name ? ` (name: ${name})` : "";
     return `Child ${label} ended its turn with nothing left running (it finished, or is waiting for your reply).${quote} Result: hc read <machine>/${addr}${named}, <machine> as hc ls shows it`;
   }
-  return `Child ${label} ended its turn with nothing left running (it finished, or is waiting for your reply).${quote} More: herdr-tools agent read ${label}. Reply: herdr-tools agent tell ${label} "<text>"`;
+  return `Child ${label} ended its turn with nothing left running (it finished, or is waiting for your reply).${quote} More: herdr-tools agent read child ${label}. Reply: herdr-tools agent tell child ${label} "<text>"`;
 }
 
 // The text of the last assistant message in an agent_end event's messages; undefined when there is none.

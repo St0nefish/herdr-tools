@@ -113,7 +113,7 @@ fn real_bg_shell_plus_a_subagent_label_while_the_shell_runs_cleared_after_one_al
     assert!(stops[0].sends.is_empty(), "no alert while the shell runs");
     assert_eq!(stops[1].labels, vec![String::new()], "label removed once the shell finished");
     assert_eq!(stops[1].sends.len(), 1, "one alert after the real end");
-    assert_eq!(stops[1].sends[0][1], "Child cp-child ended its turn with nothing left running (it finished, or is waiting for your reply). More: herdr-tools agent read cp-child. Reply: herdr-tools agent tell cp-child \"<text>\"");
+    assert_eq!(stops[1].sends[0][1], "Child cp-child ended its turn with nothing left running (it finished, or is waiting for your reply). More: herdr-tools agent read child cp-child. Reply: herdr-tools agent tell child cp-child \"<text>\"");
     let sub_stop = log.iter().find(|x| x.event == "agentStop" && x.sub).unwrap();
     assert!(sub_stop.labels.is_empty(), "a subagent's own agentStop is ignored");
     assert!(sub_stop.sends.is_empty());
@@ -530,7 +530,11 @@ fn the_alert_quotes_the_final_answer_from_the_transcript() {
     stop_with(&c, &t);
     let s = c.sends();
     assert_eq!(s.len(), 1);
-    assert!(s[0][1].contains("\"All done: 3 files changed.\" More: herdr-tools agent read cp-child"), "{:?}", s[0]);
+    assert!(
+        s[0][1].contains("\"All done: 3 files changed.\" More: herdr-tools agent read child cp-child"),
+        "{:?}",
+        s[0]
+    );
     assert!(!s[0][1].contains("working on it"));
 }
 
