@@ -17,20 +17,11 @@ R=St0nefish/herdr-tools
 
 ## 0. Self-hosted runners (before the migration PR)
 
-Every workflow job runs on the owner's self-hosted runners (`runs-on: self-hosted`) except these, which run on
-GitHub-hosted runners and are the only ones billed against the account's included minutes:
-
-| Job | Runner | Why GitHub-hosted |
-| --- | --- | --- |
-| `build-binaries.yml` `native` (one job per OS) | `macos-latest`, `windows-latest` | the macOS and Windows test suites and the four `apple-darwin`/`windows-msvc` release builds need a real macOS or Windows |
-| `release.yml` `attest` (public repo only) | `ubuntu-latest` | obtains the OIDC token that signs the build provenance |
-| `release.yml` `binaries` | `ubuntu-latest` | `contents: write` in the `release` environment: uploads the archives and marks the release latest |
-| `release.yml` `notes` | `ubuntu-latest` | `contents: write`: fills an empty release body |
-| `auto-merge.yml` `auto-merge`, `release.yml` `roll` | `ubuntu-latest` | mint the `stonefish-ci` App token; the App's private key covers every repo it is installed on, so it never reaches the shared atlas runners |
-
-The KB rule (`dev/tools/repo-workflow-patterns.md`, release security): the job that can obtain a publish credential
-runs on a GitHub-hosted runner. `.github/scripts/check-runners.sh` (run by `test.sh` and `ci-fast`'s `lint`) fails any
-other GitHub-hosted label in a workflow, so the split cannot drift.
+Every workflow job runs on the owner's self-hosted runners (`runs-on: self-hosted`) except `build-binaries.yml`
+`native` (one job per OS): `macos-latest` and `windows-latest`, which run the macOS and Windows test suites and build the
+four `apple-darwin`/`windows-msvc` release targets (these need a real macOS or Windows) and are the only jobs billed
+against the account's included minutes. `.github/scripts/check-runners.sh` (run by `test.sh` and `ci-fast`'s `lint`)
+fails any other GitHub-hosted label in a workflow.
 
 `native` runs only where a code path changed and only for a tree without archives (`herdr-tools-tree-<tree>`): a
 docs-only or version-only change, a re-run of a tree already built, or a `tested` master commit never starts one. A
@@ -69,7 +60,7 @@ around 1.1 GB; entries unused for 7 days are evicted by GitHub.
 
 ## 1. App credentials (before the migration PR)
 
-`auto-merge.yml` and `release.yml`'s `roll` job (both GitHub-hosted, `ubuntu-latest`) mint a token for the `stonefish-ci` GitHub App. Without these,
+`auto-merge.yml` and `release.yml`'s `roll` job mint a token for the `stonefish-ci` GitHub App. Without these,
 `auto-merge` fails on every owner PR (nothing arms, so `ci-slow` never starts and nothing merges by itself) and `roll`
 fails after a release (no roll PR, master keeps the released version).
 

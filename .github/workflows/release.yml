@@ -28,13 +28,6 @@ name: Release
 #   roll      as the App: open and arm the PR moving master's version to the next patch
 #             (scripts/set-version.sh patch), unless master's version already moved
 #
-# Runners: `attest` and `binaries`, the two jobs in the `release` environment, run on
-# GitHub-hosted ubuntu-latest: they are the ones that obtain a publish credential (the
-# OIDC token that signs the attestation; GITHUB_TOKEN with contents: write that uploads
-# the archives and marks the release latest), and the owner's rule is that such a job
-# never runs on a self-hosted runner. `roll` mints the stonefish-ci App token (the App's private key reaches every
-# repo the App is installed on), so it is GitHub-hosted too, as is auto-merge.yml. `check` and `notes` run self-hosted.
-#
 # Recovery: a transient failure -> `gh run rerun <id> --failed`. A broken commit: as the
 # owner `gh release delete vX.Y.Z --cleanup-tag`, merge the fix (master still holds
 # X.Y.Z, since `roll` runs only after everything shipped), release again. Archives that
@@ -207,7 +200,7 @@ jobs:
   attest:
     needs: [check]
     if: needs.check.outputs.public == 'true'
-    runs-on: ubuntu-latest # publish credential: GitHub-hosted only (see the header)
+    runs-on: self-hosted
     timeout-minutes: 20
     environment: release
     permissions:
@@ -245,7 +238,7 @@ jobs:
     if: >-
       !cancelled() && needs.check.result == 'success' &&
       (needs.attest.result == 'success' || needs.attest.result == 'skipped')
-    runs-on: ubuntu-latest # publish credential: GitHub-hosted only (see the header)
+    runs-on: self-hosted
     timeout-minutes: 20
     environment: release
     permissions:
@@ -288,7 +281,7 @@ jobs:
 
   notes:
     needs: [check]
-    runs-on: ubuntu-latest # holds a contents: write token: GitHub-hosted only (see the header)
+    runs-on: self-hosted
     timeout-minutes: 10
     permissions:
       contents: write
@@ -313,7 +306,7 @@ jobs:
       !cancelled() && needs.check.result == 'success' && needs.binaries.result == 'success' &&
       needs.notes.result == 'success' &&
       (needs.attest.result == 'success' || needs.attest.result == 'skipped')
-    runs-on: ubuntu-latest # mints the App token: GitHub-hosted only (see the header)
+    runs-on: self-hosted
     timeout-minutes: 20
     steps:
       # The App, never GITHUB_TOKEN: a PR or arming made with GITHUB_TOKEN starts no
