@@ -11,7 +11,7 @@ Python, no bash, no jq). The plugins only tell the agent to run it.
 | ------ | ---------- |
 | `src/` | `herdr-tools`: the hook handlers, the stuck watcher, the installer, the doctor and the upstream check |
 | `plugins/herdr-copilot/` | Copilot CLI plugin: hooks that run `herdr-tools hook copilot <event>` |
-| `plugins/herdr/` | Claude Code plugin: hooks that run `herdr-tools hook bg-report` and `herdr-tools hook child-done` |
+| `plugins/herdr/` | Claude Code plugin: hooks that run `herdr-tools hook bg-report`, `child-done`, `child-blocked` and `session-context` |
 | `pi/` | Extension for the `pi` coding agent (TypeScript, runs inside pi): the parent alert, and a label for long runs |
 | `agents-bg/` | Herdr mod (JavaScript, runs inside Herdr): the Agents sidebar plus background work under each agent |
 | `picker-names/` | Herdr mod: the ctrl-p "go to a tab" popup, with rows named like the tab bar |

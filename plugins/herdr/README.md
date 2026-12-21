@@ -15,6 +15,11 @@ tools. Real payload samples from Claude Code 2.1.352 are in `tests/fixtures/`.
 
 ## How it works
 
+`herdr-tools hook session-context` (`SessionStart`, synchronous, 5 s) gives every session started inside herdr its Herdr
+context as `additionalContext`: its own terminal address (`$HC_TERMINAL_ID`, there is no `HERDR_ENV`), `hc --skill` and
+`herdr-app --skill` for the current manuals, that the old `herdr` TUI is gone, and the `herdr:agent` skill for other
+sessions. Outside herdr (no valid `HC_TERMINAL_ID`) it prints nothing. It is the one hook that prints.
+
 `herdr-tools hook bg-report` runs on three hook events (exec form: `"command": "herdr-tools"` with `args`, no shell):
 
 | Event | Action |

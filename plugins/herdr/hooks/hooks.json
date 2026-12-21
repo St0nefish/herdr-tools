@@ -1,6 +1,18 @@
 {
-  "description": "Report background work to the hc terminal label; alert the parent terminal when a child session finishes. Runs herdr-tools from PATH.",
+  "description": "Give the session its Herdr context; report background work to the hc terminal label; alert the parent terminal when a child session finishes. Runs herdr-tools from PATH.",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "herdr-tools",
+            "args": ["hook", "session-context"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

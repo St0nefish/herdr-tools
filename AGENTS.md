@@ -44,7 +44,7 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
   `scripts/set-version.sh --check`, the Rust-pin check, then cargo deny, node (the mod and pi tests only; skipped
   without node), shellcheck (all repo scripts), actionlint, rumdl, `claude plugin validate .`, `herdr-app check` on both
   mods, and the upstream check (a warning). One suite: `cargo test --test <name>` (`bg_report`, `child_done`, `copilot`,
-  `stuck_watch`, `install`, `doctor`, `manifests`, `self_update`, `installer`); unit tests: `cargo test --bin
+  `stuck_watch`, `install`, `doctor`, `manifests`, `self_update`, `installer`, `session_context`); unit tests: `cargo test --bin
   herdr-tools`. `installer` runs `install.sh` end to end against fixtures; `install.ps1` has no automated test (no
   PowerShell here): review it by hand for 5.1 and 7.
 - Dependencies: `cargo deny check` and `cargo audit` must pass; keep the list short (`serde_json`, `sha2`, `libc`). No
@@ -64,8 +64,9 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
   validated `cmd /c` line in `proc`, anything else is refused. Detached workers via `proc::spawn_detached`.
 - Paths: per-OS logic takes an injected `Platform` (`env.rs`, `paths.rs`) so all three OSes are unit-tested on any
   host; the env overrides (`HERDR_APP_HOME`, `COPILOT_HOME`, `PI_CODING_AGENT_DIR`, `XDG_*`) work everywhere.
-- Hooks never fail the session: exit 0, no output, a panic is caught, validate `HC_TERMINAL_ID` before any `hc` call,
-  never type into a terminal that has no agent status.
+- Hooks never fail the session: exit 0, no output (one exception: `hook session-context` and Copilot `sessionStart`
+  print their one `additionalContext` JSON object, and only inside herdr), a panic is caught, validate `HC_TERMINAL_ID`
+  before any `hc` call, never type into a terminal that has no agent status.
 - Plugins hold no code and no symlinks (they are copied into caches); the mod, key, pi and upstream files are built
   into the binary by `build.rs`.
 - Tests: `tests/common/mod.rs` builds scratch worlds under `target/tmp` and a stub program (`examples/stub.rs`) linked
