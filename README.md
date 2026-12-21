@@ -304,7 +304,7 @@ version:
 
 ## Development
 
-See `CLAUDE.md`. In short: `./test.sh` runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+See `AGENTS.md`. In short: `./test.sh` runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
 `cargo test`, the version and Rust-pin checks, and then whatever of cargo deny, node (the JavaScript tests of the mod
 and the pi extension; optional), shellcheck, actionlint, rumdl, `claude plugin validate .` and `herdr-app check` is
 installed. `cargo deny check` and `cargo audit` cover the three dependencies (`serde_json`, `sha2`, `libc`).
