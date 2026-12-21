@@ -48,8 +48,9 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
 - `./test.sh` before committing: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`,
   `scripts/set-version.sh --check`, the Rust-pin check, then cargo deny, node (the mod and pi tests only; skipped
   without node), shellcheck (all repo scripts), actionlint, rumdl, `claude plugin validate .`, `herdr-app check` on all three
-  mods, and the upstream check (a warning). One suite: `cargo test --test <name>` (`bg_report`, `child_done`, `copilot`,
-  `stuck_watch`, `install`, `doctor`, `manifests`, `self_update`, `installer`, `session_context`, `agent`, `child_blocked`); unit tests: `cargo test --bin
+  mods, and the upstream check (a warning). One suite: `cargo test --test <name>` (`agent`, `bg_report`, `child_blocked`,
+  `child_done`, `copilot`, `doctor`, `install`, `installer`, `manifests`, `self_update`, `session_context`,
+  `stuck_watch`); unit tests: `cargo test --bin
   herdr-tools`. `installer` runs `install.sh` end to end against fixtures; `install.ps1` has no automated test (no
   PowerShell here): review it by hand for 5.1 and 7.
 - Dependencies: `cargo deny check` and `cargo audit` must pass; keep the list short (`serde_json`, `sha2`, `libc`). No
