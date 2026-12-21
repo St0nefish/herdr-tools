@@ -1,5 +1,5 @@
 # Bumps the actions the workflows pin by commit SHA (the tag stays in the trailing comment), weekly, in one PR.
-# A Dependabot PR is not the owner's, so auto-merge.yml does not arm it: review it, then arm it by hand
+# Dependabot PRs are not armed automatically; review, then arm by hand
 # (`gh pr merge <n> --auto --merge`), which is what starts ci-slow.
 version: 2
 

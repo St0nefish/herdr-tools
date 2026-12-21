@@ -6,7 +6,7 @@ modules removed: the repo ships binaries only, and nothing is published to crate
 
 **Status (read 2026-12-21): the migration is done.** The repo is private; rulesets `master` (requires `ci-fast` and
 `ci-slow`) and `release-tags` exist, so every change to `master` is a PR; the `release` environment, the `APP_ID`
-variable and the `APP_PRIVATE_KEY` secret exist; only merge commits are allowed, with auto-merge on; releases v0.6.0
+variable and the `release` environment's `APP_PRIVATE_KEY` secret exist; only merge commits are allowed, with auto-merge on; releases v0.6.0
 to v0.6.2 exist. The steps below are the record of how it was set up and what to redo if it is lost, in this order
 (the KB "Migrating a repo" table, GitHub column). Text that speaks of the state "before" or "today" describes the
 repo as it was on 2026-12-18 (private, no rulesets, no environments, no variables or secrets, no tags or releases).
@@ -62,15 +62,14 @@ around 1.1 GB; entries unused for 7 days are evicted by GitHub.
 
 ## 1. App credentials (before the migration PR)
 
-`auto-merge.yml` and `release.yml`'s `roll` job mint a token for the `stonefish-ci` GitHub App. Without these,
-`auto-merge` fails on every owner PR (nothing arms, so `ci-slow` never starts and nothing merges by itself) and `roll`
-fails after a release (no roll PR, master keeps the released version).
+`release.yml`'s `roll` job mints a token for the `stonefish-ci` GitHub App (the key is read from the `release`
+environment). Without these, `roll` fails after a release (no roll PR, master keeps the released version).
 
 ```bash
 KEY=$(op read "op://homelab/GitHub App stonefish-ci/credential")
 printf '%s\n' "$KEY" | openssl rsa -check -noout        # must print "RSA key ok"
 gh variable set APP_ID --body 3057899 --repo "$R"
-printf '%s\n' "$KEY" | gh secret set APP_PRIVATE_KEY --repo "$R"
+printf '%s\n' "$KEY" | gh secret set APP_PRIVATE_KEY --env release --repo "$R"
 unset KEY
 ```
 
@@ -154,8 +153,8 @@ git -C /data/workspace/worktrees/herdr-tools-release push -u origin release-pipe
 gh pr create --repo "$R" --base master --head release-pipeline --title "ci: pr-manual-release pipeline, installers, self-update"
 ```
 
-Expect: `ci-fast` runs (the PR's own copy); `auto-merge.yml` (the PR's copy, as a `pull_request` workflow) arms it
-with the App; there is no `ci-slow` yet; it merges once `ci-fast` is green. Its merge commit runs `master.yml` in mode
+Expect: `ci-fast` runs (the PR's own copy); the owner arms it (`gh pr merge --auto --merge`);
+there is no `ci-slow` yet; it merges once `ci-fast` is green. Its merge commit runs `master.yml` in mode
 `fallback` (no `ci-slow` named its tree): both test tiers and all six builds on the commit, then the
 `herdr-tools-sha-<commit>` artifact and a `verified` status.
 
