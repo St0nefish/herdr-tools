@@ -291,13 +291,19 @@ impl World {
     /// The shipped-mod bases the upstream check wants to see (a copy of each upstream/ base and its assets).
     pub fn shipped_mods(&self) {
         let app = &self.dirs["app"];
-        for f in ["agents-bg", "picker-names"] {
+        for f in ["agents-bg", "picker-names", "sidebar-all"] {
             let o: Value =
                 serde_json::from_str(&fs::read_to_string(repo(&format!("{f}/upstream/origin.json"))).unwrap()).unwrap();
-            let shipped = app.join("mods").join(o["shipped"].as_str().unwrap());
-            fs::create_dir_all(&shipped).unwrap();
-            let file = o["file"].as_str().unwrap();
-            fs::copy(repo(&format!("{f}/upstream/{file}")), shipped.join(file)).unwrap();
+            // The top-level entry and every `also` entry: a shipped file whose base is <folder>/<base>.
+            let mut entries = vec![o.clone()];
+            entries.extend(o["also"].as_array().cloned().unwrap_or_default());
+            for e in &entries {
+                let shipped = app.join("mods").join(e["shipped"].as_str().unwrap());
+                fs::create_dir_all(&shipped).unwrap();
+                let file = e["file"].as_str().unwrap();
+                let base = e["base"].as_str().map(String::from).unwrap_or(format!("upstream/{file}"));
+                fs::copy(repo(&format!("{f}/{base}")), shipped.join(file)).unwrap();
+            }
             for a in o["assets"].as_array().unwrap() {
                 let p = a.as_str().unwrap().split('/').fold(app.clone(), |p, s| p.join(s));
                 fs::create_dir_all(p.parent().unwrap()).unwrap();

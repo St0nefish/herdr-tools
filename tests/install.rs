@@ -121,6 +121,7 @@ fn default_selection_never_includes_the_watcher_only_watcher_does() {
             ("claude-plugin", true),
             ("copilot-plugin", true),
             ("mod-agents-bg", true),
+            ("mod-sidebar-all", true),
             ("mod-picker-names", true),
             ("pi-extension", true),
             ("pi-skill", true),
@@ -142,6 +143,8 @@ fn a_bad_component_name_or_option_is_an_error_exit_2() {
     assert_eq!(inst(&w, &["--only", "nope"], &[]).status, 2);
     assert_eq!(inst(&w, &["--bogus"], &[]).status, 2);
     assert_eq!(inst(&w, &["--clone-layout", "a b"], &[]).status, 2);
+    assert_eq!(inst(&w, &["--all-layout", "a b"], &[]).status, 2);
+    assert_eq!(inst(&w, &["--all-layout", "../x", "--yes"], &[]).status, 2);
     assert_eq!(inst(&w, &["--source", "not a source"], &[]).status, 2);
     assert_eq!(inst(&w, &["--source", "-x"], &[]).status, 2);
 }
@@ -152,6 +155,7 @@ fn help_prints_usage() {
     let r = inst(&w, &["--help"], &[]);
     assert_eq!(r.status, 0);
     assert!(r.stdout.starts_with("usage: herdr-tools install"));
+    assert!(r.stdout.contains("--all-layout <n>") && r.stdout.contains("mod-sidebar-all"), "{}", r.stdout);
 }
 
 // install, idempotence, uninstall
@@ -177,7 +181,11 @@ fn full_install_then_a_second_run_is_up_to_date_and_calls_nothing() {
     assert!(joined(&w, "claude").contains(&"plugin marketplace add St0nefish/herdr-tools --scope user".to_string()));
     assert!(joined(&w, "claude").contains(&"plugin install herdr@herdr-tools --scope user".to_string()));
     assert!(joined(&w, "copilot").contains(&"plugin install herdr-copilot@herdr-tools".to_string()));
-    for (src, name) in [("agents-bg/mods/agents-bg", "agents-bg"), ("picker-names/mods/picker-names", "picker-names")] {
+    for (src, name) in [
+        ("agents-bg/mods/agents-bg", "agents-bg"),
+        ("sidebar-all/mods/sidebar-all", "sidebar-all"),
+        ("picker-names/mods/picker-names", "picker-names"),
+    ] {
         assert_eq!(tree(&mod_dir(&w, name)), tree(&repo(src)));
         assert!(record(&w)["components"][format!("mod-{name}")]["files"]["main.js"].is_string());
         assert!(w.cli("herdr-app").iter().any(|a| a[0] == "check" && a[1] == mod_dir(&w, name).display().to_string()));
@@ -197,7 +205,15 @@ fn full_install_then_a_second_run_is_up_to_date_and_calls_nothing() {
     assert_eq!(w.snapshot(), before);
     assert_eq!(mutating(&w), n);
     assert!(j["plan"].as_array().unwrap().iter().all(|p| p.get("note").is_some()), "{}", j["plan"]);
-    for id in ["claude-plugin", "copilot-plugin", "mod-agents-bg", "mod-picker-names", "pi-extension", "pi-skill"] {
+    for id in [
+        "claude-plugin",
+        "copilot-plugin",
+        "mod-agents-bg",
+        "mod-sidebar-all",
+        "mod-picker-names",
+        "pi-extension",
+        "pi-skill",
+    ] {
         assert!(status(&j, id).iter().all(|s| s == "up-to-date"), "{id}: {:?}", status(&j, id));
     }
 }
@@ -747,6 +763,350 @@ fn clone_layout_with_yes_clones_as_name_bg_and_rewrites_the_agents_nodes() {
     assert!(again.stdout.contains("already uses agents-bg"));
 }
 
+// sidebar-all: the mod and the --all-layout clone
+
+fn all_layout_file(w: &World) -> PathBuf {
+    w.dir("app").join("layouts").join("main-all.json")
+}
+
+/// A stub `layout.clone` source with the split sidebar: top, the sidebar-lists column (spaces, agents), foot.
+fn split_layout() -> Value {
+    json!({"id": "root", "children": [
+        {"id": "sidebar", "type": "column", "children": [
+            {"id": "sidebar-top", "type": "block", "content": {"mod": "sheet-side", "props": {"part": "top"}}},
+            {"id": "sidebar-lists", "type": "column", "children": [
+                {"id": "spaces", "type": "block", "content": {"mod": "sheet-side", "props": {"part": "spaces"}}, "size": {"weight": 1}},
+                {"id": "agents", "type": "block", "content": {"mod": "sheet-side", "props": {"part": "agents"}}, "size": {"weight": 2}}]},
+            {"id": "sidebar-foot", "type": "block", "content": {"mod": "sheet-side", "props": {"part": "foot"}}}]},
+        {"id": "main", "type": "block", "content": {"mod": "panes"}}]})
+}
+
+fn aw() -> World {
+    let w = w();
+    w.set(json!({"herdr-app": {"layout": split_layout()}}));
+    w
+}
+
+fn clone_arg(name: &str, as_: &str) -> Vec<String> {
+    vec!["do".to_string(), "layout.clone".into(), json!({"name": name, "as": as_}).to_string()]
+}
+
+fn lists_block() -> Value {
+    json!({"id": "lists", "type": "block", "content": {"mod": "sidebar-all"}, "size": {"weight": 1}, "min": 90})
+}
+
+#[test]
+fn sidebar_all_mod_dry_run_install_rerun_and_uninstall() {
+    let w = w();
+    let r = inst(&w, &["--dry-run", "--only", "mod-sidebar-all"], &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert!(r.stdout.contains("[mod-sidebar-all]"), "{}", r.stdout);
+    assert!(!mod_dir(&w, "sidebar-all").exists());
+    assert!(!w.dir("app").join("layouts").exists());
+    let r = inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
+    assert_eq!(tree(&mod_dir(&w, "sidebar-all")), tree(&repo("sidebar-all/mods/sidebar-all")));
+    assert!(mod_dir(&w, "sidebar-all").join("main.js").is_file());
+    assert!(!mod_dir(&w, "agents-bg").exists(), "only the named mod");
+    assert!(w
+        .cli("herdr-app")
+        .iter()
+        .any(|a| a[0] == "check" && a[1] == mod_dir(&w, "sidebar-all").display().to_string()));
+    assert!(record(&w)["components"]["mod-sidebar-all"]["files"]["main.js"].is_string());
+    let before = w.snapshot();
+    let (again, j) = json_out(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    assert_eq!(again.status, 0);
+    assert_eq!(status(&j, "mod-sidebar-all").last().unwrap(), "up-to-date");
+    assert_eq!(w.snapshot(), before);
+    let r = inst(&w, &["uninstall", "--yes", "--only", "mod-sidebar-all"], &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert!(!mod_dir(&w, "sidebar-all").exists());
+    assert!(!rec_file(&w).exists() || record(&w)["components"].get("mod-sidebar-all").is_none());
+}
+
+#[test]
+fn sidebar_all_an_edited_file_is_a_conflict_and_is_kept_on_uninstall() {
+    let w = w();
+    inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    let f = mod_dir(&w, "sidebar-all").join("main.js");
+    fs::write(&f, "// mine\n").unwrap();
+    let r = inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    assert!(r.stdout.contains("conflict") || r.stdout.contains("edited"), "{}", r.stdout);
+    inst(&w, &["uninstall", "--yes", "--only", "mod-sidebar-all"], &[]);
+    assert_eq!(fs::read_to_string(&f).unwrap(), "// mine\n");
+}
+
+#[test]
+fn sidebar_all_update_of_a_recorded_copy_whose_repo_copy_changed_is_copied_only_with_update() {
+    let w = w();
+    inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    let f = mod_dir(&w, "sidebar-all").join("main.js");
+    let repo_js = fs::read_to_string(&f).unwrap();
+    fs::write(&f, "// older version\n").unwrap();
+    let mut rec = record(&w);
+    rec["components"]["mod-sidebar-all"]["files"]["main.js"] = json!(sha2_free::sha256_hex(b"// older version\n"));
+    fs::write(rec_file(&w), rec.to_string()).unwrap();
+    let r = inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    assert!(r.stdout.contains("update available") && r.stdout.contains("--update"), "{}", r.stdout);
+    assert_eq!(fs::read_to_string(&f).unwrap(), "// older version\n");
+    assert_eq!(inst(&w, &["--yes", "--update", "--only", "mod-sidebar-all"], &[]).status, 0);
+    assert_eq!(fs::read_to_string(&f).unwrap(), repo_js);
+}
+
+#[test]
+fn all_layout_hint_names_the_manual_route_and_the_flag_and_touches_nothing() {
+    let w = aw();
+    let r = inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    assert!(
+        r.stdout.contains("herdr-tools install --only mod-sidebar-all --all-layout <your layout> --yes"),
+        "{}",
+        r.stdout
+    );
+    // The jq patch is not embedded in the binary and `jq -f f file > file` would truncate: neither is suggested.
+    assert!(!r.stdout.contains("layout.patch.jq") && !r.stdout.contains("jq -f"), "{}", r.stdout);
+    assert!(do_calls(&w).is_empty());
+    assert!(!all_layout_file(&w).exists());
+}
+
+#[test]
+fn all_layout_without_yes_refuses_and_with_dry_run_does_nothing() {
+    let w = aw();
+    inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    let r = inst(&w, &["--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    assert!(r.stdout.contains("--all-layout main needs --yes"), "{}", r.stdout);
+    assert!(do_calls(&w).is_empty());
+    assert!(!all_layout_file(&w).exists());
+    let r = inst(&w, &["--dry-run", "--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert!(do_calls(&w).is_empty());
+    assert!(!all_layout_file(&w).exists());
+}
+
+#[test]
+fn all_layout_with_yes_clones_as_name_all_with_one_lists_block_and_the_rest_unchanged() {
+    let w = aw();
+    let r = inst(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert!(r.stdout.contains("switches the window"), "{}", r.stdout);
+    assert_eq!(do_calls(&w), vec![clone_arg("main", "main-all")]);
+    let got = read_json(all_layout_file(&w));
+    let mut want = split_layout();
+    want["children"][0]["children"][1]["children"] = json!([lists_block()]);
+    assert_eq!(got, want);
+    let n = serde_json::to_string(&got).unwrap().matches("\"id\":\"lists\"").count();
+    assert_eq!(n, 1);
+    assert!(!serde_json::to_string(&got).unwrap().contains("\"part\":\"agents\""));
+    let rec = &record(&w)["components"]["mod-sidebar-all"]["layout"];
+    assert_eq!(rec["as"], "main-all");
+    assert_eq!(rec["name"], "main");
+    assert!(mod_dir(&w, "sidebar-all").is_dir());
+    // The user's other layouts are not created or touched.
+    assert!(!layout_file(&w).exists());
+}
+
+#[test]
+fn all_layout_works_on_a_real_main_bg_layout_like_the_jq_patch() {
+    let w = w();
+    let text = fs::read_to_string(repo("tests/fixtures/layouts/main-bg.json")).unwrap();
+    w.set(json!({"herdr-app": {"layout": serde_json::from_str::<Value>(&text).unwrap()}}));
+    let r = inst(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert_eq!(
+        read_json(all_layout_file(&w)),
+        serde_json::from_str::<Value>(&fs::read_to_string(repo("tests/fixtures/layouts/main-bg.all.json")).unwrap())
+            .unwrap()
+    );
+}
+
+#[test]
+fn all_layout_rerun_is_up_to_date_and_never_doubles_the_block() {
+    let w = aw();
+    inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    inst(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    let first = fs::read(all_layout_file(&w)).unwrap();
+    let (r, j) = json_out(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert_eq!(status(&j, "mod-sidebar-all").last().unwrap(), "up-to-date");
+    assert!(r.stdout.contains("already uses sidebar-all"));
+    assert_eq!(do_calls(&w).len(), 1);
+    assert_eq!(fs::read(all_layout_file(&w)).unwrap(), first);
+}
+
+#[test]
+fn all_layout_an_existing_patched_file_is_up_to_date_an_unpatched_one_is_not_overwritten() {
+    let w = aw();
+    inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    fs::create_dir_all(w.dir("app").join("layouts")).unwrap();
+    let mut patched = split_layout();
+    patched["children"][0]["children"][1]["children"] = json!([lists_block()]);
+    fs::write(all_layout_file(&w), patched.to_string()).unwrap();
+    let (_, j) = json_out(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    assert_eq!(status(&j, "mod-sidebar-all").last().unwrap(), "up-to-date");
+    assert!(do_calls(&w).is_empty());
+    fs::write(all_layout_file(&w), "{\"mine\":true}").unwrap();
+    let (_, j) = json_out(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    assert_eq!(status(&j, "mod-sidebar-all").last().unwrap(), "skipped");
+    let msg = j["results"].as_array().unwrap().last().unwrap()["message"].as_str().unwrap().to_string();
+    assert!(msg.contains("does not use sidebar-all") && msg.contains("layout.switch"), "{msg}");
+    assert!(!msg.contains("jq -f") && !msg.contains("layout.patch.jq"), "{msg}");
+    assert_eq!(fs::read_to_string(all_layout_file(&w)).unwrap(), "{\"mine\":true}");
+    assert!(do_calls(&w).is_empty());
+}
+
+#[test]
+fn all_layout_refuses_a_source_layout_it_cannot_handle_before_cloning() {
+    // terminals / win98 style layouts have no sidebar-lists column: no clone (it would switch the window).
+    let w = aw();
+    inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    fs::create_dir_all(w.dir("app").join("layouts")).unwrap();
+    fs::copy(repo("tests/fixtures/layouts/terminals.json"), w.dir("app").join("layouts").join("terminals.json"))
+        .unwrap();
+    let (r, j) = json_out(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "terminals"], &[]);
+    assert_eq!(status(&j, "mod-sidebar-all").last().unwrap(), "error", "{}", r.stdout);
+    assert_ne!(r.status, 0, "the user asked for this layout explicitly: {}", r.stdout);
+    assert!(r.stdout.contains("cannot be turned into the all-in-one sidebar"), "{}", r.stdout);
+    assert!(r.stdout.contains("no single sidebar-lists column"), "{}", r.stdout);
+    assert!(do_calls(&w).is_empty());
+    assert!(!w.dir("app").join("layouts").join("terminals-all.json").exists());
+}
+
+#[test]
+fn all_layout_a_clone_that_turns_out_unpatchable_is_an_error_names_the_way_back_and_is_recorded() {
+    // The source layout is not a file we can read (a shipped one): the clone is made, then found unpatchable.
+    for (layout, why) in [
+        (json!({"id": "root", "children": [{"id": "x"}]}), "no single sidebar-lists column"),
+        (
+            json!({"id": "root", "children": [{"id": "sidebar-lists", "children": [{"id": "spaces"}, {"id": "files"}]}]}),
+            "does not hold the spaces and agents blocks",
+        ),
+    ] {
+        let w = w();
+        inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+        w.set(json!({"herdr-app": {"layout": layout.clone()}}));
+        let (r, j) = json_out(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "terminals"], &[]);
+        assert_eq!(status(&j, "mod-sidebar-all").last().unwrap(), "error", "{}", r.stdout);
+        assert_ne!(r.status, 0, "{}", r.stdout);
+        assert!(r.stdout.contains(why), "{}", r.stdout);
+        assert!(r.stdout.contains("unpatched clone"), "{}", r.stdout);
+        let msg = j["results"].as_array().unwrap().last().unwrap()["message"].as_str().unwrap().to_string();
+        assert!(msg.contains("herdr-app do layout.switch '{\"name\":\"terminals\"}'"), "the way back is named: {msg}");
+        assert_eq!(do_calls(&w).len(), 1);
+        let cloned = w.dir("app").join("layouts").join("terminals-all.json");
+        assert_eq!(read_json(&cloned), layout, "left as the plain clone");
+        let rec = &record(&w)["components"]["mod-sidebar-all"]["layout"];
+        assert_eq!(rec["as"], "terminals-all");
+        assert_eq!(rec["patched"], false);
+        assert_eq!(rec["file"], cloned.display().to_string());
+        // A re-run says what it is instead of just "exists".
+        let (r, j) = json_out(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "terminals"], &[]);
+        assert_eq!(status(&j, "mod-sidebar-all").last().unwrap(), "skipped", "{}", r.stdout);
+        assert!(r.stdout.contains("does not use sidebar-all") && r.stdout.contains("layout.switch"), "{}", r.stdout);
+        assert_eq!(do_calls(&w).len(), 1, "no second clone");
+        // Uninstall names the unpatched clone and leaves it.
+        let r = inst(&w, &["uninstall", "--yes", "--only", "mod-sidebar-all"], &[]);
+        assert!(r.stdout.contains("terminals-all") && r.stdout.contains("unpatched"), "{}", r.stdout);
+        assert!(cloned.exists());
+    }
+}
+
+#[test]
+fn all_layout_a_clone_that_left_no_readable_file_is_an_error_with_the_way_back_and_is_recorded() {
+    for conf in [json!({"layout_none": true}), json!({"layout_raw": "{ not json"})] {
+        let w = aw();
+        inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+        w.set(json!({"herdr-app": conf}));
+        let (r, j) = json_out(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+        assert_eq!(status(&j, "mod-sidebar-all").last().unwrap(), "error", "{}", r.stdout);
+        assert_ne!(r.status, 0);
+        assert!(r.stdout.contains("unpatched clone") && r.stdout.contains("layout.switch"), "{}", r.stdout);
+        assert!(!r.stdout.contains("jq -f"), "{}", r.stdout);
+        let rec = &record(&w)["components"]["mod-sidebar-all"]["layout"];
+        assert_eq!((rec["as"].as_str(), rec["patched"].as_bool()), (Some("main-all"), Some(false)), "{rec}");
+    }
+}
+
+#[test]
+fn all_layout_success_is_recorded_as_patched_and_uninstall_leaves_the_clone_with_a_note() {
+    let w = aw();
+    inst(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    assert_eq!(record(&w)["components"]["mod-sidebar-all"]["layout"]["patched"], true);
+    let before = fs::read(all_layout_file(&w)).unwrap();
+    let r = inst(&w, &["uninstall", "--yes", "--only", "mod-sidebar-all"], &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert!(
+        r.stdout.contains("the layout main-all this tool cloned stays") && r.stdout.contains("main-all.json"),
+        "{}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("unpatched"), "{}", r.stdout);
+    assert_eq!(fs::read(all_layout_file(&w)).unwrap(), before, "the layout file stays");
+    assert!(!mod_dir(&w, "sidebar-all").exists());
+}
+
+#[test]
+fn all_layout_a_failing_layout_clone_such_as_an_unknown_layout_is_an_error() {
+    let w = aw();
+    inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    w.set(json!({"herdr-app": {"layout": split_layout(), "fail": {"do layout.clone": true}}}));
+    let (r, j) = json_out(&w, &["--yes", "--only", "mod-sidebar-all", "--all-layout", "nope"], &[]);
+    assert_eq!(r.status, 1, "{}", r.stdout);
+    assert_eq!(status(&j, "mod-sidebar-all").last().unwrap(), "error");
+    assert!(r.stdout.contains("layout.clone failed"), "{}", r.stdout);
+    assert!(!w.dir("app").join("layouts").join("nope-all.json").exists());
+}
+
+#[test]
+fn all_layout_is_only_acted_on_when_the_sidebar_all_mod_is_selected_and_says_so_otherwise() {
+    let ignored = |r: &Out, why: &str| {
+        assert_eq!(r.status, 0, "{}", r.stdout);
+        assert!(r.stdout.contains("--all-layout main was ignored") && r.stdout.contains(why), "{}", r.stdout);
+        assert!(r.stdout.contains("No layout was cloned"), "{}", r.stdout);
+    };
+    let w = aw();
+    let r = inst(&w, &["--yes", "--only", "mod-agents-bg", "--all-layout", "main"], &[]);
+    ignored(&r, "mod-sidebar-all is not selected");
+    let r = inst(&w, &["--yes", "--skip", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    ignored(&r, "mod-sidebar-all is not selected");
+    inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
+    let r = inst(&w, &["uninstall", "--yes", "--only", "mod-sidebar-all", "--all-layout", "main"], &[]);
+    ignored(&r, "uninstall never clones");
+    assert!(do_calls(&w).is_empty());
+    assert!(!all_layout_file(&w).exists());
+    // No herdr-app on the PATH: the mod is skipped and the flag says it did nothing.
+    let w = aw();
+    let r = w.run(
+        &["install", "--yes", "--only", "mod-sidebar-all", "--all-layout", "main"],
+        "",
+        &[("HERDR_TOOLS_HERDR_APP", "no-such-herdr-app")],
+    );
+    assert!(r.stdout.contains("--all-layout main was ignored") && r.stdout.contains("herdr-app"), "{}", r.stdout);
+    assert!(!all_layout_file(&w).exists());
+}
+
+#[test]
+fn all_layout_and_clone_layout_in_one_run_make_both_clones_independently() {
+    let w = aw();
+    let r = inst(
+        &w,
+        &["--yes", "--only", "mod-agents-bg,mod-sidebar-all", "--clone-layout", "main", "--all-layout", "main"],
+        &[],
+    );
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    let calls = do_calls(&w);
+    assert_eq!(calls.len(), 2, "{calls:?}");
+    assert!(calls.contains(&clone_arg("main", "main-bg")) && calls.contains(&clone_arg("main", "main-all")));
+    let bg = read_json(layout_file(&w));
+    let all = read_json(all_layout_file(&w));
+    assert_eq!(bg["children"][0]["children"][1]["children"][1]["content"], json!({"mod": "agents-bg"}));
+    assert_eq!(bg["children"][0]["children"][1]["children"].as_array().unwrap().len(), 2, "split layout stays split");
+    assert_eq!(all["children"][0]["children"][1]["children"], json!([lists_block()]));
+    assert!(!serde_json::to_string(&bg).unwrap().contains("sidebar-all"));
+    assert!(!serde_json::to_string(&all).unwrap().contains("agents-bg"));
+    let rec = record(&w);
+    assert_eq!(rec["components"]["mod-agents-bg"]["layout"]["as"], "main-bg");
+    assert_eq!(rec["components"]["mod-sidebar-all"]["layout"]["as"], "main-all");
+}
+
 // pi extension
 
 #[test]
@@ -953,11 +1313,13 @@ fn pi_skill_a_foreign_file_is_refused_without_force_and_list_reports_it() {
 #[test]
 fn list_json_tool_default_installed_and_target_for_every_component() {
     let w = w();
-    inst(&w, &["--yes", "--only", "mod-agents-bg,pi-extension"], &[]);
+    inst(&w, &["--yes", "--only", "mod-agents-bg,mod-sidebar-all,pi-extension"], &[]);
     let (_, l) = json_out(&w, &["list"], &[]);
     let by = |id: &str| l["components"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap().clone();
     assert_eq!(by("mod-agents-bg")["installed"], true);
     assert_eq!(by("mod-agents-bg")["recorded"], true);
+    assert_eq!(by("mod-sidebar-all")["installed"], true);
+    assert_eq!(by("mod-sidebar-all")["recorded"], true);
     assert_eq!(by("mod-picker-names")["installed"], false);
     assert_eq!(by("pi-extension")["target"], pi_file(&w).display().to_string());
     assert_eq!(by("claude-plugin")["installed"], false);

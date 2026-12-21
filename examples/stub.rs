@@ -15,7 +15,7 @@
 //         delay: [{"cmd": "label", "match": "\"w\":2000", "ms": 600}] (sleep first when an argument contains match)
 //         store: true                    (`label` writes go to $STUB_CONF.labels.json and `get` returns them)
 //   <name> (claude, copilot, herdr-app, pi): {version, plugin_version, fail: {"<subcommand words>": true},
-//         initial: {plugins: [...], marketplaces: [...]}, home_line, check_fail, layout}
+//         initial: {plugins: [...], marketplaces: [...]}, home_line, check_fail, layout, layout_raw (written verbatim), layout_none (write no file)}
 // Plugin state lives in $STUB_CONF.<name>.state.json, so install/uninstall change what `plugin list` says.
 use serde_json::{json, Value};
 use std::fs;
@@ -288,7 +288,10 @@ fn cli(name: &str, args: &[String]) -> i32 {
                 let dir = Path::new(&home).join("layouts");
                 let _ = fs::create_dir_all(&dir);
                 let layout = if conf["layout"].is_null() { json!({}) } else { conf["layout"].clone() };
-                let _ = fs::write(dir.join(format!("{}.json", j["as"].as_str().unwrap_or("x"))), layout.to_string());
+                let text = conf["layout_raw"].as_str().map(str::to_string).unwrap_or_else(|| layout.to_string());
+                if !conf["layout_none"].as_bool().unwrap_or(false) {
+                    let _ = fs::write(dir.join(format!("{}.json", j["as"].as_str().unwrap_or("x"))), text);
+                }
                 out("{\"ok\":true}\n");
             }
             _ => {}

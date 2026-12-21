@@ -87,6 +87,8 @@ fn everything_good_exit_0_no_warn_or_fail() {
     let bad: Vec<&Value> = r.checks.values().filter(|c| st(c) == "warn" || st(c) == "fail").collect();
     assert!(bad.is_empty(), "{bad:?}");
     assert_eq!(st(&r.checks["copilot-models"]), "skip");
+    assert_eq!(st(&r.checks["mod-sidebar-all"]), "pass");
+    assert_eq!(st(&r.checks["layout-all"]), "skip", "the all-in-one sidebar is optional: info, never a warning");
     assert!(msg(&r.checks["herdr-tools"]).contains("plugin hooks run `herdr-tools` from the PATH"));
 }
 
@@ -98,7 +100,7 @@ fn human_output_one_line_per_check_then_a_summary() {
     let lines: Vec<&str> = r.stdout.trim().lines().collect();
     assert!(lines[0].starts_with("PASS  tool-hc: "), "{}", lines[0]);
     let last = lines.last().unwrap();
-    assert!(last.ends_with(" pass, 0 warn, 0 fail, 1 skip"), "{last}");
+    assert!(last.ends_with(" pass, 0 warn, 0 fail, 2 skip"), "{last}");
 }
 
 #[test]
@@ -238,10 +240,113 @@ fn mods_edited_copy_warns_an_error_file_fails_a_failing_check_fails_no_layout_wa
 }
 
 #[test]
+fn sidebar_all_mod_checks_like_the_other_mods() {
+    let w = w();
+    let dir = w.dir("app").join("mods").join("sidebar-all");
+    let f = dir.join("main.js");
+    let orig = fs::read_to_string(&f).unwrap();
+    fs::write(&f, format!("{orig}\n// edit\n")).unwrap();
+    assert_eq!(st(&state(&w, &[])["mod-sidebar-all"]), "warn");
+    fs::write(&f, &orig).unwrap();
+    fs::write(dir.join("main.js.error"), "boom").unwrap();
+    assert_eq!(st(&state(&w, &[])["mod-sidebar-all"]), "fail");
+    fs::remove_file(dir.join("main.js.error")).unwrap();
+    w.set(json!({"herdr-app": {"check_fail": true}}));
+    assert_eq!(st(&state(&w, &[])["mod-sidebar-all"]), "fail");
+    w.set(json!({"herdr-app": {}}));
+    fs::remove_dir_all(&dir).unwrap();
+    // Not installed and no layout uses it: the mode is optional, so it is information (exit 0), not a warning.
+    let r = doctor(&w, &[]);
+    assert_eq!(st(&r.checks["mod-sidebar-all"]), "skip", "{}", r.stdout);
+    assert!(msg(&r.checks["mod-sidebar-all"]).contains("not installed"));
+    assert!(r.checks["mod-sidebar-all"]["fix"].as_str().unwrap_or("").contains("mod-sidebar-all"));
+    assert_eq!(r.status, 0, "{}", r.stdout);
+}
+
+#[test]
+fn sidebar_all_not_installed_is_a_fail_when_a_layout_has_its_block() {
+    let w = w();
+    fs::remove_dir_all(w.dir("app").join("mods").join("sidebar-all")).unwrap();
+    fs::write(
+        w.dir("app").join("layouts").join("main-all.json"),
+        json!({"a": {"children": [{"content": {"mod": "sidebar-all"}}]}}).to_string(),
+    )
+    .unwrap();
+    let r = doctor(&w, &[]);
+    assert_eq!(st(&r.checks["mod-sidebar-all"]), "fail", "{}", r.stdout);
+    assert!(msg(&r.checks["mod-sidebar-all"]).contains("main-all.json"), "{}", msg(&r.checks["mod-sidebar-all"]));
+    assert_eq!(r.status, 2, "{}", r.stdout);
+    // And the layout going away makes it optional again.
+    fs::remove_file(w.dir("app").join("layouts").join("main-all.json")).unwrap();
+    assert_eq!(st(&state(&w, &[])["mod-sidebar-all"]), "skip");
+}
+
+#[test]
+fn layout_check_needs_neither_agents_bg_nor_sidebar_all_to_pass_but_one_of_them() {
+    let w = w();
+    let layouts = w.dir("app").join("layouts");
+    fs::remove_file(layouts.join("main-bg.json")).unwrap();
+    // No layout uses either: warn.
+    assert_eq!(st(&state(&w, &[])["layout"]), "warn");
+    // An all-in-one-only user has no agents-bg layout and must not get a warning (or exit 1).
+    fs::write(
+        layouts.join("main-all.json"),
+        json!({"a": {"children": [{"content": {"mod": "sidebar-all"}}]}}).to_string(),
+    )
+    .unwrap();
+    let r = doctor(&w, &[]);
+    assert_eq!(st(&r.checks["layout"]), "pass", "{}", r.stdout);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+}
+
+#[test]
+fn upstream_drift_of_sidebar_all_only_counts_when_that_mod_is_installed() {
+    let w = w();
+    let f = w.dir("app").join("mods").join("sheet-side").join("sidebar.js");
+    fs::write(&f, "// changed by Herdr").unwrap();
+    // Installed: its base drifted, so the doctor warns.
+    let s = state(&w, &[]);
+    assert_eq!(st(&s["upstream"]), "warn");
+    // Not installed: the same drift is none of the user's business (check-upstream itself still reports it).
+    fs::remove_dir_all(w.dir("app").join("mods").join("sidebar-all")).unwrap();
+    let r = doctor(&w, &[]);
+    assert_eq!(st(&r.checks["upstream"]), "pass", "{}", r.stdout);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert!(w.run(&["check-upstream"], "", &[]).stdout.contains("DRIFT sidebar-all"));
+}
+
+#[test]
+fn layout_all_passes_when_a_layout_uses_sidebar_all_otherwise_it_is_a_skip_with_the_hint() {
+    let w = w();
+    let s = state(&w, &[]);
+    assert_eq!(st(&s["layout-all"]), "skip");
+    assert!(msg(&s["layout-all"]).contains("sidebar-all"), "{}", msg(&s["layout-all"]));
+    assert!(s["layout-all"]["fix"].as_str().unwrap_or("").contains("--all-layout"), "{}", s["layout-all"]);
+    // The split layout alone does not count, and does not turn the agents-bg check off.
+    assert_eq!(st(&s["layout"]), "pass");
+    fs::write(
+        w.dir("app").join("layouts").join("main-all.json"),
+        json!({"a": {"children": [{"content": {"mod": "sidebar-all"}}]}}).to_string(),
+    )
+    .unwrap();
+    let r = doctor(&w, &[]);
+    assert_eq!(st(&r.checks["layout-all"]), "pass");
+    assert!(msg(&r.checks["layout-all"]).contains("main-all.json"), "{}", msg(&r.checks["layout-all"]));
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    // Only the agents-bg layout removed: the all-in-one layout is enough for `layout`, and layout-all is unaffected.
+    fs::remove_file(w.dir("app").join("layouts").join("main-bg.json")).unwrap();
+    let s = state(&w, &[]);
+    assert_eq!(st(&s["layout"]), "pass");
+    assert_eq!(st(&s["layout-all"]), "pass");
+}
+
+#[test]
 fn no_app_home_mod_checks_skip() {
     let w = w();
     let s = state(&w, &[("HERDR_APP_HOME", "")]);
     assert_eq!(st(&s["mod-agents-bg"]), "skip");
+    assert_eq!(st(&s["mod-sidebar-all"]), "skip");
+    assert_eq!(st(&s["layout-all"]), "skip");
     assert_eq!(st(&s["keys"]), "skip");
 }
 
@@ -255,11 +360,117 @@ fn upstream_drift_warn_with_its_output() {
 }
 
 #[test]
+fn upstream_also_entries_are_checked_and_name_the_drifted_file() {
+    let w = w();
+    let r = w.run(&["check-upstream"], "", &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    for f in ["sheet-side/spaces.js", "sheet-side/sidebar.js", "agents/main.js"] {
+        assert!(r.stdout.contains(&format!("ok    sidebar-all: shipped mods/{f} unchanged")), "{f}: {}", r.stdout);
+    }
+    // The shipped agents file is a base of agents-bg and (an `also` entry) of sidebar-all: both report it.
+    let a = w.dir("app").join("mods").join("agents").join("main.js");
+    let orig = fs::read(&a).unwrap();
+    fs::write(&a, "// changed by Herdr").unwrap();
+    let r = w.run(&["check-upstream"], "", &[]);
+    assert!(r.stdout.contains("DRIFT agents-bg: shipped mods/agents/main.js"), "{}", r.stdout);
+    assert!(r.stdout.contains("DRIFT sidebar-all: shipped mods/agents/main.js changed"), "{}", r.stdout);
+    fs::write(&a, orig).unwrap();
+    // Only the second shipped file of sidebar-all moved.
+    let f = w.dir("app").join("mods").join("sheet-side").join("sidebar.js");
+    fs::write(&f, "// changed by Herdr").unwrap();
+    let r = w.run(&["check-upstream"], "", &[]);
+    assert_eq!(r.status, 3, "{}", r.stdout);
+    assert!(r.stdout.contains("DRIFT sidebar-all: shipped mods/sheet-side/sidebar.js changed"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("git merge-file sidebar-all/mods/sidebar-all/sidebar.js sidebar-all/upstream/"),
+        "names the clone file and its base: {}",
+        r.stdout
+    );
+    assert!(!r.stdout.contains("DRIFT sidebar-all: shipped mods/sheet-side/spaces.js"));
+    assert!(r.stdout.contains("ok    sidebar-all: shipped mods/sheet-side/spaces.js"));
+    assert!(!r.stdout.contains("DRIFT agents-bg"), "{}", r.stdout);
+    // A shipped file that is gone.
+    fs::remove_file(&f).unwrap();
+    let r = w.run(&["check-upstream"], "", &[]);
+    assert_eq!(r.status, 3);
+    assert!(
+        r.stdout.contains("DRIFT sidebar-all: shipped mod file") && r.stdout.contains("sidebar.js"),
+        "{}",
+        r.stdout
+    );
+}
+
+#[test]
+fn upstream_also_entry_formats_base_default_not_an_object_and_old_files_without_also() {
+    let w = w();
+    // A clone with one folder whose origin.json has `also` entries: explicit base, default base, a non-object.
+    let clone = w.root.join("clone");
+    let up = clone.join("fx").join("upstream");
+    fs::create_dir_all(&up).unwrap();
+    let shipped = w.dir("app").join("mods").join("sheet-side");
+    fs::write(shipped.join("one.js"), "one").unwrap();
+    fs::write(shipped.join("two.js"), "two").unwrap();
+    fs::write(up.join("main.js"), "one").unwrap();
+    fs::write(up.join("two.js"), "two").unwrap();
+    fs::write(up.join("other-name.js"), "three").unwrap();
+    fs::write(shipped.join("three.js"), "three").unwrap();
+    let origin = |also: Value| json!({"shipped": "sheet-side", "file": "one.js", "base": "upstream/main.js", "clone": "fx/c.js", "herdr_app": "9.9", "assets": [], "also": also});
+    let write = |o: Value| fs::write(up.join("origin.json"), o.to_string()).unwrap();
+    // (the top-level entry reads `base` too, as an also entry does: it is upstream/main.js here; the unused upstream/one.js is only a decoy)
+    fs::write(up.join("one.js"), "one").unwrap();
+    write(origin(json!([
+        {"shipped": "sheet-side", "file": "two.js", "clone": "fx/d.js"},
+        {"shipped": "sheet-side", "file": "three.js", "base": "upstream/other-name.js", "clone": "fx/e.js"}
+    ])));
+    let c = clone.display().to_string();
+    let r = w.run(&["check-upstream", "--source", &c], "", &[]);
+    assert!(r.stdout.contains("ok    fx: shipped mods/sheet-side/one.js unchanged"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("ok    fx: shipped mods/sheet-side/two.js unchanged"),
+        "default base upstream/<file>: {}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("ok    fx: shipped mods/sheet-side/three.js unchanged"), "explicit base: {}", r.stdout);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    fs::write(shipped.join("three.js"), "CHANGED").unwrap();
+    let r = w.run(&["check-upstream", "--source", &c], "", &[]);
+    assert!(r.stdout.contains("DRIFT fx: shipped mods/sheet-side/three.js changed"), "explicit base: {}", r.stdout);
+    assert!(r.stdout.contains("cp ") && r.stdout.contains("other-name.js"), "names the base file: {}", r.stdout);
+    assert_eq!(r.status, 3);
+    fs::write(shipped.join("three.js"), "three").unwrap();
+    // A malformed entry is a drift, not a crash and not silently skipped.
+    write(origin(json!(["x"])));
+    let r = w.run(&["check-upstream", "--source", &c], "", &[]);
+    assert_eq!(r.status, 3, "{}", r.stdout);
+    assert!(r.stdout.contains("DRIFT fx") && r.stdout.contains("not an object"), "{}", r.stdout);
+    // An `also` that is not an array is a drift too, not silently ignored.
+    for bad in [json!("x"), json!({"shipped": "sheet-side", "file": "two.js"}), json!(7)] {
+        write(origin(bad));
+        let r = w.run(&["check-upstream", "--source", &c], "", &[]);
+        assert_eq!(r.status, 3, "{}", r.stdout);
+        assert!(r.stdout.contains("DRIFT fx") && r.stdout.contains("\"also\" is not an array"), "{}", r.stdout);
+    }
+    // An origin.json without `also` (the old format) works as before.
+    let mut o = origin(json!([]));
+    o.as_object_mut().unwrap().remove("also");
+    write(o);
+    let r = w.run(&["check-upstream", "--source", &c], "", &[]);
+    assert_eq!(r.status, 0, "{}", r.stdout);
+    assert!(r.stdout.contains("ok    fx:"), "{}", r.stdout);
+}
+
+#[test]
 fn check_upstream_command_exit_3_on_drift_0_when_current() {
     let w = w();
     let r = w.run(&["check-upstream"], "", &[]);
     assert_eq!(r.status, 0, "{}", r.stdout);
-    assert!(r.stdout.contains("ok    agents-bg") && r.stdout.contains("ok    picker-names"), "{}", r.stdout);
+    assert!(
+        r.stdout.contains("ok    agents-bg")
+            && r.stdout.contains("ok    picker-names")
+            && r.stdout.contains("ok    sidebar-all"),
+        "{}",
+        r.stdout
+    );
     fs::write(w.dir("app").join("mods").join("picker").join("main.js"), "// changed").unwrap();
     fs::remove_file(w.dir("app").join("mods").join("workspace-chrome").join("search.svg")).unwrap();
     let r = w.run(&["check-upstream", "--source", REPO], "", &[]);

@@ -1,0 +1,37 @@
+{
+  "shipped": "sheet-side",
+  "file": "spaces.js",
+  "clone": "sidebar-all/mods/sidebar-all/spaces.js",
+  "herdr_app": "0.1.21",
+  "installed_hash": "6eed92c42fc13e47",
+  "assets": [
+    "mods/workspace-chrome/spinner.svg",
+    "mods/workspace-chrome/check.svg",
+    "mods/workspace-chrome/chevron-down.svg",
+    "mods/workspace-chrome/chevron-right.svg",
+    "mods/workspace-chrome/pin.svg",
+    "mods/workspace-chrome/pin-off.svg",
+    "mods/workspace-chrome/plus.svg",
+    "mods/workspace-chrome/server.svg",
+    "mods/workspace-chrome/monitor.svg",
+    "mods/workspace-chrome/branch.svg"
+  ],
+  "also": [
+    {
+      "shipped": "sheet-side",
+      "file": "sidebar.js",
+      "base": "upstream/sidebar.js",
+      "clone": "sidebar-all/mods/sidebar-all/sidebar.js",
+      "installed_hash": "b919a71e3a9eccdf"
+    },
+    {
+      "shipped": "agents",
+      "file": "main.js",
+      "base": "upstream/main.js",
+      "clone": "sidebar-all/mods/sidebar-all/agents.js",
+      "installed_hash": "1cf79c0c5f578fcd",
+      "note": "cloned via agents-bg; the base is the shipped agents mod, same as agents-bg/upstream/main.js"
+    }
+  ],
+  "note": "src/upstream.rs reads the top-level entry and each `also` entry; a base is <folder>/<base> (default upstream/<file>), herdr_app defaults to the top-level one."
+}

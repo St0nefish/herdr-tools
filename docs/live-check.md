@@ -95,6 +95,27 @@ export HERDR_STUCK_STATE=/tmp/lc-stuck.json HERDR_STUCK_ONLY=$addr HERDR_STUCK_N
 hc label lc-child bg= && "$TOOLS/herdr-tools" watch once   # stuck label removed
 ```
 
+## 6b. All-in-one sidebar (opt-in; skip if you do not use it)
+
+Switches your window to a cloned layout (`layout.clone` does), so ask before running it and switch back after
+(`layout.switch`). Nothing else of yours changes. Use a layout name you do not already have: a hand-made `main-all` would
+make the run `up-to-date` and test nothing. Here the clone is `lc-all`, cut from `main`.
+
+```bash
+herdr-app do layout.clone '{"name":"main","as":"lc-src"}' && herdr-app do layout.switch '{"name":"main"}'   # a throwaway source
+"$TOOLS/herdr-tools" install --only mod-sidebar-all --all-layout lc-src --yes   # makes layouts/lc-src-all.json
+herdr-app check ~/.config/herdr-app/mods/sidebar-all
+"$TOOLS/herdr-tools" doctor | grep layout-all                                  # PASS: a layout uses sidebar-all
+```
+
+Check, in this order: the window switched to `lc-src-all` and the file has one `sidebar-all` block under `sidebar-lists`
+(does Herdr reload a layout file that was rewritten after the switch, or does the window show the plain clone until
+you switch away and back?); the list shows a header per machine (fold, `+`, status icon), spaces under it, agents under
+their space (with the `lc-` children and their `sleep` row), agents of a remote machine under their space, the rail under
+160 px, and drag-reorder of spaces with agent rows between. Of these the owner has seen the rendering and the space drag
+on a hand-made layout; the clone/rewrite, the rail and remote machines were never tried. Switch back to your own layout and
+delete `lc-src` and `lc-src-all` in Herdr when done.
+
 ## 7. Clean up
 
 ```bash

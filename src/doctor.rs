@@ -334,15 +334,50 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
     // Mods, layouts, keys.
     match &app {
         None => {
-            for id in ["mod-agents-bg", "mod-picker-names", "layout", "keys"] {
+            for id in ["mod-agents-bg", "mod-sidebar-all", "mod-picker-names", "layout", "layout-all", "keys"] {
                 add(id, "skip", "Herdr app home not found".into(), "");
             }
         }
         Some(app) => {
+            let dir = Path::new(&app.path).join("layouts");
+            let mut names: Vec<PathBuf> =
+                std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            names.sort();
+            let uses = |mod_name: &str| {
+                let pat = format!("\"mod\":\"{mod_name}\"");
+                names
+                    .iter()
+                    .filter(|f| f.extension().and_then(|e| e.to_str()) == Some("json"))
+                    .find(|f| read_json(f).is_some_and(|j| crate::util::to_json(&j).contains(&pat)))
+                    .cloned()
+            };
+            let hit = uses("agents-bg");
+            let all_hit = uses("sidebar-all");
             for m in MODS.iter() {
                 let dst = Path::new(&app.path).join("mods").join(m.name);
                 let ds = dst.display().to_string();
                 if !dst.is_dir() {
+                    if m.id == "mod-sidebar-all" {
+                        // Optional mode: absent is fine, unless a layout already points a block at it.
+                        match &all_hit {
+                            None => add(
+                                m.id,
+                                "skip",
+                                format!("{ds} is not installed (the all-in-one sidebar is optional)"),
+                                "to try it: herdr-tools install --only mod-sidebar-all --all-layout <layout> --yes",
+                            ),
+                            Some(f) => add(
+                                m.id,
+                                "fail",
+                                format!(
+                                    "{ds} is not installed, but layout {} uses it: that block is broken",
+                                    f.file_name().unwrap_or_default().to_string_lossy()
+                                ),
+                                "herdr-tools install --only mod-sidebar-all --yes, or switch to another layout",
+                            ),
+                        }
+                        continue;
+                    }
                     add(
                         m.id,
                         "warn",
@@ -397,14 +432,6 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                     add(m.id, "pass", format!("{ds} matches {} and passes herdr-app check", ctx.source.describe()), "");
                 }
             }
-            let dir = Path::new(&app.path).join("layouts");
-            let mut names: Vec<PathBuf> =
-                std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-            names.sort();
-            let hit = names
-                .iter()
-                .filter(|f| f.extension().and_then(|e| e.to_str()) == Some("json"))
-                .find(|f| read_json(f).is_some_and(|j| crate::util::to_json(&j).contains("\"mod\":\"agents-bg\"")));
             match hit {
                 Some(f) => add(
                     "layout",
@@ -412,11 +439,33 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
                     format!("layout {} uses agents-bg", f.file_name().unwrap_or_default().to_string_lossy()),
                     "",
                 ),
+                // A user of only the all-in-one sidebar has no agents-bg layout, and that is fine.
+                None if all_hit.is_some() => add(
+                    "layout",
+                    "pass",
+                    "no layout uses agents-bg, but one uses the all-in-one sidebar (sidebar-all)".into(),
+                    "",
+                ),
                 None => add(
                     "layout",
                     "warn",
                     "no layout uses the agents-bg mod".into(),
                     "see agents-bg/README.md, or: herdr-tools install --only mod-agents-bg --clone-layout <layout> --yes",
+                ),
+            }
+            // The all-in-one sidebar is optional: no layout using it is information, not a problem.
+            match all_hit {
+                Some(f) => add(
+                    "layout-all",
+                    "pass",
+                    format!("layout {} uses sidebar-all", f.file_name().unwrap_or_default().to_string_lossy()),
+                    "",
+                ),
+                None => add(
+                    "layout-all",
+                    "skip",
+                    "no layout uses the sidebar-all mod (the all-in-one sidebar is optional)".into(),
+                    "to try it: herdr-tools install --only mod-sidebar-all --all-layout <layout> --yes (see sidebar-all/README.md)",
                 ),
             }
             let file = Path::new(&app.path).join("keys.json");
@@ -461,7 +510,11 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
     // Upstream drift.
     {
         let mut b = Buf::default();
-        let code = crate::upstream::check(ctx, &mut b);
+        // The optional sidebar-all mod's bases only count once that mod is installed.
+        let all_installed =
+            resolve_app_home(ctx).is_some_and(|a| Path::new(&a.path).join("mods").join("sidebar-all").is_dir());
+        let skip: &[&str] = if all_installed { &[] } else { &["sidebar-all"] };
+        let code = crate::upstream::check_skipping(ctx, &mut b, skip);
         let text = b.0.join("\n");
         if code == 0 {
             let f = first(&text, 1);

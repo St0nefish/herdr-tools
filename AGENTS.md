@@ -3,11 +3,16 @@
 One Rust binary, `herdr-tools` (`src/`): the Claude Code and Copilot CLI hook handlers, the stuck watcher, the
 installer, the doctor, the upstream check and `agent` (spawn/tell/read/ls/wait/close: a session's parent, children and
 peers by role, `tell parent|child <name>|peer <id>`; the `agent` skill in `plugins/herdr/skills/` points sessions at it). Around
-it: Herdr app mods (JavaScript, `agents-bg/`, `picker-names/`), the pi extension (TypeScript, `pi/`), and two plugins
+it: Herdr app mods (JavaScript, `agents-bg/`, `picker-names/`, `sidebar-all/`), the pi extension (TypeScript, `pi/`), and two plugins
 that hold only manifests (plus that one skill file) whose hooks run `herdr-tools` from PATH:
 `herdr` for Claude Code (`plugins/herdr`) and `herdr-copilot` for Copilot CLI (`plugins/herdr-copilot`). Marketplace
 `herdr-tools`, with both manifests: `.claude-plugin/marketplace.json` (Claude) and `.github/plugin/marketplace.json`
 (Copilot).
+
+Two sidebar modes, both installed as mods and chosen per layout: the split one (`agents-bg`, `install --clone-layout <n>`
+makes `<n>-bg`) and the opt-in all-in-one one (`sidebar-all`: machines, spaces and agents in one block,
+`install --all-layout <n>` makes `<n>-all`, same rewrite as `sidebar-all/layout.patch.jq`). Installing a mod never changes a
+layout. Both mods are in `build.rs` ROOTS; `check-upstream` reads each folder's `origin.json` top entry and its `also` entries.
 
 ## Workflow (pr-manual-release)
 
