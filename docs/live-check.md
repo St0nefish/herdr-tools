@@ -46,6 +46,13 @@ About 25 s later the label is gone and `/tmp/lc-parent.log` has exactly one `end
 from `lc-cp`, none earlier. Pick a model your account has (`--model`, or `/model` typed with `hc keys`); a slash command
 sent with `hc send` arrives wrapped in `<hc from=...>` and is not a command.
 
+Copilot `sessionStart` context (the hook prints `{"additionalContext": ...}`; the shape follows the GitHub docs and has
+not been run live). With the plugin installed (not only `--plugin-dir`), start a session and ask "what is your herdr
+terminal address and which skill do you use to message other sessions?": it must answer `$HC_TERMINAL_ID` and the
+`agent` skill. Repeat after `--resume` (is the hook run and consumed?), and spawn a subagent (`task` tool): the
+subagent's `sessionStart` must print nothing. Check the camelCase `sessionStart` registration really fires
+(`HERDR_COPILOT_CAPTURE=<file>` records each payload).
+
 ## 4. Claude Code
 
 ```bash
@@ -59,6 +66,11 @@ The label shows the sleep while it runs and is gone after the session wakes and 
 alert from `lc-cl`. With `agents-bg` in your layout the sidebar shows the waiting ring and a `sleep` row meanwhile.
 Compare a Stop payload with `tests/fixtures/claude-code-*-stop-tasks.json` if anything looks off; a renamed or missing
 `background_tasks`/`session_crons` field shows up in `herdr-tools doctor` as drift.
+
+The `SessionStart` hook (`herdr-tools hook session-context`): in that session ask "what is your herdr terminal address
+and which skill do you use to message other sessions?": the model must answer `$HC_TERMINAL_ID` and `herdr:agent`
+without having read anything. Repeat for each start source: a fresh start, `--resume`, `/clear` and after `/compact`
+(the context must be there each time). Outside herdr (no `HC_TERMINAL_ID`) the session must show no extra context.
 
 ## 5. pi
 

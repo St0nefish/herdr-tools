@@ -20,6 +20,11 @@ fails in that case.
 
 ## How it works
 
+`sessionStart` also prints `{"additionalContext": "..."}` for the main session (not a subagent) inside herdr: the same
+Herdr context the Claude plugin's `session-context` hook gives (terminal address, `hc --skill`, `herdr-app --skill`, the
+`agent` skill, named `herdr:agent` in Claude). Copilot consumes `additionalContext` from a `sessionStart` hook's output
+(<https://docs.github.com/en/copilot/reference/hooks-configuration>). Every other event prints nothing.
+
 Copilot's `agentStop` payload has no list of running work (Claude Code's `Stop` has one), so the hooks keep a small
 ledger per hc terminal (`$COPILOT_PLUGIN_DATA`, else the herdr-tools state folder) from the events that start and end
 work, and write the label from it:

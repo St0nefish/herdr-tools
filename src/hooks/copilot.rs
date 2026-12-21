@@ -237,9 +237,12 @@ fn empty(l: &Obj) -> bool {
     map(l, "shells").is_empty() && map(l, "agents").is_empty()
 }
 
+/// Payload keys only a subagent's events carry.
+const SUB_KEYS: [&str; 4] = ["agentId", "parentAgentId", "agent_id", "parent_agent_id"];
+
 /// Is this payload from a subagent rather than the main agent?
 fn from_subagent(l: &Obj, p: &Obj) -> bool {
-    if ["agentId", "parentAgentId", "agent_id", "parent_agent_id"].iter().any(|k| truthy(p.get(*k))) {
+    if SUB_KEYS.iter().any(|k| truthy(p.get(*k))) {
         return true;
     }
     match p.get("sessionId").and_then(Value::as_str) {
@@ -556,7 +559,18 @@ pub fn run(env: &Env, event: &str, extra: Option<&str>, read_stdin: impl FnOnce(
         append_private(cap, &format!("{}\n", to_json(&line)));
     }
     let Some(tid) = terminal_id(env) else { return };
-    let Some(Value::Object(p)) = parse_json(&raw) else { return };
+    let payload = parse_json(&raw);
+    // sessionStart output first, before the slow ledger work (lock wait, hc) can eat the hook's 5 s: Copilot consumes
+    // only `additionalContext` (docs.github.com hooks-configuration). The main session only (a subagent's start
+    // carries an agent id); an unreadable payload is a main session, like the Claude hook that ignores stdin.
+    if event == "sessionStart" {
+        let sub =
+            payload.as_ref().and_then(Value::as_object).is_some_and(|p| SUB_KEYS.iter().any(|k| truthy(p.get(*k))));
+        if !sub {
+            crate::util::out(&json!({"additionalContext": super::session_context(&tid, "agent")}).to_string());
+        }
+    }
+    let Some(Value::Object(p)) = payload else { return };
     if event == "permissionRequest" || event == "preToolUse" {
         if env.get("HERDR_NO_CHILD_ALERT").is_none() {
             if let Some(ask) = blocked_ask(event, &p) {

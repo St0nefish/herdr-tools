@@ -2,7 +2,7 @@
 // repo ships parses; nothing in the plugins is a symlink.
 mod common;
 use common::*;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
 
@@ -31,7 +31,7 @@ fn claude_hooks_run_herdr_tools_in_exec_form() {
                 assert_eq!(h["command"], "herdr-tools", "{event}: no shell, no interpreter, found on PATH");
                 let args: Vec<&str> = h["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
                 assert_eq!(args[0], "hook");
-                assert!(["bg-report", "child-done", "child-blocked"].contains(&args[1]), "{args:?}");
+                assert!(["bg-report", "child-done", "child-blocked", "session-context"].contains(&args[1]), "{args:?}");
                 assert_eq!(args.len(), 2);
                 seen.push(format!("{event}:{}", args[1]));
             }
@@ -44,6 +44,7 @@ fn claude_hooks_run_herdr_tools_in_exec_form() {
             "PermissionRequest:child-blocked",
             "PreToolUse:child-blocked",
             "SessionEnd:bg-report",
+            "SessionStart:session-context",
             "Stop:bg-report",
             "Stop:child-done",
             "SubagentStop:bg-report"
@@ -54,6 +55,11 @@ fn claude_hooks_run_herdr_tools_in_exec_form() {
     // SessionEnd is synchronous with a short budget; the others are async.
     assert!(j["hooks"]["SessionEnd"][0]["hooks"][0].get("async").is_none());
     assert_eq!(j["hooks"]["Stop"][0]["hooks"][0]["async"], true);
+    // SessionStart is synchronous: its output is the point.
+    let ss = &j["hooks"]["SessionStart"][0]["hooks"][0];
+    assert!(ss.get("async").is_none(), "{ss}");
+    assert_eq!(ss["args"], json!(["hook", "session-context"]));
+    assert_eq!(ss["timeout"], 5);
 }
 
 #[test]
@@ -87,6 +93,12 @@ fn every_copilot_event_is_handled_silently() {
     let w = World::new("mf");
     for e in COPILOT_EVENTS {
         let r = w.run(&["hook", "copilot", e], "{}", &[]);
+        // sessionStart alone prints (its additionalContext); see tests/session_context.rs.
+        if e == "sessionStart" {
+            assert!(r.stdout.starts_with("{\"additionalContext\":"), "{}", r.stdout);
+            assert_eq!((r.status, r.stderr.as_str()), (0, ""));
+            continue;
+        }
         assert_eq!((r.status, r.stdout.as_str(), r.stderr.as_str()), (0, "", ""), "{e}");
     }
     for a in [&["hook"][..], &["hook", "nope"], &["hook", "bg-report"], &["hook", "child-done"]] {

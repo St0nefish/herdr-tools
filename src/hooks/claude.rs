@@ -47,6 +47,17 @@ fn objs(v: Option<&Value>) -> Vec<&Obj> {
     v.and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_object).collect()).unwrap_or_default()
 }
 
+/// `herdr-tools hook session-context` (SessionStart): inside herdr, print the Herdr context as the hook's
+/// `additionalContext`. The one hook that prints; outside herdr (no valid HC_TERMINAL_ID) it prints nothing.
+pub fn session_context(env: &Env, _stdin: &str) {
+    let Some(tid) = terminal_id(env) else { return };
+    let out = json!({"hookSpecificOutput": {
+        "hookEventName": "SessionStart",
+        "additionalContext": super::session_context(&tid, "herdr:agent"),
+    }});
+    crate::util::out(&out.to_string());
+}
+
 pub fn bg_report(env: &Env, stdin: &str) {
     let Some(tid) = terminal_id(env) else { return };
     let Some(Value::Object(input)) = parse_json(stdin) else { return };

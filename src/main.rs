@@ -22,9 +22,12 @@ use std::io::Read;
 use env::Env;
 
 const USAGE: &str = "usage: herdr-tools <command>
-  hook bg-report | hook child-done | hook child-blocked      Claude Code hooks (payload on stdin; silent, always exit 0)
+  hook bg-report | child-done | child-blocked | session-context
+                                        Claude Code hooks (payload on stdin; always exit 0; silent, except
+                                        session-context, which prints the Herdr context inside herdr)
   hook copilot <event>                  Copilot CLI hooks (agentStop, subagentStart, subagentStop, notification,
-                                        postToolUse, postToolUseFailure, sessionStart, sessionEnd, userPromptSubmitted)
+                                        postToolUse, postToolUseFailure, sessionStart (also prints the Herdr context),
+                                        sessionEnd, userPromptSubmitted)
   agent spawn|tell|read|ls|wait|close   talk to this session's parent and children by relative name, no terminal addresses
   watch run|once|start|stop|restart|status|config
                                         the stuck-session watcher
@@ -52,6 +55,7 @@ fn hook(args: &[String], env: &Env) -> i32 {
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match args.first().map(String::as_str) {
         Some("bg-report") => hooks::claude::bg_report(env, &read_stdin()),
         Some("child-done") => hooks::claude::child_done(env, &read_stdin()),
+        Some("session-context") => hooks::claude::session_context(env, &read_stdin()),
         Some("child-blocked") => hooks::claude::child_blocked(env, &read_stdin()),
         Some("copilot") => {
             let event = args.get(1).map(String::as_str).unwrap_or("");
