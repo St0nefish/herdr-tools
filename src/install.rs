@@ -2,6 +2,10 @@
 //
 //   herdr-tools install [install|uninstall|list|doctor] [--only a,b] [--skip a,b] [--dry-run] [--yes] [--force]
 //                     [--update] [--json] [--source <owner/repo|path>] [--clone-layout <layout>] [--uninstall]
+//                     [--all-layout <layout>]
+//
+// Two sidebar modes, both opt-in per layout: agents-bg (--clone-layout <n> makes <n>-bg: the Agents block runs agents-bg) and
+// sidebar-all (--all-layout <n> makes <n>-all: the spaces and agents blocks become one all-in-one block).
 //
 // It prints the exact plan first and acts only after --yes (or a y at the prompt on a terminal). --dry-run never acts.
 // What it did is recorded in <state dir>/herdr-tools/install.json; uninstall removes exactly what that record lists.
@@ -33,9 +37,11 @@ pub fn usage() -> String {
                       {DEFAULT_SOURCE}). A path also supplies the mod and pi files; otherwise they come from this binary
   --clone-layout <n>  with --yes: clone Herdr layout <n> as <n>-bg and point its Agents block at agents-bg.
                       herdr-app's layout.clone SWITCHES the window to the clone. UNVERIFIED live: not tried on a real window.
+  --all-layout <n>    with --yes: clone Herdr layout <n> as <n>-all and replace its sidebar-lists column (spaces + agents blocks)
+                      with one sidebar-all block (the all-in-one sidebar: machines, spaces, agents). Same layout.clone caveat.
   --uninstall         same as the uninstall command
   --list              same as the list command
-Default selection: Claude plugin if claude is installed, Copilot plugin if copilot is, both mods if herdr-app is, the pi
+Default selection: Claude plugin if claude is installed, Copilot plugin if copilot is, the three mods if herdr-app is, the pi
 extension if pi is. The watcher is only installed with --only watcher. herdr-tools itself must be on the PATH the agents
 see: the plugin hooks run it from there.",
         component_ids().join(", ")
@@ -54,6 +60,7 @@ pub struct Opts {
     pub json: bool,
     pub source: Option<String>,
     pub clone_layout: Option<String>,
+    pub all_layout: Option<String>,
     pub help: bool,
     pub rest: Vec<String>,
     pub errors: Vec<String>,
@@ -108,6 +115,7 @@ pub fn parse_args(argv: &[String]) -> Opts {
             "--json" => o.json = true,
             "--source" => o.source = take(&mut o),
             "--clone-layout" => o.clone_layout = take(&mut o),
+            "--all-layout" => o.all_layout = take(&mut o),
             "--list" => o.command = "list".into(),
             "--uninstall" => o.command = "uninstall".into(),
             "--help" | "-h" => o.help = true,
@@ -125,6 +133,11 @@ pub fn parse_args(argv: &[String]) -> Opts {
     if let Some(l) = &o.clone_layout {
         if l.is_empty() || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
             o.errors.push("--clone-layout takes a layout name (letters, digits, _ and -)".into());
+        }
+    }
+    if let Some(l) = &o.all_layout {
+        if l.is_empty() || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            o.errors.push("--all-layout takes a layout name (letters, digits, _ and -)".into());
         }
     }
     o
@@ -694,6 +707,9 @@ fn plan_mod(ctx: &Ctx, id: &str, o: &Opts, rec: &Record, app: Option<&AppHome>, 
     if id == "mod-agents-bg" {
         plan_layout(o, app, &mut out);
     }
+    if id == "mod-sidebar-all" {
+        plan_all_layout(o, app, &mut out);
+    }
     out
 }
 
@@ -834,6 +850,143 @@ pub fn agents_node_rewrite(v: &mut Value) -> usize {
         _ => {}
     }
     n
+}
+
+/// The one block that replaces the `sidebar-lists` column's two children (same value as sidebar-all/layout.patch.jq).
+fn all_lists_block() -> Value {
+    json!({"id": "lists", "type": "block", "content": {"mod": "sidebar-all"}, "size": {"weight": 1}, "min": 90})
+}
+
+fn is_lists_column(o: &Obj) -> bool {
+    o.get("id").and_then(Value::as_str) == Some("sidebar-lists")
+}
+
+fn count_lists_columns(v: &Value) -> usize {
+    match v {
+        Value::Array(a) => a.iter().map(count_lists_columns).sum(),
+        Value::Object(o) => usize::from(is_lists_column(o)) + o.values().map(count_lists_columns).sum::<usize>(),
+        _ => 0,
+    }
+}
+
+fn lists_column(v: &Value) -> Option<&Obj> {
+    match v {
+        Value::Array(a) => a.iter().find_map(lists_column),
+        Value::Object(o) if is_lists_column(o) => Some(o),
+        Value::Object(o) => o.values().find_map(lists_column),
+        _ => None,
+    }
+}
+
+fn all_rewrite_in(v: &mut Value) {
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(all_rewrite_in),
+        Value::Object(o) if is_lists_column(o) => {
+            o.insert("children".into(), json!([all_lists_block()]));
+        }
+        Value::Object(o) => o.values_mut().for_each(all_rewrite_in),
+        _ => {}
+    }
+}
+
+/// Turn a layout into the all-in-one one, as sidebar-all/layout.patch.jq does: the single `sidebar-lists` column must
+/// hold exactly the `spaces` and `agents` blocks (by id); they become one `sidebar-all` block. Nothing else changes.
+pub fn all_layout_rewrite(v: &mut Value) -> Result<(), String> {
+    if count_lists_columns(v) != 1 {
+        return Err("layout has no single sidebar-lists column".into());
+    }
+    let mut ids: Vec<String> = lists_column(v)
+        .and_then(|c| c.get("children"))
+        .and_then(Value::as_array)
+        .map(|k| k.iter().map(|b| b.get("id").and_then(Value::as_str).unwrap_or("").to_string()).collect())
+        .unwrap_or_default();
+    ids.sort();
+    if ids != ["agents", "spaces"] {
+        return Err("sidebar-lists does not hold the spaces and agents blocks".into());
+    }
+    all_rewrite_in(v);
+    Ok(())
+}
+
+fn plan_all_layout(o: &Opts, app: &AppHome, out: &mut Plan) {
+    let id = "mod-sidebar-all";
+    let layouts = Path::new(&app.path).join("layouts");
+    let Some(name) = o.all_layout.clone() else {
+        out.notes.push(
+            "To use it (opt-in; the split sidebar keeps working): herdr-tools install --only mod-sidebar-all --all-layout <your layout> --yes (it clones <your layout> as <your layout>-all and switches the window to the clone; unverified live). Your own layout is not touched. By hand: see sidebar-all/README.md.".into(),
+        );
+        return;
+    };
+    let as_ = format!("{name}-all");
+    let file = layouts.join(format!("{as_}.json"));
+    let arg = to_json(&json!({"name": name, "as": as_}));
+    let back = format!("herdr-app do layout.switch '{}'", to_json(&json!({"name": name})));
+    if !o.yes {
+        out.notes.push(format!(
+            "--all-layout {name} needs --yes: it would run herdr-app do layout.clone {arg}, which switches the window to {as_}. Nothing was done."
+        ));
+        return;
+    }
+    if file.exists() {
+        let j = read_json(&file);
+        let already = to_json(&j.unwrap_or(json!(""))).contains("\"mod\":\"sidebar-all\"");
+        out.results.push(if already {
+            res(id, "up-to-date", format!("layout {as_} already uses sidebar-all"))
+        } else {
+            res(
+                id,
+                "skipped",
+                format!(
+                    "layout file {} already exists but does not use sidebar-all (an unpatched clone left by an earlier run, or your own file); not overwritten. To fix: switch back with {back}, then delete {as_} in Herdr and re-run, or replace the children of its sidebar-lists column with one {{\"mod\":\"sidebar-all\"}} block by hand (sidebar-all/README.md)",
+                    file.display()
+                ),
+            )
+        });
+        return;
+    }
+    // The source layout, when it is a file we can read: refuse before the clone (it switches the window).
+    if let Some(mut src) = read_json(layouts.join(format!("{name}.json"))) {
+        if let Err(e) = all_layout_rewrite(&mut src) {
+            out.results.push(res(
+                id,
+                "error",
+                format!("layout {name} cannot be turned into the all-in-one sidebar: {e}; nothing was done"),
+            ));
+            return;
+        }
+    }
+    let text = format!(
+        "run: herdr-app do layout.clone {arg}, then replace the sidebar-lists children with the sidebar-all block   (WARNING: this switches the window to the new layout; UNVERIFIED live)"
+    );
+    out.steps.push(step(id, text, move |ctx, rec, _o| {
+        let r = ctx.run("herdr-app", &["do", "layout.clone", &arg], 30000);
+        if r.code != 0 {
+            let s: String = format!("{}{}", r.stdout, r.stderr).trim().chars().take(300).collect();
+            return vec![res(id, "error", format!("layout.clone failed (exit {}): {s}", r.code))];
+        }
+        // From here the window is on the clone. Record it however the rewrite goes, so uninstall and a re-run can name it.
+        let record = |rec: &mut Record, patched: bool| {
+            comp_mut(rec, id).insert(
+                "layout".into(),
+                json!({"name": name, "as": as_, "file": file.display().to_string(), "patched": patched}),
+            );
+        };
+        let Some(mut j) = read_json(&file) else {
+            record(rec, false);
+            return vec![res(id, "error", format!("layout.clone ran but {} was not found or does not parse: the window is now on the unpatched clone {as_}. Switch back with {back}; to retry, delete {as_} in Herdr and re-run", file.display()))];
+        };
+        if let Err(e) = all_layout_rewrite(&mut j) {
+            record(rec, false);
+            return vec![res(id, "error", format!("cloned layout {as_} could not be rewritten: {e}. The window is now on the unpatched clone {} (a plain copy of {name}). Switch back with {back}; to retry, delete {as_} in Herdr and re-run", file.display()))];
+        }
+        let text = serde_json::to_string_pretty(&j).unwrap_or_default() + "\n";
+        if let Err(e) = write_atomic(&file, text.as_bytes(), 0o644) {
+            record(rec, false);
+            return vec![res(id, "error", format!("could not write {}: {e}. The window is on the unpatched clone {as_}; switch back with {back}", file.display()))];
+        }
+        record(rec, true);
+        vec![res(id, "ok", format!("layout {as_} cloned from {name}; its sidebar-lists column now holds one sidebar-all block (the window switched to it)"))]
+    }));
 }
 
 fn plan_layout(o: &Opts, app: &AppHome, out: &mut Plan) {
@@ -1069,9 +1222,10 @@ fn plan_mod_uninstall(id: &'static str, rec: &Record, dst: &Path, keys_json: &Pa
     }
     if let Some(l) = mine.get("layout").and_then(Value::as_object) {
         out.notes.push(format!(
-            "the layout {} this tool cloned stays ({}): switch away from it and delete it in Herdr if you want it gone",
+            "the layout {} this tool cloned stays ({}{}): switch away from it and delete it in Herdr if you want it gone",
             l.get("as").and_then(Value::as_str).unwrap_or("?"),
-            l.get("file").and_then(Value::as_str).unwrap_or("?")
+            l.get("file").and_then(Value::as_str).unwrap_or("?"),
+            if l.get("patched") == Some(&json!(false)) { "; it was left unpatched, a plain copy" } else { "" }
         ));
     }
     out.steps.push(step(id, "forget the record entry", move |_c, rec, _o| {
@@ -1678,6 +1832,7 @@ pub fn main(argv: &[String], env: Env) -> i32 {
         None => COMPONENTS.iter().filter(|c| c.deflt).map(|c| c.id).collect(),
     };
     let ids: Vec<&str> = ids.into_iter().filter(|i| !o.skip.contains(*i)).collect();
+    let all_wanted = ids.contains(&"mod-sidebar-all");
     let mut selected = Vec::new();
     for id in ids {
         let c = COMPONENTS.iter().find(|c| c.id == id).expect("component");
@@ -1694,6 +1849,23 @@ pub fn main(argv: &[String], env: Env) -> i32 {
 
     let mut steps: Vec<Step> = Vec::new();
     let mut notes: Vec<(String, String)> = Vec::new();
+    if let Some(l) = &o.all_layout {
+        let why = if uninstall {
+            Some("uninstall never clones a layout")
+        } else if !all_wanted {
+            Some("mod-sidebar-all is not selected (--only / --skip)")
+        } else if !selected.contains(&"mod-sidebar-all") {
+            Some("herdr-app was not found on the PATH")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            notes.push((
+                "mod-sidebar-all".into(),
+                format!("--all-layout {l} was ignored: {why}. No layout was cloned."),
+            ));
+        }
+    }
     for id in selected {
         let p = match id {
             "claude-plugin" | "copilot-plugin" => plan_plugin(&ctx, id, &o, &rec, &source, uninstall),
@@ -1834,5 +2006,103 @@ mod tests {
         assert_eq!(v["nodes"][1]["content"], json!({"mod": "agents-bg"}));
         assert_eq!(v["nodes"][2]["children"][0]["content"], json!({"mod": "agents-bg"}));
         assert_eq!(v["nodes"][0]["content"]["props"]["part"], "top");
+    }
+
+    fn fixture(n: &str) -> Value {
+        let p = format!("{}/tests/fixtures/layouts/{n}", env!("CARGO_MANIFEST_DIR"));
+        serde_json::from_str(&fs::read_to_string(p).unwrap()).unwrap()
+    }
+
+    fn split() -> Value {
+        json!({"id": "root", "children": [
+            {"id": "sidebar", "type": "column", "children": [
+                {"id": "sidebar-top", "type": "block", "content": {"mod": "sheet-side", "props": {"part": "top"}}},
+                {"id": "sidebar-lists", "type": "column", "divider": {"width": 1}, "children": [
+                    {"id": "spaces", "type": "block", "content": {"mod": "sheet-side", "props": {"part": "spaces"}}},
+                    {"id": "agents", "type": "block", "content": {"mod": "sheet-side", "props": {"part": "agents"}}}]},
+                {"id": "sidebar-foot", "type": "block", "content": {"mod": "sheet-side", "props": {"part": "foot"}}}]},
+            {"id": "main", "type": "block", "content": {"mod": "panes"}}]})
+    }
+
+    #[test]
+    fn all_layout_rewrite_matches_the_jq_patch_on_a_real_main_bg_layout() {
+        // tests/fixtures/layouts/main-bg.all.json is `jq -f sidebar-all/layout.patch.jq main-bg.json`.
+        let mut v = fixture("main-bg.json");
+        all_layout_rewrite(&mut v).unwrap();
+        assert_eq!(v, fixture("main-bg.all.json"));
+        assert_eq!(to_json(&v), to_json(&fixture("main-bg.all.json")), "key order is kept too");
+    }
+
+    #[test]
+    fn all_layout_rewrite_main_like_layout_with_a_sheet_side_agents_block() {
+        let mut v = split();
+        all_layout_rewrite(&mut v).unwrap();
+        let col = &v["children"][0]["children"][1];
+        assert_eq!(
+            col["children"],
+            json!([{"id": "lists", "type": "block", "content": {"mod": "sidebar-all"}, "size": {"weight": 1}, "min": 90}])
+        );
+        assert_eq!(col["divider"], json!({"width": 1}), "the column's other keys stay");
+        let mut want = split();
+        want["children"][0]["children"][1]["children"] = col["children"].clone();
+        assert_eq!(v, want, "nothing but the column's children changed");
+    }
+
+    #[test]
+    fn all_layout_rewrite_is_not_applied_twice_and_refuses_the_wrong_shape() {
+        let mut v = split();
+        all_layout_rewrite(&mut v).unwrap();
+        let once = v.clone();
+        assert_eq!(
+            all_layout_rewrite(&mut v),
+            Err("sidebar-lists does not hold the spaces and agents blocks".to_string())
+        );
+        assert_eq!(v, once, "a refused layout is not modified");
+        // Wrong children: one block, three blocks, other ids, none.
+        for kids in [
+            json!([{"id": "spaces"}]),
+            json!([{"id": "spaces"}, {"id": "agents"}, {"id": "extra"}]),
+            json!([{"id": "spaces"}, {"id": "files"}]),
+            json!([{"id": "spaces"}, {"content": {}}]),
+            json!([]),
+            json!("x"),
+        ] {
+            let mut v = split();
+            v["children"][0]["children"][1]["children"] = kids;
+            let before = v.clone();
+            assert!(all_layout_rewrite(&mut v).is_err());
+            assert_eq!(v, before);
+        }
+        let mut no_children = split();
+        no_children["children"][0]["children"][1].as_object_mut().unwrap().remove("children");
+        assert!(all_layout_rewrite(&mut no_children).is_err());
+        // The order of the two blocks does not matter, as in the jq patch (it sorts the ids).
+        let mut rev = split();
+        rev["children"][0]["children"][1]["children"].as_array_mut().unwrap().reverse();
+        assert!(all_layout_rewrite(&mut rev).is_ok());
+    }
+
+    #[test]
+    fn all_layout_rewrite_needs_exactly_one_sidebar_lists_column() {
+        let mut t = fixture("terminals.json");
+        let before = t.clone();
+        assert_eq!(all_layout_rewrite(&mut t), Err("layout has no single sidebar-lists column".to_string()));
+        assert_eq!(t, before);
+        let mut two = json!({"children": [split(), split()]});
+        assert!(all_layout_rewrite(&mut two).is_err());
+        assert!(all_layout_rewrite(&mut json!("x")).is_err());
+    }
+
+    #[test]
+    fn parse_args_all_layout() {
+        let o = parse_args(&a(&["--all-layout", "main", "--yes"]));
+        assert_eq!(o.all_layout.as_deref(), Some("main"));
+        assert!(o.errors.is_empty());
+        assert_eq!(parse_args(&a(&["--all-layout=my_l-2"])).all_layout.as_deref(), Some("my_l-2"));
+        assert!(!parse_args(&a(&["--all-layout", "a b"])).errors.is_empty());
+        assert!(!parse_args(&a(&["--all-layout", "../x"])).errors.is_empty());
+        assert!(!parse_args(&a(&["--all-layout="])).errors.is_empty());
+        assert!(!parse_args(&a(&["--all-layout"])).errors.is_empty());
+        assert!(parse_args(&a(&["--clone-layout", "main", "--all-layout", "main"])).errors.is_empty());
     }
 }

@@ -345,7 +345,7 @@ pub struct Component {
     pub what: &'static str,
 }
 
-pub const COMPONENTS: [Component; 7] = [
+pub const COMPONENTS: [Component; 8] = [
     Component { id: "claude-plugin", tool: "claude", deflt: true, what: "Claude Code plugin herdr@herdr-tools" },
     Component {
         id: "copilot-plugin",
@@ -354,6 +354,12 @@ pub const COMPONENTS: [Component; 7] = [
         what: "Copilot CLI plugin herdr-copilot@herdr-tools",
     },
     Component { id: "mod-agents-bg", tool: "herdr-app", deflt: true, what: "Herdr mod agents-bg (sidebar)" },
+    Component {
+        id: "mod-sidebar-all",
+        tool: "herdr-app",
+        deflt: true,
+        what: "Herdr mod sidebar-all (all-in-one sidebar)",
+    },
     Component {
         id: "mod-picker-names",
         tool: "herdr-app",
@@ -376,8 +382,9 @@ pub struct ModDef {
     pub keys: Option<&'static str>,
 }
 
-pub const MODS: [ModDef; 2] = [
+pub const MODS: [ModDef; 3] = [
     ModDef { id: "mod-agents-bg", name: "agents-bg", src: "agents-bg/mods/agents-bg", keys: None },
+    ModDef { id: "mod-sidebar-all", name: "sidebar-all", src: "sidebar-all/mods/sidebar-all", keys: None },
     ModDef {
         id: "mod-picker-names",
         name: "picker-names",
@@ -470,7 +477,9 @@ mod tests {
         assert!(t.contains_key("main.js") && t.contains_key("mod.json"));
         assert!(t.keys().all(|k| !is_generated(k)));
         assert!(s.file("pi/herdr-tools.ts").unwrap().windows(PICKER_MARK.len()).any(|w| w == PICKER_MARK.as_bytes()));
-        assert_eq!(s.upstream_folders(), ["agents-bg", "picker-names"]);
+        assert_eq!(s.upstream_folders(), ["agents-bg", "picker-names", "sidebar-all"]);
+        assert!(s.tree("sidebar-all/mods/sidebar-all").unwrap().contains_key("main.js"));
+        assert!(s.file("sidebar-all/upstream/spaces.js").is_some());
         assert!(s.file("picker-names/keys.json").is_some());
     }
 

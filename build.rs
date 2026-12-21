@@ -1,4 +1,4 @@
-// build.rs: embed the files the installer and check-upstream need (the two Herdr mods, the picker key, the pi
+// build.rs: embed the files the installer and check-upstream need (the three Herdr mods, the picker key, the pi
 // extension, the shipped-mod bases in <folder>/upstream/) into the binary, so a downloaded herdr-tools can install
 // them without a clone. Generated files Herdr writes into a mod folder (see `is_generated`) are left out.
 use std::fs;
@@ -9,6 +9,8 @@ const ROOTS: &[&str] = &[
     "agents-bg/upstream",
     "picker-names/mods/picker-names",
     "picker-names/upstream",
+    "sidebar-all/mods/sidebar-all",
+    "sidebar-all/upstream",
     "picker-names/keys.json",
     "pi/herdr-tools.ts",
     "pi/skills/agent/SKILL.md",

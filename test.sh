@@ -32,7 +32,7 @@ fi
 
 if have node; then
   echo "== node --test (agents-bg mod, pi extension)"
-  node --test tests/agents-bg.test.mjs tests/pi-herdr-tools.test.mjs || fail "node tests"
+  node --test tests/agents-bg.test.mjs tests/sidebar-all.test.mjs tests/pi-herdr-tools.test.mjs || fail "node tests"
 else
   skip "JS tests of the agents-bg mod and the pi extension (node is not installed; they are optional)"
 fi
@@ -80,12 +80,20 @@ else
 fi
 
 if have herdr-app; then
-  echo "== herdr-app check (both mods)"
-  for m in agents-bg/mods/agents-bg picker-names/mods/picker-names; do
+  echo "== herdr-app check (all mods)"
+  for m in agents-bg/mods/agents-bg picker-names/mods/picker-names sidebar-all/mods/sidebar-all; do
     herdr-app check "$m" || fail "herdr-app check $m"
   done
 else
   skip "herdr-app check (herdr-app is not installed)"
+fi
+
+if have jq; then
+  echo "== sidebar-all layout.patch.jq against its fixture"
+  diff <(jq -f sidebar-all/layout.patch.jq tests/fixtures/layouts/main-bg.json) tests/fixtures/layouts/main-bg.all.json \
+    || fail "sidebar-all/layout.patch.jq does not give tests/fixtures/layouts/main-bg.all.json"
+else
+  skip "sidebar-all layout.patch.jq check (jq is not installed)"
 fi
 
 echo "== check-upstream"

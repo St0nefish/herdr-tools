@@ -14,6 +14,7 @@ Python, no bash, no jq). The plugins only tell the agent to run it.
 | `plugins/herdr/` | Claude Code plugin: hooks that run `herdr-tools hook bg-report`, `child-done`, `child-blocked` and `session-context` |
 | `pi/` | Extension for the `pi` coding agent (TypeScript, runs inside pi): the parent alert, and a label for long runs |
 | `agents-bg/` | Herdr mod (JavaScript, runs inside Herdr): the Agents sidebar plus background work under each agent |
+| `sidebar-all/` | Herdr mod (opt-in layout): one sidebar block with machines, spaces under them and agents under their space; an alternative to `agents-bg`'s split sidebar |
 | `picker-names/` | Herdr mod: the ctrl-p "go to a tab" popup, with rows named like the tab bar |
 
 The mods, the pi extension and the pi skill are built into the binary, so `herdr-tools install` can put them in place without a clone.
@@ -157,8 +158,14 @@ Details: `pi/README.md`.
 
 The installer copies `agents-bg` (and `picker-names`) into your Herdr app home and runs `herdr-app check` on them. It
 does not change your layout: to see the sidebar, clone your layout and point its Agents block at `agents-bg`
-(`agents-bg/README.md`). `--clone-layout <your layout> --yes` does that for you, but note that Herdr switches to the new
-layout when it clones one (not tested live here). For `picker-names` the installer adds `ctrl-p` to `keys.json` unless
+(`agents-bg/README.md`). `--clone-layout <your layout> --yes` does that for you (it makes `<layout>-bg`), but note that Herdr
+switches to the new layout when it clones one (not tested live here).
+
+There is a second, opt-in sidebar mode: `sidebar-all` puts machines, their spaces and the agents under each space in one block
+(`sidebar-all/README.md`). The installer copies that mod too, but a layout only uses it when you ask:
+`herdr-tools install --only mod-sidebar-all --all-layout <your layout> --yes` makes `<layout>-all` (same caveat: Herdr switches
+to it). Both modes can be installed side by side; switch with `layout.switch` or `ctrl-shift-l`. `herdr-tools doctor` reports
+whether any layout uses it (`layout-all`: a skip when none does, since the mode is optional). For `picker-names` the installer adds `ctrl-p` to `keys.json` unless
 `ctrl-p` is already bound to something else: then it changes nothing and tells you.
 
 The Herdr app home is `HERDR_APP_HOME`, else the `Home:` line of `herdr-app --help`, else `~/.config/herdr-app` (or, on
@@ -178,6 +185,8 @@ built into the binary and GitHub (for development).
 | pi extension | Verified live (pi 1.10.0) | Not tested | Not tested |
 | Stuck watcher | One pass verified live with real `hc` (poke, escalation, cleanup); `start` tested with a stub `hc` | Compiled, not run (`osascript` notification untested) | Test suites pass under Wine (no notification by default; `toast` untested) |
 | `agents-bg`, `picker-names` mods | Verified (`herdr-app check`, live window) | Not tested | Not tested |
+| `sidebar-all` mod | `herdr-app check` and node tests; verified live on a hand-made layout (renders, space drag-reorder within a machine, no active-space highlight). Rail mode and agents of remote machines not tried | Not tested | Not tested |
+| `--all-layout` (`layout.clone` + rewrite) | Tested with a stub `herdr-app` and compared with the `jq` patch; not tried against a real `herdr-app` | Not tested | Not tested |
 | Installer, doctor | Verified live: dry run and doctor on a real machine; install, re-run and uninstall with the real `claude`, `copilot`, `pi` and `herdr-app` in a scratch home | Compiled; macOS paths unit-tested on Linux | Test suites pass under Wine; Windows paths and program rules unit-tested |
 | Bootstrap scripts | `install.sh` run against a local release (download, sha256, refusal on mismatch) | `install.sh` not run on a Mac | `install.ps1` not run (written without PowerShell; review only) |
 | Release and CI workflows | Not run on GitHub yet | | |
@@ -195,7 +204,7 @@ emulates it, but not a real Windows machine, and not the MSVC build that release
 | Parent alert (child finished) | On once installed, only for sessions with a parent hc terminal that is an agent | One line typed into the parent agent's prompt. Off: `HERDR_NO_CHILD_ALERT=1` in the environment the agent starts in. |
 | Stuck watcher | Off; the installer never starts it unless asked (`--only watcher`) | Types a check-up prompt into child sessions with work over 30 min, at most 3 times per task; then one desktop notification naming the session (task text only with `HERDR_STUCK_NOTIFY_TEXT=1`). |
 | Watcher interrupting a pi run | Off (`HERDR_STUCK_INTERRUPT=1`) | |
-| Layout change, `ctrl-p` binding | Never changes a layout without `--clone-layout` and `--yes`; never replaces an existing `ctrl-p` | |
+| Layout change, `ctrl-p` binding | Never changes a layout without `--clone-layout` or `--all-layout` and `--yes`; never replaces an existing `ctrl-p` | |
 | PATH | Never changed (Windows bootstrap: only with `-AddToPath`, user Path only) | |
 
 ## Privacy
@@ -228,7 +237,7 @@ its copy, and stops the watcher if it started it. Then delete the binary itself 
 `%LOCALAPPDATA%\herdr-tools\bin`, or `cargo uninstall herdr-tools`) and, on Windows, its Path entry if you added one.
 
 By hand: `claude plugin uninstall herdr@herdr-tools --scope user`, `copilot plugin uninstall herdr-copilot@herdr-tools`,
-`herdr-tools watch stop`, then delete `<Herdr app home>/mods/agents-bg` and `picker-names` and the herdr-tools data, state
+`herdr-tools watch stop`, then delete `<Herdr app home>/mods/agents-bg`, `sidebar-all` and `picker-names` and the herdr-tools data, state
 and config folders. Point your layout's Agents block back at the shipped mod (or switch back to your own layout and
 delete the clone). Labels already written (`bg`, `stuck`, `herdr.nopoke`) stay on live terminals until the session
 ends; remove one with `hc label <t> bg=`.
@@ -241,7 +250,7 @@ ends; remove one with `hc label <t> bg=`.
   replaced by `start` or `restart`.
 - Coming from the Node version (0.5): install the binary, then `herdr-tools install --update --yes` updates both plugins
   to hooks that run `herdr-tools`. Node is no longer needed.
-- Herdr updates rewrite the shipped `agents` and `picker` mods; the clones here do not follow. `herdr-tools
+- Herdr updates rewrite the shipped `agents`, `picker` and `sheet-side` mods; the clones here do not follow. `herdr-tools
   check-upstream` compares each clone's recorded base with the installed shipped mod and prints a `git merge-file`
   recipe when one changed. `agents-bg` also shows an amber "needs an update" line when a label schema or a Herdr field
   it depends on changes, and the doctor reports hook payload drift.
