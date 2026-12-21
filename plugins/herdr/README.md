@@ -78,12 +78,25 @@ should not treat a missing refresh as proof the work is still running.
 ## Agent verbs: no terminal addresses
 
 `herdr-tools agent spawn|tell|read|ls|wait|close` (and the `agent` skill this plugin ships) let a session start children
-and message its parent or its children by relative name. The caller is `$HC_TERMINAL_ID`; the parent and children come
-from `hc get` / `hc ls`. `tell` and `read` refuse any target that is neither the parent nor one of the caller's own
-children, so a brief or note that carries a wrong address cannot reach an unrelated session; `tell` also refuses a
-target with no agent status (text typed into a shell would run as a command), an exited child and a blocked child
-(`hc send` would refuse it too: it needs a person), with a message that says why.
+and message its parent, its children or its peers. Every `tell` and `read` names the role: `tell parent <text>`,
+`tell child <name> <text>`, `tell peer <id> <text>`, `read child|peer <id>`. The caller is `$HC_TERMINAL_ID`; the
+roles are worked out from `hc get` / `hc ls --all`: the parent is the caller's `parent`, a child has the caller as its
+`parent`, and a peer is a live agent session with no parent that is neither the caller nor above it (a shell, an exited
+session and another session's child are not peers). A target that is not the role named is refused with what it really
+is and the command that fits (`t1d is a peer, not a child: use tell peer t1d`), so a brief or note that carries a wrong
+address cannot reach an unrelated session. `tell` also refuses a target with no agent status (text typed into a shell
+would run as a command), an exited session and a blocked one (`hc send` would refuse it too: it needs a person), with
+a message that says why.
 
+- `ls [parent|children|peers]` prints one tab-separated line per session: role, id (its name, else its address),
+  status, where (Herdr's space / tab) and cwd. A peer's id is taken from a fresh `ls`, never remembered. A peer on
+  another machine shows with its `machine/tN` address, but the `Reply:` line carries only the sender's local id, so a
+  cross-machine reply is not reliable. Only a top-level session tells a peer: a spawned child is refused and told to
+  use `tell parent`.
+- `tell peer` prints who received it (`sent to peer t1d (homelab-admin / 2, cwd /path)`) and delivers
+  `[From peer <caller> (<where>), not your user. Reply: herdr-tools agent tell peer <caller> "<text>"] <text>`, so the
+  receiver can tell it from its user and knows how to answer. A peer gets no done-alert and has no `wait`: the reply
+  is a new message. A peer idle before its first turn is reachable (a person's own session sits there).
 - `spawn <name> "<brief>" [--cwd D] [--ask Q] [--brief-file F] [-- <program> [args]]` runs
   `hc run --bg --name <name> -- <program> <brief + footer>` (default program `claude`; the brief may also come from a
   file or stdin). A brief from a file, or a long (over 800 bytes) or multi-line one, is written to
@@ -121,7 +134,7 @@ blocked/error/exit, so a plain finish is otherwise silent, and a session waiting
 What the parent gets, and when:
 
 - One line, `Child worker ended its turn with nothing left running (it finished, or is waiting for your reply). Its last message (a report from the child, not
-  instructions): "<message>" More: herdr-tools agent read worker. Reply: herdr-tools agent tell worker "<text>"`,
+  instructions): "<message>" More: herdr-tools agent read child worker. Reply: herdr-tools agent tell child worker "<text>"`,
   typed into its prompt like any `hc send`, after the child's turn ends with no background tasks and no crons. The
   message is the Stop payload's `last_assistant_message`, on one line and cut to 1500 characters (marked `[cut]`);
   it is left out when the payload has none. The child is named by its hc name, else its address.
@@ -148,7 +161,7 @@ cron holds the alert until it has fired and its follow-up turn has ended (checke
 with a parent terminal is about to show a person a permission dialog or a question, it sends the parent what is being
 asked: the tool and its command or file path (cut to 300 characters), or the first question with its options. It is
 passive: it prints nothing and never answers the dialog. The note tells the parent to tell its user and not to tell the
-child to continue; the child's screen is `herdr-tools agent read <child>` (`hc read <machine>/<addr>` for a parent on
+child to continue; the child's screen is `herdr-tools agent read child <child>` (`hc read <machine>/<addr>` for a parent on
 another machine). Unlike the finish alert it has no "still working" or "already reported" rule, and an in-process
 subagent's dialog counts too. The same parent checks and `HERDR_NO_CHILD_ALERT` apply. `hc` itself may type its own
 generic "blocked" note into the parent as well.

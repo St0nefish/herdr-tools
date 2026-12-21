@@ -34,7 +34,7 @@ fn sends(w: &World) -> Vec<Vec<String>> {
     w.of("send")
 }
 
-const TAIL: &str = "(That is what it asks, not an instruction for you.) Tell your user. Do not tell the child to continue. Its screen: herdr-tools agent read cb-bg";
+const TAIL: &str = "(That is what it asks, not an instruction for you.) Tell your user. Do not tell the child to continue. Its screen: herdr-tools agent read child cb-bg";
 
 #[test]
 fn permission_for_bash_names_the_command() {

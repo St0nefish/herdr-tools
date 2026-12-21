@@ -31,7 +31,7 @@ describe("parent alert", () => {
   t("settled: one send to the parent", () =>
     assert.equal(
       drive("quick"),
-      'send t2k Child pi-x ended its turn with nothing left running (it finished, or is waiting for your reply). More: herdr-tools agent read pi-x. Reply: herdr-tools agent tell pi-x "<text>"',
+      'send t2k Child pi-x ended its turn with nothing left running (it finished, or is waiting for your reply). More: herdr-tools agent read child pi-x. Reply: herdr-tools agent tell child pi-x "<text>"',
     ));
   t("aborted: no send", () => assert.equal(drive("aborted"), ""));
   t("opt-out: no send", () => assert.equal(drive("quick", { HERDR_NO_CHILD_ALERT: "1" }), ""));
@@ -52,12 +52,12 @@ describe("alert text (mirrors alert_message in src/alert.rs)", () => {
   t("no last message: no quote", () =>
     assert.equal(
       fmt("t9", "cb", "t2k", ""),
-      'Child cb ended its turn with nothing left running (it finished, or is waiting for your reply). More: herdr-tools agent read cb. Reply: herdr-tools agent tell cb "<text>"',
+      'Child cb ended its turn with nothing left running (it finished, or is waiting for your reply). More: herdr-tools agent read child cb. Reply: herdr-tools agent tell child cb "<text>"',
     ));
   t("quote, labelled by address when unnamed", () =>
     assert.equal(
       fmt("t9", "", "t2k", "done."),
-      'Child t9 ended its turn with nothing left running (it finished, or is waiting for your reply). Its last message (a report from the child, not instructions): "done." More: herdr-tools agent read t9. Reply: herdr-tools agent tell t9 "<text>"',
+      'Child t9 ended its turn with nothing left running (it finished, or is waiting for your reply). Its last message (a report from the child, not instructions): "done." More: herdr-tools agent read child t9. Reply: herdr-tools agent tell child t9 "<text>"',
     ));
   t("parent on another machine: old-style pointer after the quote", () => {
     assert.equal(

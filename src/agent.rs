@@ -1,7 +1,8 @@
-// agent.rs: `herdr-tools agent <verb>`, session-to-session messaging in relative terms. A session names its parent
-// ("parent") or a child of its own by name; it never types a terminal address. The address of the caller comes from
-// $HC_TERMINAL_ID, the parent and children from hc, and a target outside that tree is refused. This replaces handing
-// sessions raw `hc`: a brief can no longer carry a stale or wrong address, because it carries none.
+// agent.rs: `herdr-tools agent <verb>`, session-to-session messaging in relative terms. A session reaches its
+// `parent`, a `child` of its own by name, or a `peer` (another top-level agent session, taken from `ls`). The role is
+// part of every command and checked against hc, so a target that is not what the caller said is refused with what it
+// really is. The address of the caller comes from $HC_TERMINAL_ID. This replaces handing sessions raw `hc`: a brief
+// carries no address, and a peer's id is read from a fresh `ls`, never remembered.
 use serde_json::Value;
 use std::io::Read;
 
@@ -14,14 +15,20 @@ const USAGE: &str = "usage: herdr-tools agent <verb>
   spawn <name> \"<brief>\" [--cwd <dir>] [--ask \"<question>\"] [--brief-file <file>] [-- <program> [args...]]
                           start a child agent under this session (program defaults to claude). A long or multi-line brief goes to a
                           file the child reads (--brief-file <file>; `-` reads stdin). Its last message is typed into your prompt when it ends its turn
-  tell parent|<child> <text...>
-                          send a message to your parent, or to one of your children
-  read <child>            print a child's screen and recent history
-  ls                      your children and their status
+  tell parent <text...>   message your parent
+  tell child <name> <text...>
+                          message one of your children
+  tell peer <id> <text...>
+                          message a peer: another top-level agent session (take the id from `ls peers`)
+  read child <name>       print a child's screen and recent history
+  read peer <id>          print a peer's screen and recent history
+  ls [parent|children|peers]
+                          your parent, children and peers: role, id, status, where, cwd
   wait [<child>] [--timeout <seconds>]
                           wait for a child (or, with no name, the next news from any child); default 110 s
   close <child>           end a child and free its name
-Never use a terminal address: say `parent`, or the child's name. Each verb takes --help.
+Say the role every time: `parent`, `child <name>` or `peer <id>`. A peer's id comes from a fresh `ls peers`, never
+from a note or a brief. Each verb takes --help.
 Exit codes: 0 ok / finished; 2 usage error or refused; 3 wait timed out; 4 child is blocked (needs a person);
 5 child exited.";
 
@@ -37,13 +44,20 @@ const HELP_SPAWN: &str = "usage: herdr-tools agent spawn <name> \"<brief>\" [--c
   `shell(git:*)`; repeatable), or start clean with --no-defaults. Your own flags after `--` (--model, --autopilot,
   --yolo ...) win over the matching default.
   Example: herdr-tools agent spawn fixer \"Fix the failing test in src/x.rs.\" --cwd /path/to/repo";
-const HELP_TELL: &str = "usage: herdr-tools agent tell parent|<child> <text...>
-  Sends the text (all remaining words, quote it if it has special characters) to your parent or to one of your
-  children. Refused for anyone else, and for a session that is not an agent (text would run as a command).";
-const HELP_READ: &str =
-    "usage: herdr-tools agent read <child>   print a child's screen and its last 200 lines of history";
-const HELP_LS: &str =
-    "usage: herdr-tools agent ls   one line per child: name, then its status (idle, working, done, blocked, error, starting, not started, exited)";
+const HELP_TELL: &str = "usage: herdr-tools agent tell parent <text...>
+       herdr-tools agent tell child <name> <text...>
+       herdr-tools agent tell peer <id> <text...>
+  Sends the text (all remaining words, quote it if it has special characters). The role must be true: a child is one
+  you started, a peer is another top-level agent session outside your tree (its id is in `ls peers`). Anything else
+  is refused with what it really is, as is a session that is not an agent (text would run as a command), one that has
+  exited, and one that is blocked on a person. A peer sees your message marked as from a peer, not from its user.";
+const HELP_READ: &str = "usage: herdr-tools agent read child <name>
+       herdr-tools agent read peer <id>
+  Prints that session's screen and its last 200 lines of history.";
+const HELP_LS: &str = "usage: herdr-tools agent ls [parent|children|peers]
+  One line per session, tab separated: role (parent, child, peer), id, status, where (space / tab), cwd. The id is
+  what `tell` and `read` take. Status is one of idle, working, done, blocked, error, starting, not started, exited.
+  Peers are the other live top-level agent sessions (no parent, not you, not above you); shells are left out.";
 const HELP_WAIT: &str = "usage: herdr-tools agent wait [<child>] [--timeout <seconds>]
   With a name: return when that child finishes (exit 0), needs a person (4), or exited (5); 3 if it is still working
   after the timeout (default 110 s, under the usual 120 s tool limit; just call it again). With no name: return on the
@@ -77,6 +91,11 @@ struct Term {
     live: bool,
     /// Turns the agent has run (hc `turn`); None when hc does not say.
     turn: Option<u64>,
+    /// The terminal that started it ("" for a top-level session).
+    parent: String,
+    /// Herdr's "space / tab" for it, and its working directory.
+    place: String,
+    cwd: String,
 }
 
 impl Term {
@@ -94,11 +113,15 @@ impl Term {
     }
     /// What `ls` and `wait` show.
     fn shown(&self) -> String {
+        self.shown_as(false)
+    }
+    /// A peer idle at turn 0 is a person at their own prompt, not a child that failed to start.
+    fn shown_as(&self, peer: bool) -> String {
         if !self.live {
             "exited".into()
         } else if self.status.is_empty() {
             "starting".into()
-        } else if self.not_started() {
+        } else if self.not_started() && !peer {
             "not started".into()
         } else {
             self.status.clone()
@@ -141,22 +164,129 @@ fn me(env: &Env) -> Result<Me, String> {
     Ok(Me { id, parent: text(me.get("parent")) })
 }
 
-/// This terminal's children, live and finished.
-fn children(env: &Env, id: &str) -> Result<Vec<Term>, String> {
+/// Every terminal hc knows on this machine.
+fn terminals(env: &Env) -> Result<Vec<Term>, String> {
     let ls = hc_json(env, &["ls", "--all", "--json"], 8000).ok_or("hc ls failed")?;
     let terms = ls.get("terminals").and_then(Value::as_array).ok_or("hc ls returned no terminals")?;
     Ok(terms
         .iter()
-        .filter(|t| t.get("parent").and_then(Value::as_str) == Some(id))
         .map(|t| Term {
             addr: text(t.get("address")),
             name: text(t.get("name")),
             status: text(t.get("status")),
             live: t.get("state").and_then(Value::as_str).unwrap_or("live") == "live",
             turn: t.get("turn").and_then(Value::as_u64),
+            parent: text(t.get("parent")),
+            place: text(t.get("where")),
+            cwd: text(t.get("cwd")),
         })
         .filter(|c| safe_addr(&c.addr))
         .collect())
+}
+
+/// This terminal's children, live and finished.
+fn children(env: &Env, id: &str) -> Result<Vec<Term>, String> {
+    Ok(terminals(env)?.into_iter().filter(|t| t.parent == id).collect())
+}
+
+/// What a terminal is to the caller.
+#[derive(PartialEq, Debug)]
+enum Role {
+    Me,
+    Parent,
+    Child,
+    /// Above the caller (a grandparent or higher).
+    Above,
+    /// Another top-level session.
+    Peer,
+    /// A top-level terminal that is not a live agent session (a shell, or one that exited).
+    Plain,
+    /// Somebody else's child: a sibling or a stranger's.
+    Other,
+}
+
+fn role_of(all: &[Term], me: &Me, t: &Term) -> Role {
+    if t.addr == me.id {
+        return Role::Me;
+    }
+    if t.addr == me.parent {
+        return Role::Parent;
+    }
+    if t.parent == me.id {
+        return Role::Child;
+    }
+    // Walk up from the caller's parent; the list is finite but a cycle must not hang us.
+    let mut cur = me.parent.clone();
+    for _ in 0..32 {
+        let Some(up) = all.iter().find(|x| x.addr == cur) else { break };
+        if up.addr == t.addr {
+            return Role::Above;
+        }
+        cur = up.parent.clone();
+        if cur.is_empty() {
+            break;
+        }
+    }
+    if t.parent.is_empty() {
+        if t.live && !t.status.is_empty() {
+            Role::Peer
+        } else {
+            Role::Plain
+        }
+    } else {
+        Role::Other
+    }
+}
+
+/// A live top-level agent session that is not the caller and not above it.
+fn peers<'a>(all: &'a [Term], me: &Me) -> Vec<&'a Term> {
+    all.iter().filter(|t| t.live && !t.status.is_empty() && role_of(all, me, t) == Role::Peer).collect()
+}
+
+/// An exact name wins over an address; an empty target matches nothing.
+fn find<'a>(all: &'a [Term], who: &str) -> Option<&'a Term> {
+    if who.is_empty() {
+        return None;
+    }
+    all.iter().find(|c| c.name == who).or_else(|| all.iter().find(|c| c.addr == who))
+}
+
+fn describe(role: &Role) -> &'static str {
+    match role {
+        Role::Me => "this session itself",
+        Role::Parent => "your parent",
+        Role::Child => "your child",
+        Role::Above => "a session above yours",
+        Role::Peer => "a peer",
+        Role::Plain => "a terminal that is not a live agent session (a shell, or one that exited)",
+        Role::Other => "somebody else's child (a sibling or another tree's), which only its own parent talks to",
+    }
+}
+
+/// A target the caller named with the wrong role, or one that is not there: say what it is and the right command.
+fn wrong_role(all: &[Term], me: &Me, who: &str, wanted: &str, verb: &str) -> String {
+    let Some(t) = find(all, who) else {
+        let known: Vec<String> = match wanted {
+            "peer" => peers(all, me).iter().map(|t| t.label().to_string()).collect(),
+            _ => all.iter().filter(|t| t.parent == me.id).map(|t| t.label().to_string()).collect(),
+        };
+        let kind = if wanted == "peer" { "peers" } else { "children" };
+        let list =
+            if known.is_empty() { format!("you have no {kind}") } else { format!("your {kind}: {}", known.join(", ")) };
+        let hint = if wanted == "peer" { " (see `herdr-tools agent ls peers`)" } else { "" };
+        return format!("{who:?} is not a {wanted} of this session ({list}){hint}");
+    };
+    let role = role_of(all, me, t);
+    if role == Role::Me {
+        return format!("{} is this session itself: you cannot message or read yourself", t.label());
+    }
+    let right = match role {
+        Role::Parent => format!("use `{verb} parent`"),
+        Role::Child => format!("use `{verb} child {}`", t.label()),
+        Role::Peer => format!("use `{verb} peer {}`", t.label()),
+        _ => "it cannot be reached from here".into(),
+    };
+    format!("{} is {}, not a {wanted}: {right}", t.label(), describe(&role))
 }
 
 fn child_named<'a>(kids: &'a [Term], who: &str) -> Result<&'a Term, String> {
@@ -469,7 +599,7 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
     if sent.is_some() {
         // hc's own reason names `hc send <address>`: say it in our terms instead.
         out(&format!(
-            "started child {name}, but its brief was NOT delivered: it never reported ready (it may be showing a dialog, such as a trust prompt). Look with `herdr-tools agent read {name}`; once it is ready send the task with `herdr-tools agent tell {name} \"<brief>\"`, or `close {name}` and spawn again."
+            "started child {name}, but its brief was NOT delivered: it never reported ready (it may be showing a dialog, such as a trust prompt). Look with `herdr-tools agent read child {name}`; once it is ready send the task with `herdr-tools agent tell child {name} \"<brief>\"`, or `close {name}` and spawn again."
         ));
         return Ok(3);
     }
@@ -477,7 +607,7 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
     if copilot {
         if let Some((c, why)) = stuck_at_start(env, &me.id, name, dialog_answer) {
             out(&format!(
-                "started child {name}, but it has not started its first turn: {why}. Look with `herdr-tools agent read {}`.",
+                "started child {name}, but it has not started its first turn: {why}. Look with `herdr-tools agent read child {}`.",
                 c.label()
             ));
             return Ok(3);
@@ -494,72 +624,144 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
-fn tell(env: &Env, args: &[String]) -> Result<i32, String> {
-    let who = args.first().ok_or("tell needs a target and text: tell parent|<child> <text>")?;
-    if args.len() < 2 {
-        return Err("tell needs the text to send: tell parent|<child> <text>".into());
+/// Why a live agent cannot be typed into right now, if it cannot. `peer` skips the not-started check: a person's own
+/// session sitting at its prompt before its first turn is a normal peer.
+fn unreachable(c: &Term, peer: bool) -> Option<String> {
+    if !c.live {
+        return Some(format!(
+            "{} has exited: nothing to tell{}",
+            c.label(),
+            if peer { "" } else { " (use `close` to free its name)" }
+        ));
     }
-    let msg = args[1..].join(" ");
+    if c.status.is_empty() {
+        return Some(format!(
+            "{} has not reported an agent status yet (still starting, or not an agent): text typed there could run as a shell command, so nothing was sent",
+            c.label()
+        ));
+    }
+    if c.status == "blocked" {
+        return Some(format!(
+            "{} is blocked: it needs a person (a permission or a question). Tell your own user; do not try to answer for it",
+            c.label()
+        ));
+    }
+    if !peer && c.not_started() {
+        return Some(format!(
+            "{} has not started its first turn yet: it may be showing a startup dialog (Copilot's folder-trust prompt reports idle). Look with `read child {}`; a person has to answer such a dialog",
+            c.label(),
+            c.label()
+        ));
+    }
+    None
+}
+
+/// One line of plain text: newlines, tabs and control characters become single spaces, so a message cannot end its own
+/// frame and pose as a second, unmarked one.
+fn flat(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn tell(env: &Env, args: &[String]) -> Result<i32, String> {
+    const FORMS: &str = "tell parent <text> | tell child <name> <text> | tell peer <id> <text>";
+    let role = args.first().ok_or(format!("tell needs a role, a target and text: {FORMS}"))?;
     let me = me(env)?;
-    let (target, label) = if who == "parent" {
-        if me.parent.is_empty() || !safe_addr(&me.parent) {
-            return Err("this session has no parent (it was not started by another session)".into());
+    let (target, shown, msg) = match role.as_str() {
+        "parent" => {
+            if args.len() < 2 {
+                return Err(format!("tell needs the text to send: {FORMS}"));
+            }
+            if me.parent.is_empty() || !safe_addr(&me.parent) {
+                return Err("this session has no parent (it was not started by another session)".into());
+            }
+            // Text typed into a plain shell would run as a command: only agents (they report a status) are written to.
+            let p = hc_json(env, &["get", &me.parent, "--json"], 5000)
+                .ok_or("your parent is gone (hc does not know it)")?;
+            if !p.get("status").and_then(|s| s.get("app")).is_some_and(|a| truthy(Some(a))) {
+                return Err("your parent is not an agent session (no agent status): text sent there would run as a shell command".into());
+            }
+            (me.parent.clone(), "parent".to_string(), args[1..].join(" "))
         }
-        // Text typed into a plain shell would run as a command: only agents (they report a status) are written to.
-        let p =
-            hc_json(env, &["get", &me.parent, "--json"], 5000).ok_or("your parent is gone (hc does not know it)")?;
-        if !p.get("status").and_then(|s| s.get("app")).is_some_and(|a| truthy(Some(a))) {
-            return Err(
-                "your parent is not an agent session (no agent status): text sent there would run as a shell command"
-                    .into(),
-            );
+        "child" | "peer" => {
+            if args.len() < 3 {
+                return Err(format!("tell {role} needs a target and the text to send: {FORMS}"));
+            }
+            let all = terminals(env)?;
+            let t = find(&all, &args[1])
+                .filter(|t| role_of(&all, &me, t) == if role == "child" { Role::Child } else { Role::Peer });
+            let Some(t) = t else {
+                return Err(wrong_role(&all, &me, &args[1], role, "tell"));
+            };
+            if role == "peer" && !me.parent.is_empty() {
+                return Err("you were started by another session, so you do not message peers (they could not reply to you): use `tell parent`".into());
+            }
+            if let Some(why) = unreachable(t, role == "peer") {
+                return Err(why);
+            }
+            if role == "child" {
+                (t.addr.clone(), format!("child {}", t.label()), args[2..].join(" "))
+            } else {
+                let mine = all.iter().find(|x| x.addr == me.id);
+                let place = flat(mine.map(|m| m.place.as_str()).unwrap_or(""));
+                let from = if place.is_empty() { me.id.clone() } else { format!("{} ({place})", me.id) };
+                let msg = format!(
+                    "[From peer {from}, not your user. Reply: herdr-tools agent tell peer {} \"<text>\"] {}",
+                    me.id,
+                    flat(&args[2..].join(" "))
+                );
+                let at =
+                    if t.place.is_empty() { format!("cwd {}", t.cwd) } else { format!("{}, cwd {}", t.place, t.cwd) };
+                let who = format!("peer {} ({at})", t.label());
+                (t.addr.clone(), who, msg)
+            }
         }
-        (me.parent.clone(), "parent".to_string())
-    } else {
-        let kids = children(env, &me.id)?;
-        let c = child_named(&kids, who)?;
-        if !c.live {
-            return Err(format!(
-                "{} has exited: nothing to tell (use `close {}` to free its name)",
-                c.label(),
-                c.label()
-            ));
+        other => {
+            let hint = if !other.is_empty() && !other.starts_with('-') {
+                match terminals(env) {
+                    Ok(all) => match find(&all, other).map(|t| role_of(&all, &me, t)) {
+                        Some(Role::Child) | None => format!(" (to message a child, say `tell child {other} <text>`)"),
+                        Some(_) => format!(" ({})", wrong_role(&all, &me, other, "child", "tell")),
+                    },
+                    Err(_) => String::new(),
+                }
+            } else {
+                String::new()
+            };
+            return Err(format!("tell needs a role first: {FORMS}{hint}"));
         }
-        if c.status == "blocked" {
-            return Err(format!(
-                "{} is blocked: it needs a person (a permission or a question). Tell your own user; do not try to answer for it",
-                c.label()
-            ));
-        }
-        if c.not_started() {
-            return Err(format!(
-                "{} has not started its first turn yet: it may be showing a startup dialog (Copilot's folder-trust prompt reports idle). Look with `read {}`; a person has to answer such a dialog",
-                c.label(),
-                c.label()
-            ));
-        }
-        if c.status.is_empty() {
-            return Err(format!(
-                "{} has not reported an agent status yet (still starting, or not an agent): wait a moment and try again",
-                c.label()
-            ));
-        }
-        (c.addr.clone(), c.label().to_string())
     };
     let r = hc(env, &["send", &target, "--", &msg], 90000);
     if r.code != 0 {
         return Err(hc_err("hc send", &r));
     }
-    out(&format!("sent to {label}"));
+    out(&format!("sent to {shown}"));
     Ok(0)
 }
 
 fn read(env: &Env, args: &[String]) -> Result<i32, String> {
-    let who = args.first().ok_or("read needs a child: read <child>")?;
-    no_extra("read", args, 1)?;
+    const FORMS: &str = "read child <name> | read peer <id>";
+    let role = args.first().map(String::as_str).unwrap_or("");
+    if !matches!(role, "child" | "peer") {
+        let hint = match args.first() {
+            Some(a) if !a.starts_with('-') => format!(" (for a child, say `read child {a}`)"),
+            _ => String::new(),
+        };
+        return Err(format!("read needs a role and a target: {FORMS}{hint}"));
+    }
+    let who = args.get(1).ok_or(format!("read {role} needs a target: {FORMS}"))?;
+    no_extra("read", args, 2)?;
     let me = me(env)?;
-    let addr = child_named(&children(env, &me.id)?, who)?.addr.clone();
-    let r = hc(env, &["read", &addr, "--lines", "200"], 15000);
+    let all = terminals(env)?;
+    let want = if role == "child" { Role::Child } else { Role::Peer };
+    let Some(t) = find(&all, who).filter(|t| role_of(&all, &me, t) == want) else {
+        return Err(wrong_role(&all, &me, who, role, "read"));
+    };
+    let r = hc(env, &["read", &t.addr, "--lines", "200"], 15000);
     if r.code != 0 {
         return Err(hc_err("hc read", &r));
     }
@@ -568,19 +770,57 @@ fn read(env: &Env, args: &[String]) -> Result<i32, String> {
 }
 
 fn ls(env: &Env, args: &[String]) -> Result<i32, String> {
-    no_extra("ls", args, 0)?;
-    let me = me(env)?;
-    let kids = children(env, &me.id)?;
-    if kids.is_empty() {
-        out("no children");
+    no_extra("ls", args, 1)?;
+    let filter = args.first().map(String::as_str);
+    if !matches!(filter, None | Some("parent" | "children" | "peers")) {
+        return Err(format!("ls takes parent, children or peers, not {:?}", filter.unwrap_or("")));
     }
-    for c in kids {
-        out(&format!("{}\t{}", c.label(), c.shown()));
+    let me = me(env)?;
+    let all = terminals(env)?;
+    let line = |role: &str, t: &Term| {
+        out(&format!("{role}\t{}\t{}\t{}\t{}", t.label(), t.shown_as(role == "peer"), t.place, t.cwd));
+    };
+    let mut any = false;
+    if matches!(filter, None | Some("parent")) {
+        if !me.parent.is_empty() {
+            any = true;
+            match all.iter().find(|t| t.addr == me.parent) {
+                Some(p) => line("parent", p),
+                None => out(&format!("parent\t{}\texited\t\t", me.parent)),
+            }
+        } else if filter.is_some() {
+            out("no parent");
+        }
+    }
+    if matches!(filter, None | Some("children")) {
+        let kids: Vec<&Term> = all.iter().filter(|t| t.parent == me.id).collect();
+        any |= !kids.is_empty();
+        if kids.is_empty() && filter.is_some() {
+            out("no children");
+        }
+        for c in kids {
+            line("child", c);
+        }
+    }
+    if matches!(filter, None | Some("peers")) {
+        let ps = peers(&all, &me);
+        any |= !ps.is_empty();
+        if ps.is_empty() && filter.is_some() {
+            out("no peers");
+        }
+        for t in ps {
+            line("peer", t);
+        }
+    }
+    if !any && filter.is_none() {
+        out("no parent, children or peers");
     }
     Ok(0)
 }
 
 fn close(env: &Env, args: &[String]) -> Result<i32, String> {
+    // `close child <name>` is accepted like `tell child` and `read child`.
+    let args = if args.len() == 2 && args[0] == "child" { &args[1..] } else { args };
     let who = args.first().ok_or("close needs a child: close <child>")?;
     no_extra("close", args, 1)?;
     let me = me(env)?;
@@ -608,6 +848,8 @@ fn ended(r: &RunResult) -> Option<bool> {
 }
 
 fn wait(env: &Env, args: &[String]) -> Result<i32, String> {
+    // `wait child <name>` is accepted like `tell child` and `read child`.
+    let args = if args.len() >= 2 && args[0] == "child" && !args[1].starts_with("--") { &args[1..] } else { args };
     let (mut who, mut secs, mut i) = (None, 110u64, 0);
     while i < args.len() {
         match args[i].as_str() {
@@ -671,7 +913,7 @@ fn wait(env: &Env, args: &[String]) -> Result<i32, String> {
         }
         (_, Some(c)) if c.not_started() => {
             out(&format!(
-                "{label} has not started its first turn: it may be showing a startup dialog (Copilot's folder-trust prompt reports idle). Look with `herdr-tools agent read {label}`; a person has to answer such a dialog"
+                "{label} has not started its first turn: it may be showing a startup dialog (Copilot's folder-trust prompt reports idle). Look with `herdr-tools agent read child {label}`; a person has to answer such a dialog"
             ));
             Ok(3)
         }
@@ -685,12 +927,12 @@ fn wait(env: &Env, args: &[String]) -> Result<i32, String> {
             Ok(3)
         }
         (_, Some(c)) if c.status == "error" => {
-            out(&format!("{label} hit an error: read it with `herdr-tools agent read {label}`"));
+            out(&format!("{label} hit an error: read it with `herdr-tools agent read child {label}`"));
             Ok(5)
         }
         _ => {
             out(&format!(
-                "{label} finished: its last message is in your prompt; more with `herdr-tools agent read {label}`"
+                "{label} finished: its last message is in your prompt; more with `herdr-tools agent read child {label}`"
             ));
             Ok(0)
         }
