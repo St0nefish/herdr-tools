@@ -2,7 +2,7 @@
 # The local check before a commit: cargo fmt --check, clippy (warnings are errors), cargo test, then whatever of
 # these tools is installed: cargo deny, node (the JS tests of the agents-bg mod and the pi extension, which run inside Herdr and
 # pi; optional), shellcheck (install.sh, test.sh, scripts/, .github/scripts/), actionlint, rumdl, claude plugin validate,
-# herdr-app check on both mods. Always: every manifest names Cargo.toml's version, the Rust version only in
+# herdr-app check on all three mods. Always: every manifest names Cargo.toml's version, the Rust version only in
 # rust-toolchain.toml, every workflow job on an allowed runner (.github/scripts/check-runners.sh). A missing optional tool is
 # reported as SKIPPED. A shipped Herdr mod that changed (check-upstream) is a warning, not a failure.
 # Exit nonzero on any failure.

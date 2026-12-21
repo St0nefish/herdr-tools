@@ -2,9 +2,9 @@
 
 One Rust binary, `herdr-tools` (`src/`): the Claude Code and Copilot CLI hook handlers, the stuck watcher, the
 installer, the doctor, the upstream check and `agent` (spawn/tell/read/ls/wait/close: a session's parent, children and
-peers by role, `tell parent|child <name>|peer <id>`; the `agent` skill in `plugins/herdr/skills/` points sessions at it). Around
+peers by role, `tell parent|child <name>|peer <id>`; the `agent` skill in `plugins/herdr/skills/` and `plugins/herdr-copilot/skills/` points sessions at it). Around
 it: Herdr app mods (JavaScript, `agents-bg/`, `picker-names/`, `sidebar-all/`), the pi extension (TypeScript, `pi/`), and two plugins
-that hold only manifests (plus that one skill file) whose hooks run `herdr-tools` from PATH:
+that hold only manifests (plus the `agent` skill file in each) whose hooks run `herdr-tools` from PATH:
 `herdr` for Claude Code (`plugins/herdr`) and `herdr-copilot` for Copilot CLI (`plugins/herdr-copilot`). Marketplace
 `herdr-tools`, with both manifests: `.claude-plugin/marketplace.json` (Claude) and `.github/plugin/marketplace.json`
 (Copilot).
@@ -47,9 +47,9 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
   major.minor; `check-rust-pin.sh`).
 - `./test.sh` before committing: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`,
   `scripts/set-version.sh --check`, the Rust-pin check, then cargo deny, node (the mod and pi tests only; skipped
-  without node), shellcheck (all repo scripts), actionlint, rumdl, `claude plugin validate .`, `herdr-app check` on both
+  without node), shellcheck (all repo scripts), actionlint, rumdl, `claude plugin validate .`, `herdr-app check` on all three
   mods, and the upstream check (a warning). One suite: `cargo test --test <name>` (`bg_report`, `child_done`, `copilot`,
-  `stuck_watch`, `install`, `doctor`, `manifests`, `self_update`, `installer`, `session_context`); unit tests: `cargo test --bin
+  `stuck_watch`, `install`, `doctor`, `manifests`, `self_update`, `installer`, `session_context`, `agent`, `child_blocked`); unit tests: `cargo test --bin
   herdr-tools`. `installer` runs `install.sh` end to end against fixtures; `install.ps1` has no automated test (no
   PowerShell here): review it by hand for 5.1 and 7.
 - Dependencies: `cargo deny check` and `cargo audit` must pass; keep the list short (`serde_json`, `sha2`, `libc`). No

@@ -14,7 +14,7 @@ subagents, so there is no `bg` inventory to mirror.
   as `herdr-tools hook child-done` (only an agent parent; a parent on another machine gets `Result: hc read <machine>/<t>`
   instead of the `More:`/`Reply:` pointers). `HERDR_NO_CHILD_ALERT=1` silences it. Two cases send nothing, because
   the parent would hear twice or be told something false: the run already reported itself (a bash tool call
-  `hc send <parent address or name> ...` or `herdr-tools agent tell parent ...`), or a child terminal of this pi is still
+  `hc send <parent address or name> ...`; a mid-turn `herdr-tools agent tell parent` does not count), or a child terminal of this pi is still
   `working` or `blocked` (`hc ls --json`; when that child ends and pi settles again, the alert comes then).
 - **Long-run label.** A run that lasts longer than `HERDR_PI_LONG_MIN` minutes (default 10) is mirrored into the `bg` label
   (one task, type `turn`, `since` = when the run began). The `agents-bg` sidebar shows it and

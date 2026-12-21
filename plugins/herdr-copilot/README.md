@@ -41,14 +41,14 @@ work, and write the label from it:
 | `sessionStart` / `sessionEnd` | Start a clean ledger and clear the label (and drop other terminals' ledgers untouched for a week) / remove both |
 
 A finished shell or subagent while the session is idle rewrites the label at once. Shells become tasks of type `shell`
-(id `shell-<N>`, desc from the tool call's description, else `background shell`), subagents type `subagent` with
+(id `shell-<N>`, desc from the tool call's description, else the command with `HERDR_BG_SHOW_COMMAND=1`, else `background shell`, or `detached shell` for a detached one), subagents type `subagent` with
 `agent_type`. A subagent's own turns arrive as `agentStop`/`userPromptSubmitted` with its id as `sessionId`; they are
 ignored. Copilot hooks block the session, so each hook is one `herdr-tools` start (well under 1 ms on Linux), one lock
 and at most one `hc label`; the parent alert (several `hc` calls and an `hc send` that can wait a minute) runs in a detached
 process. Tool hooks are limited to the tools above by a `matcher`.
 
 The parent alert follows the Claude rules (`plugins/herdr/README.md`, "Child completion alert"): only to an agent parent,
-not while a child terminal of ours works, not when this turn already ran `hc send <parent>` or `herdr-tools agent tell parent`, once per turn. The alert quotes
+not while a child terminal of ours works, not when this turn already ran `hc send <parent>` (a mid-turn `herdr-tools agent tell parent` does not count), once per turn. The alert quotes
 the child's last message (up to 1500 characters, then `[cut]`): at `agentStop` the hook stores the payload's
 `transcriptPath` (Copilot's `events.jsonl`) in the ledger, and the detached worker reads the end of that file for the
 last `assistant.message` with `phase: final_answer` (else the last one of any phase). A missing or unreadable file gives
@@ -56,12 +56,16 @@ the alert without a quote.
 
 ## Blocked alert
 
-`herdr-tools hook copilot permissionRequest` and `... preToolUse` (the plugin registers the second only for the
-`ask_user` tool) tell the parent terminal what a person is being asked, like the Claude plugin's `child-blocked` hook: the
-tool and its command or path for a permission request (`toolName`, `toolInput`), or the question and its choices for the
-`ask_user` form (`toolArgs.message`, an `enum` in `toolArgs.requestedSchema`). Both are passive (no output, exit 0), and
-their commands end in `|| true` (`; exit 0` on PowerShell) because Copilot denies a tool call when a `preToolUse` hook
-fails. Seen live with Copilot 1.0.129: a permission prompt reports hc status `blocked` (kind `permission`) and a question
+`herdr-tools hook copilot notification` (a `notification_type` of `permission_prompt`) and `... preToolUse` (the plugin
+registers the second only for the `ask_user` tool) tell the parent terminal what a person is being asked, like the Claude
+plugin's `child-blocked` hook: the notification's `message` (for example `Run command: touch /tmp/x`) for a permission
+prompt, or the question and its choices for the `ask_user` form (`toolArgs.message`, an `enum` in
+`toolArgs.requestedSchema`). Both are passive (no output, exit 0); the `preToolUse` command ends in `|| true` (`; exit 0`
+on PowerShell) because Copilot denies a tool call when a `preToolUse` hook fails. The `permissionRequest` hook is not
+used: Copilot fires it before its rules engine runs, so it also fires for a tool that `--allow-tool` or a session
+approval already allowed, and an alert from it would call the parent for nothing. The `permission_prompt` notification
+comes only when a person is really asked (captured live with Copilot 1.0.129: it follows the `permissionRequest` by a few
+milliseconds for `touch /tmp/x`, and never comes for `sleep 20` under `--allow-tool 'shell(sleep:*)'`). Seen live with Copilot 1.0.129: a permission prompt reports hc status `blocked` (kind `permission`) and a question
 form `blocked` (kind `question`), so hc's own generic note arrives too. Copilot's folder-trust dialog is not like that: it
 reports `idle`, so nothing says the child is stuck on it.
 

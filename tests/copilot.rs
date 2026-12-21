@@ -679,28 +679,51 @@ fn capture_appends_every_payload_owner_only() {
     }
 }
 
-// blocked alert (permissionRequest, and preToolUse for ask_user): what a person is being asked, typed into the parent
+// blocked alert (the permission_prompt notification, and preToolUse for ask_user): what a person is being asked, typed
+// into the parent. permissionRequest fires before Copilot's rules engine, also for pre-allowed tools: never an alert.
 
 fn blocked(c: &Cp, event: &str, payload: Value) {
     c.ev(event, &payload, &[]);
 }
 
+fn prompt(c: &Cp) -> Value {
+    // captured live, Copilot 1.0.129, `touch /tmp/lc-cp-probe` without an allow rule
+    c.main(json!({"message": "Run command: touch /tmp/x", "title": "Permission needed", "hook_event_name": "Notification", "notification_type": "permission_prompt"}))
+}
+
 #[test]
-fn a_permission_request_tells_the_parent_the_tool_and_command() {
+fn a_permission_prompt_tells_the_parent_what_is_asked() {
     let c = Cp::new();
-    blocked(
-        &c,
-        "permissionRequest",
-        c.main(json!({"hookName": "permissionRequest", "toolName": "bash", "toolInput": {"command": "touch /tmp/x"}, "permissionSuggestions": []})),
-    );
+    blocked(&c, "notification", prompt(&c));
     let s = c.sends();
     assert_eq!(s.len(), 1, "{s:?}");
     assert_eq!(s[0][0], "t2k");
     assert!(
-        s[0][1].starts_with("Child cp-child is blocked and needs a person: it asks permission to use bash: touch /tmp/x. (That is what it asks"),
+        s[0][1].starts_with("Child cp-child is blocked and needs a person: it asks permission: Run command: touch /tmp/x. (That is what it asks"),
         "{:?}",
         s[0]
     );
+}
+
+#[test]
+fn a_permission_request_alone_is_no_alert_because_a_rule_may_allow_it() {
+    let c = Cp::new();
+    // captured live: `sleep 20` under --allow-tool 'shell(sleep:*)' raised this, and no notification followed
+    blocked(
+        &c,
+        "permissionRequest",
+        c.main(json!({"hookName": "permissionRequest", "toolName": "bash", "toolInput": {"command": "sleep 20"}, "permissionSuggestions": []})),
+    );
+    assert!(c.sends().is_empty(), "{:?}", c.sends());
+}
+
+#[test]
+fn other_notifications_are_no_blocked_alert() {
+    let c = Cp::new();
+    for ty in ["elicitation_dialog", "agent_idle", "shell_completed", ""] {
+        blocked(&c, "notification", c.main(json!({"message": "Run command: x", "notification_type": ty})));
+    }
+    assert!(c.sends().is_empty(), "{:?}", c.sends());
 }
 
 #[test]
@@ -719,10 +742,10 @@ fn ask_user_tells_the_parent_the_question_and_choices_and_other_tools_are_ignore
 #[test]
 fn the_blocked_hooks_stay_silent_without_a_parent_or_when_opted_out() {
     let c = Cp::new();
-    let p = c.main(json!({"toolName": "bash", "toolInput": {"command": "ls"}}));
-    c.ev("permissionRequest", &p, &[("HERDR_NO_CHILD_ALERT", "1")]);
+    let p = prompt(&c);
+    c.ev("notification", &p, &[("HERDR_NO_CHILD_ALERT", "1")]);
     assert!(c.sends().is_empty());
     c.w.set(json!({"get": {"t9": {"name": "cp-child"}, "*": {}}}));
-    c.ev("permissionRequest", &p, &[]);
+    c.ev("notification", &p, &[]);
     assert!(c.sends().is_empty());
 }

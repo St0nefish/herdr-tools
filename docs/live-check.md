@@ -37,21 +37,31 @@ hc run --bg --no-notify --name lc-parent -- sh /tmp/lc-parent.sh /tmp/lc-parent.
 ```bash
 hc run --bg --no-notify --name lc-cp --parent lc-parent -- env PATH="$TOOLS:$PATH" COPILOT_PLUGIN_DIR_ONLY=true \
   copilot --allow-tool 'shell(sleep:*)' --plugin-dir "$PWD/plugins/herdr-copilot"
-hc keys lc-cp / e n v enter                  # "Hooks" lists 9 events from herdr-copilot
+hc keys lc-cp / e n v enter                  # "Hooks" lists each event in plugins/herdr-copilot/hooks/hooks.json
 hc send lc-cp 'Run `sleep 20` in async (background) mode, then reply "done". Do nothing else.'
 hc get lc-cp --json | jq -r .labels.bg      # one shell task
 ```
 
 About 25 s later the label is gone and `/tmp/lc-parent.log` has exactly one `ended its turn with nothing left running` line
-from `lc-cp`, none earlier. Pick a model your account has (`--model`, or `/model` typed with `hc keys`); a slash command
-sent with `hc send` arrives wrapped in `<hc from=...>` and is not a command.
+from `lc-cp`, none earlier. Pick a model your account has (`--model`, or `/model` typed with `hc keys`): the default
+`gpt-5.4-mini` failed with "Model is not available" on the account used for the last run, whose plan offered only the
+Copilot Fusion model (`--model fusion`). A slash command sent with `hc send` arrives wrapped in `<hc from=...>` and is
+not a command. A fresh folder first asks "Do you trust the files in this folder?": answer it with `hc keys lc-cp enter`
+(choice 1, this session only) before sending a prompt.
 
-Copilot `sessionStart` context (the hook prints `{"additionalContext": ...}`; the shape follows the GitHub docs and has
-not been run live). With the plugin installed (not only `--plugin-dir`), start a session and ask "what is your herdr
-terminal address and which skill do you use to message other sessions?": it must answer `$HC_TERMINAL_ID` and the
-`agent` skill. Repeat after `--resume` (is the hook run and consumed?), and spawn a subagent (`task` tool): the
-subagent's `sessionStart` must print nothing. Check the camelCase `sessionStart` registration really fires
-(`HERDR_COPILOT_CAPTURE=<file>` records each payload).
+Blocked alert. Without `HERDR_COPILOT_CAPTURE` set, in the same `lc-cp` session: ask it to run `sleep 20` as a shell
+command (covered by `--allow-tool 'shell(sleep:*)'`): `/tmp/lc-parent.log` must get no "is blocked" line. Then ask it to
+run `touch /tmp/lc-cp-probe` (no rule covers it): the screen shows "Do you want to run this command?" and the log gets one
+`Child lc-cp is blocked and needs a person: it asks permission: Run command: touch /tmp/lc-cp-probe` line. Approve once
+with `hc keys lc-cp enter` (choice 1), remove `/tmp/lc-cp-probe`. With `HERDR_COPILOT_CAPTURE=<file>` you see why: both
+commands record a `permissionRequest` (it fires before Copilot's rules run), only the second a `notification` of type
+`permission_prompt`, a few milliseconds later.
+
+Copilot `sessionStart` context (the hook prints `{"additionalContext": ...}`). Verified live with Copilot 1.0.129: with
+the plugin loaded, a fresh start and `--resume` both print it, and asking "what is your herdr terminal address and which
+skill do you use to message other sessions?" is answered with `$HC_TERMINAL_ID` and the `agent` skill; a subagent session
+gets no `sessionStart`; the camelCase `sessionStart` registration fires (payload `source` is `new` for a fresh session).
+Repeat this check after a Copilot upgrade (`HERDR_COPILOT_CAPTURE=<file>` records each payload).
 
 ## 4. Claude Code
 
@@ -69,8 +79,9 @@ Compare a Stop payload with `tests/fixtures/claude-code-*-stop-tasks.json` if an
 
 The `SessionStart` hook (`herdr-tools hook session-context`): in that session ask "what is your herdr terminal address
 and which skill do you use to message other sessions?": the model must answer `$HC_TERMINAL_ID` and `herdr:agent`
-without having read anything. Repeat for each start source: a fresh start, `--resume`, `/clear` and after `/compact`
-(the context must be there each time). Outside herdr (no `HC_TERMINAL_ID`) the session must show no extra context.
+without having read anything. Verified live for each start source: a fresh start, `--resume`, `/clear` and after
+`/compact` (the context was there each time), and outside herdr (no `HC_TERMINAL_ID`) the session showed no extra
+context. Repeat all five after a Claude Code upgrade.
 
 ## 5. pi
 
