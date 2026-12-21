@@ -1,7 +1,7 @@
 {
   "name": "herdr-tools",
   "license": "MIT",
-  "version": "0.6.2",
+  "version": "0.6.3",
   "private": true,
   "description": "Herdr tooling (herdr-tools). This file only declares the pi extension for `pi install <clone>`; herdr-tools itself is the Rust binary herdr-tools.",
   "pi": {
