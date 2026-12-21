@@ -4,10 +4,12 @@ herdr-tools follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-
 `dev/tools/merge-train-pattern.md`), copied from `St0nefish/template-pr-manual-release` with its image and crate
 modules removed: the repo ships binaries only, and nothing is published to crates.io.
 
-**This repo is direct-to-master today** (state read 2026-12-18: private, no rulesets, no environments, no Actions
-variables or secrets, squash and rebase merges allowed, auto-merge off, no tags or releases). Adopting the pattern
-**blocks direct pushes to `master`** from step 6 on: every change after that is a PR. Nothing below has been run; each
-step is for the owner to run or authorise, in this order (the KB "Migrating a repo" table, GitHub column).
+**Status (read 2026-12-21): the migration is done.** The repo is private; rulesets `master` (requires `ci-fast` and
+`ci-slow`) and `release-tags` exist, so every change to `master` is a PR; the `release` environment, the `APP_ID`
+variable and the `APP_PRIVATE_KEY` secret exist; only merge commits are allowed, with auto-merge on; releases v0.6.0
+to v0.6.2 exist. The steps below are the record of how it was set up and what to redo if it is lost, in this order
+(the KB "Migrating a repo" table, GitHub column). Text that speaks of the state "before" or "today" describes the
+repo as it was on 2026-12-18 (private, no rulesets, no environments, no variables or secrets, no tags or releases).
 
 All commands assume `gh` logged in as the owner (`St0nefish`) with `repo` and `workflow` scopes.
 
@@ -105,15 +107,16 @@ gh api -X POST "repos/$R/rulesets" --input - <<'EOF'
 EOF
 ```
 
-The `release` environment admits only `v*` tags, so the jobs that attach archives (`binaries`) and attest them
-(`attest`) cannot run from a branch. Without the environment GitHub creates it on first use with no policy (any ref).
+The `release` environment admits only `v*` tags and `master` (the `roll` job holds the App key from this environment
+and runs from `master`), so the jobs that attach archives (`binaries`) and attest them (`attest`) cannot run from a
+feature branch. Without the environment GitHub creates it on first use with no policy (any ref).
 
 ```bash
 gh api -X PUT "repos/$R/environments/release" \
   -F 'deployment_branch_policy[protected_branches]=false' \
   -F 'deployment_branch_policy[custom_branch_policies]=true'
 gh api -X POST "repos/$R/environments/release/deployment-branch-policies" -f name='v*' -f type=tag
-gh api "repos/$R/environments/release/deployment-branch-policies"   # expect one policy: v*, type tag
+gh api "repos/$R/environments/release/deployment-branch-policies"   # the live repo has two: v* (tag) and master (branch)
 ```
 
 UI: Settings → Rules → Rulesets (tag ruleset); Settings → Environments → New environment `release` → Deployment
@@ -180,9 +183,10 @@ Without it a PR merges on `ci-fast` alone and its tree is only tested after the 
 
 ## 7. Only if the repo goes public
 
-- Set the fork-PR approval policy (KB `dev/tools/creating-a-new-repo.md`, playbook §1b) before anything else: a fork
-  PR's `ci-fast` runs on the self-hosted runners (`approval_policy=all_external_contributors`, KB
-  `sysadmin/infrastructure/github-actions-runner.md`).
+- Set the fork-PR approval policy (KB `dev/tools/creating-a-new-repo.md`, playbook §1b) before anything else. `ci-fast`
+  no longer runs a fork's PR on the self-hosted runners (every job checks the head repo is this one); `slow.yml` runs
+  the unit tier for a fork head only once the owner arms it. The policy stays a second guard
+  (`approval_policy=all_external_contributors`, KB `sysadmin/infrastructure/github-actions-runner.md`).
 - Nothing else changes: `release.yml` reads the visibility on each release and starts attesting archives; the
   one-liners and `self-update` then work without a login. Releases made while private have no attestation, so
   `self-update` on a public repo refuses them unless `--skip-attestation` (the next release has one).
@@ -225,11 +229,13 @@ type-check (clippy) and both Linux musl targets link statically with rust-lld. I
 `rust-toolchain.sh`, `ci-tools.sh` (both sets), every lint step, `check-runners.sh` under mawk, the `unit` job's steps
 (all tests pass as root), the musl release builds, the smoke test and `package.sh`.
 
-**UNVERIFIED until GitHub runs it** — everything that needs Actions: the workflows themselves, the self-hosted runners
-picking the jobs up, `actions/cache` saves and restores (and their real sizes and speed from atlas), the cross-run
-artifact lookup (`artifact.sh`), `rust-toolchain.sh` on the macOS and Windows runners, the macOS and Windows builds and
-tests, `slow-trigger.yml`'s `workflow_run` dispatch after `ci-fast`, attestation, the roll PR, and `install.ps1` (not
-run anywhere). Prove it in this order after steps 1–6 (the KB step 10;
+**Since run on GitHub (read 2026-12-21, `gh run list` and `gh release list`):** the workflows, the self-hosted runners
+picking the jobs up, `slow-trigger.yml`'s `workflow_run` dispatch after `ci-fast`, the macOS and Windows builds and
+tests (`build-binaries.yml` `native`), `master.yml`, three `Release` runs (v0.6.0 to v0.6.2, all success) and the App's
+roll PRs (#4, #8, #18). **Still unverified:** attestation (the repo is private, so `attest` is skipped), `install.ps1`
+(not run anywhere), and the cache sizes and speed from atlas. Which of the exercise plan's negative releases (steps 3
+and 4 below) were carried out cannot be told from `gh`, and step 6 as written (the roll commit fails at `check`) was
+not followed: v0.6.1 is a real release with archives. The plan, in order, after steps 1–6 (the KB step 10;
 the template's `scripts/exercise.sh` automates the image-repo version of this and does not apply as is):
 
 1. **Code PR** (e.g. a comment in `src/main.rs`): `ci-fast` green with the `checks` job run; then `ci-slow` pending,

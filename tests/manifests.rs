@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
 
-const COPILOT_EVENTS: [&str; 11] = [
+const COPILOT_EVENTS: [&str; 10] = [
     "sessionStart",
     "sessionEnd",
     "userPromptSubmitted",
@@ -16,7 +16,6 @@ const COPILOT_EVENTS: [&str; 11] = [
     "subagentStart",
     "subagentStop",
     "agentStop",
-    "permissionRequest",
     "preToolUse",
 ];
 

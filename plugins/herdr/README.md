@@ -145,8 +145,8 @@ What the parent gets, and when:
   it is left out when the payload has none. The child is named by its hc name, else its address.
 - Nothing while a child terminal of this session (one it started with `hc run`) is still `working` or `blocked`: its
   end brings another turn end, and the alert comes then. If `hc ls` fails, the alert goes anyway.
-- Nothing when this turn already ran `hc send <parent address or name>` or `herdr-tools agent tell parent` itself:
-  the parent heard from it. A send to another terminal (`t2kx`) does not count; `hc send --wait t2k` does. Read from
+- Nothing when this turn already ran `hc send <parent address or name>` itself: the parent heard from it. A mid-turn
+  `herdr-tools agent tell parent` does not count: the final alert still goes. A send to another terminal (`t2kx`) does not count; `hc send --wait t2k` does. Read from
   the session transcript after the last prompt.
 - At most one alert per prompt (`prompt_id`), so a turn that stops twice does not alert twice.
 - Nothing to a parent that is not an agent (no status: a plain shell would run the line as a command) or whose address

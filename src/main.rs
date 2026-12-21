@@ -28,7 +28,7 @@ const USAGE: &str = "usage: herdr-tools <command>
                                         session-context, which prints the Herdr context inside herdr)
   hook copilot <event>                  Copilot CLI hooks (agentStop, subagentStart, subagentStop, notification,
                                         postToolUse, postToolUseFailure, sessionStart (also prints the Herdr context),
-                                        sessionEnd, userPromptSubmitted)
+                                        sessionEnd, userPromptSubmitted, preToolUse)
   agent spawn|tell|read|ls|wait|close   talk to this session's parent and children by relative name, no terminal addresses
   watch run|once|start|stop|restart|status|config
                                         the stuck-session watcher

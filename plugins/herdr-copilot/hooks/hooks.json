@@ -75,14 +75,6 @@
         "timeoutSec": 5
       }
     ],
-    "permissionRequest": [
-      {
-        "type": "command",
-        "bash": "herdr-tools hook copilot permissionRequest || true",
-        "powershell": "herdr-tools hook copilot permissionRequest; exit 0",
-        "timeoutSec": 5
-      }
-    ],
     "preToolUse": [
       {
         "type": "command",

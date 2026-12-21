@@ -2,7 +2,7 @@
 //  1. When pi has really stopped (agent_settled, not aborted) and this terminal has a parent hc terminal, send the
 //     parent one line, like `herdr-tools hook child-done` does for Claude Code, quoting the run's last assistant
 //     message (alertMessage builds the text and mirrors alert_message in src/alert.rs). Not when the run already
-//     reported to the parent itself (a bash `hc send <parent>` or `herdr-tools agent tell parent`), and not while a child terminal of this one is still
+//     reported to the parent itself (a bash `hc send <parent>`; a mid-turn `herdr-tools agent tell parent` does not count), and not while a child terminal of this one is still
 //     working or blocked: then "nothing left running" would be false, and the parent hears it again later anyway.
 //  2. While one run lasts longer than HERDR_PI_LONG_MIN minutes (default 10), mirror it into the same `bg` hc label
 //     the Claude plugin writes (one task of type "turn"), so the agents-bg sidebar shows it and the stuck watcher
@@ -77,7 +77,7 @@ export default function (pi: ExtensionAPI) {
   let startMs = 0;
   let labelled = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  // Shell commands this run ran that mention `hc send` or `herdr-tools agent tell parent`: the run may have reported
+  // Shell commands this run ran that mention `hc send`: the run may have reported
   // to the parent itself.
   let sends: string[] = [];
   // Text of the most recent assistant message (from agent_end), quoted in the parent alert.

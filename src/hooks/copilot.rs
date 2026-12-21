@@ -380,9 +380,7 @@ fn handle(env: &Env, event: &str, p: &Obj, tid: &str) {
                 }
             }
             "notification" => {
-                let ty = coalesce(&[p.get("notification_type"), p.get("notificationType")])
-                    .map(js_string)
-                    .unwrap_or_default();
+                let ty = notification_type(p);
                 let mid = ty.strip_prefix("shell_").and_then(|r| r.strip_suffix("completed"));
                 if mid.is_some_and(|m| !m.contains(['\n', '\r', '\u{2028}', '\u{2029}'])) {
                     let msg = p.get("message").filter(|v| !v.is_null()).map(js_string).unwrap_or_default();
@@ -571,7 +569,12 @@ pub fn run(env: &Env, event: &str, extra: Option<&str>, read_stdin: impl FnOnce(
         }
     }
     let Some(Value::Object(p)) = payload else { return };
-    if event == "permissionRequest" || event == "preToolUse" {
+    // `permissionRequest` fires before Copilot's rules engine runs (docs.github.com hooks-configuration), so it also
+    // fires for a command `--allow-tool` pre-allows: no alert from it. The `notification` of type `permission_prompt`
+    // is emitted only when a person is really asked (captured live, Copilot 1.0.129: 5 ms after the permissionRequest
+    // of a command that needed approval, absent for a pre-allowed one).
+    let prompt = event == "notification" && notification_type(&p) == "permission_prompt";
+    if prompt || event == "preToolUse" {
         if env.get("HERDR_NO_CHILD_ALERT").is_none() {
             if let Some(ask) = blocked_ask(event, &p) {
                 crate::hooks::claude::send_blocked(env, &tid, &ask);
@@ -582,20 +585,23 @@ pub fn run(env: &Env, event: &str, extra: Option<&str>, read_stdin: impl FnOnce(
     handle(env, event, &p, &tid);
 }
 
-/// What a blocked Copilot child asks a person: a permission request (`permissionRequest`: toolName, toolInput), or the
+/// The `notification_type` of a notification payload (either spelling), empty when absent.
+fn notification_type(p: &Obj) -> String {
+    coalesce(&[p.get("notification_type"), p.get("notificationType")]).map(js_string).unwrap_or_default()
+}
+
+/// What a blocked Copilot child asks a person: a permission prompt (`notification` of type `permission_prompt`: message,
+/// e.g. "Run command: touch /tmp/x"), or the
 /// ask_user question form (`preToolUse` for the ask_user tool: toolArgs.message and a schema whose properties may
 /// carry an `enum` of choices). None for any other tool.
 fn blocked_ask(event: &str, p: &Obj) -> Option<String> {
-    use crate::hooks::claude::{tool_summary, SUMMARY_MAX};
+    use crate::hooks::claude::SUMMARY_MAX;
     let tool = p.get("toolName").and_then(Value::as_str).unwrap_or("");
     match event {
-        "permissionRequest" if !tool.is_empty() => {
-            let ti = p.get("toolInput").cloned().unwrap_or(Value::Null);
-            Some(
-                format!("it asks permission to use {}: {}", clip(tool, 64), tool_summary(&ti))
-                    .trim_end_matches('.')
-                    .to_string(),
-            )
+        "notification" => {
+            let msg = clip(p.get("message").and_then(Value::as_str).unwrap_or(""), SUMMARY_MAX);
+            let msg = msg.trim().trim_end_matches('.');
+            Some(if msg.is_empty() { "it asks permission".into() } else { format!("it asks permission: {msg}") })
         }
         "preToolUse" if tool == "ask_user" => {
             let args = p.get("toolArgs")?;

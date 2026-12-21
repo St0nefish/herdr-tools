@@ -9,7 +9,7 @@ Python, no bash, no jq). The plugins only tell the agent to run it.
 
 | Folder | What it is |
 | ------ | ---------- |
-| `src/` | `herdr-tools`: the hook handlers, the stuck watcher, the installer, the doctor and the upstream check |
+| `src/` | `herdr-tools`: the hook handlers, the stuck watcher, the installer, the doctor, the upstream check, `agent` and `self-update` |
 | `plugins/herdr-copilot/` | Copilot CLI plugin: hooks that run `herdr-tools hook copilot <event>` |
 | `plugins/herdr/` | Claude Code plugin: hooks that run `herdr-tools hook bg-report`, `child-done`, `child-blocked` and `session-context` |
 | `pi/` | Extension for the `pi` coding agent (TypeScript, runs inside pi): the parent alert, and a label for long runs |
@@ -189,12 +189,14 @@ built into the binary and GitHub (for development).
 | `--all-layout` (`layout.clone` + rewrite) | Tested with a stub `herdr-app` and compared with the `jq` patch; not tried against a real `herdr-app` | Not tested | Not tested |
 | Installer, doctor | Verified live: dry run and doctor on a real machine; install, re-run and uninstall with the real `claude`, `copilot`, `pi` and `herdr-app` in a scratch home | Compiled; macOS paths unit-tested on Linux | Test suites pass under Wine; Windows paths and program rules unit-tested |
 | Bootstrap scripts | `install.sh` run against a local release (download, sha256, refusal on mismatch) | `install.sh` not run on a Mac | `install.ps1` not run (written without PowerShell; review only) |
-| Release and CI workflows | Not run on GitHub yet | | |
+| Release and CI workflows | Run on GitHub: `ci-fast`, `ci-slow`, `master.yml`, three releases (v0.6.0 to v0.6.2) and the App's roll PRs. Attestation has not run (the repo is private) | Same runs | Same runs |
 
 "Under Wine" means the whole `cargo test` suite (unit and integration, with stub programs) built for
 `x86_64-pc-windows-gnu` and run with Wine on Linux: real Windows path, process and handle behaviour as far as Wine
-emulates it, but not a real Windows machine, and not the MSVC build that releases ship. All six release targets pass
-`cargo clippy`. Nothing has run on a Mac. If you use macOS or Windows, please run the checklist at the end.
+emulates it. Separately, CI (`build-binaries.yml`, job `native`) runs the whole `cargo test` suite and a `--version`
+smoke test of the built binary on real `macos-latest` and `windows-latest` runners (MSVC builds): the stub-program
+suites, never a real agent, Herdr or `hc`. All six release targets pass `cargo clippy`. No live agent run has been
+done on a Mac. If you use macOS or Windows, please run the checklist at the end.
 
 ## What is on by default
 
@@ -282,8 +284,9 @@ ends; remove one with `hc label <t> bg=`.
   public repos only).
 - Only the owner can cause a release: the `v*` tag ruleset, the `release` environment, the workflow's sender check, and
   release archives that are byte for byte the ones CI built and tested (see "Releasing").
-- Mods are trusted code in Herdr: `agents-bg` runs `hc get`, `picker-names` runs `hc machine ls`; neither reaches the
-  network or reads files outside the app home.
+- Mods are trusted code in Herdr: `agents-bg` runs `hc get`, `picker-names` runs `hc machine ls`, `sidebar-all` runs both
+  `hc machine ls` and `hc get`; none reaches the network or reads files outside the app home (`sidebar-all` also
+  imports `watchFolder`, which was not checked for that).
 
 ## Licence
 
@@ -291,7 +294,7 @@ MIT, see `LICENSE`.
 
 ## Please test on Windows (and macOS)
 
-Nothing here has run on a real Windows machine or a Mac. If you have a few minutes, run these in a Herdr terminal
+No live agent run (real Claude Code, Copilot, pi or Herdr) has been done on Windows or a Mac; only the CI test suites ran there. If you have a few minutes, run these in a Herdr terminal
 (PowerShell on Windows) and send back the output, with your OS, `herdr-tools version`, `hc --version` and the agent's
 version:
 
