@@ -1,6 +1,7 @@
 // herdr-tools: Herdr tooling for coding agents in one program. The Claude Code and Copilot CLI plugins call its `hook`
-// subcommands from PATH; `watch` is the stuck-session watcher; `install`, `doctor` and `check-upstream` set up and
-// check a machine. No runtime (Node, Python, bash, jq) is needed.
+// subcommands from PATH; `agent` talks to a session's parent and children; `watch` is the stuck-session watcher;
+// `install`, `doctor`, `self-update` and `check-upstream` set up, update and check a machine. No runtime (Node, Python,
+// bash, jq) is needed.
 mod agent;
 mod alert;
 mod doctor;
@@ -34,7 +35,8 @@ const USAGE: &str = "usage: herdr-tools <command>
   install [install|uninstall|list] [options]
                                         install the plugins, mods and pi extension (--help for the options)
   uninstall [options], list             the same as install uninstall / install list
-  doctor [--json] [--online]            read-only health check (--online: is a newer release out?)
+  doctor [--json] [--online] [--source <clone>]
+                                        read-only health check (--online: is a newer release out?)
   self-update [--check] [--to <v>] [--dry-run] [--yes] [--and-install]
                                         replace this binary with the latest GitHub release
   check-upstream [--source <clone>]     has a shipped Herdr mod our clones were cut from changed?
