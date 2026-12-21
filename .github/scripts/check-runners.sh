@@ -5,15 +5,6 @@
 #
 #   build-binaries.yml  native    macos-latest, windows-latest (`runs-on: ${{ matrix.os }}`): the macOS and Windows
 #                                 test suites and release builds, which need a real macOS or Windows
-#   release.yml         attest    ubuntu-latest: the jobs that obtain a publish credential (the attestation's OIDC
-#   release.yml         binaries  ubuntu-latest   token; contents: write on the release) stay GitHub-hosted
-#   release.yml         notes     ubuntu-latest   (contents: write on the release, to fill its notes)
-#   release.yml         roll      ubuntu-latest   mints the stonefish-ci App token: its private key works on every
-#                                                 repo the App is installed on, so it never reaches the shared
-#                                                 self-hosted runners
-#
-# auto-merge.yml also mints that token, but runs self-hosted by the owner's decision (a private repo, so hosted
-# minutes are paid); it runs only for the owner's same-repo PRs.
 #
 # A hosted label (ubuntu-*, macos-*, windows-*) anywhere else in a workflow, outside comments, fails too, so one
 # cannot be smuggled in through a matrix, an env var or an input. Usage: check-runners.sh [workflow dir]
@@ -27,7 +18,6 @@ for f in "$dir"/*.yml "$dir"/*.yaml; do
   awk -v file="$(basename "$f")" '
     function allowed(job, label) {
       if (file == "build-binaries.yml" && job == "native") return label == "macos-latest" || label == "windows-latest"
-      if (file == "release.yml" && (job == "attest" || job == "binaries" || job == "notes" || job == "roll")) return label == "ubuntu-latest"
       return 0
     }
     function fail(msg, ln) { printf "::error file=.github/workflows/%s,line=%d::%s\n", file, ln ? ln : NR, msg; bad = 1 }
