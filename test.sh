@@ -32,7 +32,7 @@ fi
 
 if have node; then
   echo "== node --test (agents-bg mod, pi extension)"
-  node --test tests/agents-bg.test.mjs tests/sidebar-all.test.mjs tests/pi-herdr-tools.test.mjs || fail "node tests"
+  node --test tests/agents-bg.test.mjs tests/sidebar-all.test.mjs tests/new-menu-keys.test.mjs tests/pi-herdr-tools.test.mjs || fail "node tests"
 else
   skip "JS tests of the agents-bg mod and the pi extension (node is not installed; they are optional)"
 fi
@@ -81,7 +81,7 @@ fi
 
 if have herdr-app; then
   echo "== herdr-app check (all mods)"
-  for m in agents-bg/mods/agents-bg picker-names/mods/picker-names sidebar-all/mods/sidebar-all; do
+  for m in agents-bg/mods/agents-bg picker-names/mods/picker-names new-menu-keys/mods/new-menu-keys sidebar-all/mods/sidebar-all; do
     herdr-app check "$m" || fail "herdr-app check $m"
   done
 else

@@ -1,0 +1,11 @@
+{
+  "shipped": "new-menu",
+  "file": "main.js",
+  "clone": "new-menu-keys/mods/new-menu-keys/main.js",
+  "herdr_app": "0.1.21",
+  "installed_hash": "bdc50360e8144379",
+  "assets": [
+    "mods/workspace-chrome/branch.svg",
+    "icons/shell.svg"
+  ]
+}

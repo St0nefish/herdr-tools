@@ -291,7 +291,7 @@ impl World {
     /// The shipped-mod bases the upstream check wants to see (a copy of each upstream/ base and its assets).
     pub fn shipped_mods(&self) {
         let app = &self.dirs["app"];
-        for f in ["agents-bg", "picker-names", "sidebar-all"] {
+        for f in ["agents-bg", "new-menu-keys", "picker-names", "sidebar-all"] {
             let o: Value =
                 serde_json::from_str(&fs::read_to_string(repo(&format!("{f}/upstream/origin.json"))).unwrap()).unwrap();
             // The top-level entry and every `also` entry: a shipped file whose base is <folder>/<base>.

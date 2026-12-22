@@ -334,7 +334,15 @@ pub fn run_doctor(ctx: &Ctx) -> Vec<Check> {
     // Mods, layouts, keys.
     match &app {
         None => {
-            for id in ["mod-agents-bg", "mod-sidebar-all", "mod-picker-names", "layout", "layout-all", "keys"] {
+            for id in [
+                "mod-agents-bg",
+                "mod-sidebar-all",
+                "mod-picker-names",
+                "mod-new-menu-keys",
+                "layout",
+                "layout-all",
+                "keys",
+            ] {
                 add(id, "skip", "Herdr app home not found".into(), "");
             }
         }
