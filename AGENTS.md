@@ -3,7 +3,7 @@
 One Rust binary, `herdr-tools` (`src/`): the Claude Code and Copilot CLI hook handlers, the stuck watcher, the
 installer, the doctor, the upstream check and `agent` (spawn/tell/read/ls/wait/close: a session's parent, children and
 peers by role, `tell parent|child <name>|peer <id>`; the `agent` skill in `plugins/herdr/skills/` and `plugins/herdr-copilot/skills/` points sessions at it). Around
-it: Herdr app mods (JavaScript, `agents-bg/`, `picker-names/`, `sidebar-all/`), the pi extension (TypeScript, `pi/`), and two plugins
+it: Herdr app mods (JavaScript, `agents-bg/`, `picker-names/`, `new-menu-keys/`, `sidebar-all/`), the pi extension (TypeScript, `pi/`), and two plugins
 that hold only manifests (plus the `agent` skill file in each) whose hooks run `herdr-tools` from PATH:
 `herdr` for Claude Code (`plugins/herdr`) and `herdr-copilot` for Copilot CLI (`plugins/herdr-copilot`). Marketplace
 `herdr-tools`, with both manifests: `.claude-plugin/marketplace.json` (Claude) and `.github/plugin/marketplace.json`
@@ -47,7 +47,7 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
   major.minor; `check-rust-pin.sh`).
 - `./test.sh` before committing: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`,
   `scripts/set-version.sh --check`, the Rust-pin check, then cargo deny, node (the mod and pi tests only; skipped
-  without node), shellcheck (all repo scripts), actionlint, rumdl, `claude plugin validate .`, `herdr-app check` on all three
+  without node), shellcheck (all repo scripts), actionlint, rumdl, `claude plugin validate .`, `herdr-app check` on all four
   mods, and the upstream check (a warning). One suite: `cargo test --test <name>` (`agent`, `bg_report`, `child_blocked`,
   `child_done`, `copilot`, `doctor`, `install`, `installer`, `manifests`, `self_update`, `session_context`,
   `stuck_watch`); unit tests: `cargo test --bin

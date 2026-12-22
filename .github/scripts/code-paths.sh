@@ -6,7 +6,7 @@
 #
 # Code paths — anything compiled into, tested against, or building the binary:
 #   src/**  tests/**  examples/**  build.rs  Cargo.toml  Cargo.lock  rust-toolchain.toml
-#   deny.toml  rustfmt.toml  the files build.rs embeds (agents-bg/**, picker-names/**, sidebar-all/**, pi/**)
+#   deny.toml  rustfmt.toml  the files build.rs embeds (agents-bg/**, picker-names/**, new-menu-keys/**, sidebar-all/**, pi/**)
 #   plugins/**  .claude-plugin/**  .github/plugin/**  package.json (tests/manifests.rs reads them)
 #   install.sh  install.ps1  scripts/**  test.sh  .github/workflows/**  .github/scripts/**  .github/actions/**
 # Markdown never counts, except under plugins/ (tests/manifests.rs lists the plugin files).
@@ -24,7 +24,7 @@ shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners 
 from=${1:?usage: code-paths.sh <from> <to>}
 to=${2:?usage: code-paths.sh <from> <to>}
 
-code_re='^(src/|tests/|examples/|agents-bg/|picker-names/|sidebar-all/|pi/|plugins/|scripts/|\.claude-plugin/|\.github/plugin/|\.github/workflows/|\.github/scripts/|\.github/actions/)|^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|build\.rs|deny\.toml|rustfmt\.toml|package\.json|install\.sh|install\.ps1|test\.sh)$'
+code_re='^(src/|tests/|examples/|agents-bg/|picker-names/|new-menu-keys/|sidebar-all/|pi/|plugins/|scripts/|\.claude-plugin/|\.github/plugin/|\.github/workflows/|\.github/scripts/|\.github/actions/)|^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|build\.rs|deny\.toml|rustfmt\.toml|package\.json|install\.sh|install\.ps1|test\.sh)$'
 
 show() { git show "${1}:${2}" 2>/dev/null || true; }
 

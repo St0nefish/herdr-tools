@@ -16,6 +16,7 @@ Python, no bash, no jq). The plugins only tell the agent to run it.
 | `agents-bg/` | Herdr mod (JavaScript, runs inside Herdr): the Agents sidebar plus background work under each agent |
 | `sidebar-all/` | Herdr mod (opt-in layout): one sidebar block with machines, spaces under them and agents under their space; an alternative to `agents-bg`'s split sidebar |
 | `picker-names/` | Herdr mod: the ctrl-p "go to a tab" popup, with rows named like the tab bar |
+| `new-menu-keys/` | Herdr mod: the + menu with arrow-key selection; bind a key to it yourself (`new-menu-keys/RECIPE.md`) |
 
 The mods, the pi extension and the pi skill are built into the binary, so `herdr-tools install` can put them in place without a clone.
 
@@ -156,7 +157,7 @@ Details: `pi/README.md`.
 
 ### The sidebar and the picker
 
-The installer copies `agents-bg` (and `picker-names`) into your Herdr app home and runs `herdr-app check` on them. It
+The installer copies `agents-bg` (and `picker-names` and `new-menu-keys`) into your Herdr app home and runs `herdr-app check` on them. It
 does not change your layout: to see the sidebar, clone your layout and point its Agents block at `agents-bg`
 (`agents-bg/README.md`). `--clone-layout <your layout> --yes` does that for you (it makes `<layout>-bg`), but note that Herdr
 switches to the new layout when it clones one (not tested live here).
@@ -239,7 +240,7 @@ its copy, and stops the watcher if it started it. Then delete the binary itself 
 `%LOCALAPPDATA%\herdr-tools\bin`, or `cargo uninstall herdr-tools`) and, on Windows, its Path entry if you added one.
 
 By hand: `claude plugin uninstall herdr@herdr-tools --scope user`, `copilot plugin uninstall herdr-copilot@herdr-tools`,
-`herdr-tools watch stop`, then delete `<Herdr app home>/mods/agents-bg`, `sidebar-all` and `picker-names` and the herdr-tools data, state
+`herdr-tools watch stop`, then delete `<Herdr app home>/mods/agents-bg`, `sidebar-all`, `picker-names` and `new-menu-keys` and the herdr-tools data, state
 and config folders. Point your layout's Agents block back at the shipped mod (or switch back to your own layout and
 delete the clone). Labels already written (`bg`, `stuck`, `herdr.nopoke`) stay on live terminals until the session
 ends; remove one with `hc label <t> bg=`.

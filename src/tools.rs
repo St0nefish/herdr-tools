@@ -345,7 +345,7 @@ pub struct Component {
     pub what: &'static str,
 }
 
-pub const COMPONENTS: [Component; 8] = [
+pub const COMPONENTS: [Component; 9] = [
     Component { id: "claude-plugin", tool: "claude", deflt: true, what: "Claude Code plugin herdr@herdr-tools" },
     Component {
         id: "copilot-plugin",
@@ -366,6 +366,12 @@ pub const COMPONENTS: [Component; 8] = [
         deflt: true,
         what: "Herdr mod picker-names (ctrl-p) and its key",
     },
+    Component {
+        id: "mod-new-menu-keys",
+        tool: "herdr-app",
+        deflt: true,
+        what: "Herdr mod new-menu-keys (+ menu with arrow keys)",
+    },
     Component { id: "pi-extension", tool: "pi", deflt: true, what: "pi extension herdr-tools.ts" },
     Component { id: "pi-skill", tool: "pi", deflt: true, what: "pi skill agent (herdr-tools agent)" },
     Component { id: "watcher", tool: "hc", deflt: false, what: "stuck-session watcher (hidden hc terminal)" },
@@ -382,7 +388,7 @@ pub struct ModDef {
     pub keys: Option<&'static str>,
 }
 
-pub const MODS: [ModDef; 3] = [
+pub const MODS: [ModDef; 4] = [
     ModDef { id: "mod-agents-bg", name: "agents-bg", src: "agents-bg/mods/agents-bg", keys: None },
     ModDef { id: "mod-sidebar-all", name: "sidebar-all", src: "sidebar-all/mods/sidebar-all", keys: None },
     ModDef {
@@ -391,6 +397,7 @@ pub const MODS: [ModDef; 3] = [
         src: "picker-names/mods/picker-names",
         keys: Some("picker-names/keys.json"),
     },
+    ModDef { id: "mod-new-menu-keys", name: "new-menu-keys", src: "new-menu-keys/mods/new-menu-keys", keys: None },
 ];
 
 pub fn mod_def(id: &str) -> Option<&'static ModDef> {
@@ -477,7 +484,7 @@ mod tests {
         assert!(t.contains_key("main.js") && t.contains_key("mod.json"));
         assert!(t.keys().all(|k| !is_generated(k)));
         assert!(s.file("pi/herdr-tools.ts").unwrap().windows(PICKER_MARK.len()).any(|w| w == PICKER_MARK.as_bytes()));
-        assert_eq!(s.upstream_folders(), ["agents-bg", "picker-names", "sidebar-all"]);
+        assert_eq!(s.upstream_folders(), ["agents-bg", "new-menu-keys", "picker-names", "sidebar-all"]);
         assert!(s.tree("sidebar-all/mods/sidebar-all").unwrap().contains_key("main.js"));
         assert!(s.file("sidebar-all/upstream/spaces.js").is_some());
         assert!(s.file("picker-names/keys.json").is_some());

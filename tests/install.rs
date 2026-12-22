@@ -123,6 +123,7 @@ fn default_selection_never_includes_the_watcher_only_watcher_does() {
             ("mod-agents-bg", true),
             ("mod-sidebar-all", true),
             ("mod-picker-names", true),
+            ("mod-new-menu-keys", true),
             ("pi-extension", true),
             ("pi-skill", true),
             ("watcher", false)
@@ -185,6 +186,7 @@ fn full_install_then_a_second_run_is_up_to_date_and_calls_nothing() {
         ("agents-bg/mods/agents-bg", "agents-bg"),
         ("sidebar-all/mods/sidebar-all", "sidebar-all"),
         ("picker-names/mods/picker-names", "picker-names"),
+        ("new-menu-keys/mods/new-menu-keys", "new-menu-keys"),
     ] {
         assert_eq!(tree(&mod_dir(&w, name)), tree(&repo(src)));
         assert!(record(&w)["components"][format!("mod-{name}")]["files"]["main.js"].is_string());
