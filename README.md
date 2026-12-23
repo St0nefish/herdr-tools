@@ -256,17 +256,39 @@ ends; remove one with `hc label <t> bg=`.
 ## Security model
 
 - Anyone who can run `hc` as you (any of your terminals, agents, mods, or a connected machine's core) can already type
-  into any of your terminals. herdr-tools adds no new reach: it only writes labels on its own terminal and sends to its
-  parent, or (watcher) to terminals whose labels show long-running work.
+  into any of your terminals and read their screens. herdr-tools adds no reach beyond that, but it makes some of it a
+  documented tool for your agents: the hooks write labels on their own terminal and send to its parent, the watcher
+  sends to terminals whose labels show long-running work, and `herdr-tools agent` lets a session message and read its
+  parent and its own children.
+- **Peers:** `agent tell peer` and `agent read peer` let any top-level agent session in the same Herdr message, and read
+  the screen and last 200 lines of, every other top-level agent session there (not shells, not other sessions'
+  children; a spawned child cannot message peers). So a session that a prompt injection has taken over can pass that
+  text on to your other sessions, and can read what they show (code, command output, anything on their screens). The
+  receiver sees the message framed as `[From peer <id> (<where>), not your user. ...]` and the `agent` skill tells agents
+  to weigh such a message, not obey it; that framing is a hint to the model, not a barrier. Do not run sessions with
+  different trust levels (untrusted repositories, sensitive work) as top-level sessions in the same Herdr if that
+  matters to you.
 - No shell anywhere: every program runs from an argument list, so quotes, `%`, `^` or `$` in a value reach `hc` as
   written. On Windows a `.cmd`/`.bat` shim (an npm-installed CLI) is run through `cmd /c` only after its arguments pass
   a strict character check; anything else is refused. Terminal ids are checked against the address charset before any
   `hc` call.
-- Text typed into another session is cut to a plain character set; names and addresses to their hc charsets. Task
-  descriptions in watcher prompts keep words, so a prompt-injected child can put about 160 characters of its own words
+- Text typed into another session cannot act as keystrokes: every `agent tell` (parent, child and peer) and the
+  child-blocked alert go out as one line with every control character (ESC, CR, LF, tab, Ctrl-C and other C0, DEL, C1)
+  turned into a space, so a sender cannot submit early, cancel, or drive a dialog in the receiver. Other text, Unicode
+  included, passes as written; a `tell` over 8000 characters is refused. A blocked child's command or question is cut
+  to 300 characters and put in quotes marked as the child's untrusted text. Watcher prompts are cut to a plain
+  character set, names and addresses to their hc charsets. Task descriptions in watcher prompts keep words, so a prompt-injected child can put about 160 characters of its own words
   in front of its parent via the escalation message. It could send the parent anything with `hc send` anyway; parents
   should treat `<hc from=...>` text as a child's report, not instructions (hc's own guidance).
 - Nothing is typed into a terminal without an agent status (a plain shell would run it), nor into a blocked one.
+- `agent spawn` never starts an allow-everything child on an agent's say-so: `--approve all` (Copilot's Allow All), and
+  `--yolo`, `--allow-all`, `--allow-all-tools`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`
+  or `--permission-mode bypassPermissions` after `--`, are refused unless `HERDR_AGENT_ALLOW_ALL=1` is set in the
+  environment `herdr-tools` runs in (set it where you start Herdr or the session). By default a `copilot` child starts in
+  autopilot with Copilot's Assisted Permissions (its judge approves what it finds safe and asks about the rest), and a
+  `claude` child with its usual permission prompts. This is a check of known flags, not a sandbox: `--allow <rule>`
+  rules and other settings pass, and an agent that can run any shell command can start a program itself (or set the
+  variable on its own command line, where your own permission prompt for that command shows it).
 - The watcher's settings file is parsed as `KEY=VALUE`, never run; `HERDR_STUCK_NOTIFY_CMD` names a program it runs.
 - The installer writes only to the targets it lists in its plan, changes agent settings only through the agents' own
   plugin CLIs, and records what it did so uninstall removes only that. Uninstall does not trust the record's paths:
@@ -275,9 +297,11 @@ ends; remove one with `hc label <t> bg=`.
 - Release archives come with a `SHA256SUMS` that the installers and `self-update` check; it sits next to the archives,
   so on its own it protects against a broken download, not a compromised release. Releases of the public repo also
   carry GitHub build provenance (made by the release workflow, signed through Sigstore): `self-update` checks it when
-  `gh` is logged in, and by hand `gh attestation verify herdr-tools-<version>-<target>.tar.gz --repo St0nefish/herdr-tools`
-  proves the archive came from this repo's release workflow. Private releases have none (GitHub's Free plan attests
-  public repos only).
+  `gh` is installed and logged in, pinned to the release workflow (`--signer-workflow
+  St0nefish/herdr-tools/.github/workflows/release.yml`), and prints a `WARNING: provenance not checked (<why>)` line when
+  it could not. By hand: `gh attestation verify herdr-tools-<version>-<target>.tar.gz --repo St0nefish/herdr-tools
+  --signer-workflow St0nefish/herdr-tools/.github/workflows/release.yml`. Private releases have none (GitHub's Free
+  plan attests public repos only).
 - Only the owner can cause a release: the `v*` tag ruleset, the `release` environment, the workflow's sender check, and
   release archives that are byte for byte the ones CI built and tested (see "Releasing").
 - Mods are trusted code in Herdr: `agents-bg` runs `hc get`, `picker-names` runs `hc machine ls`, `sidebar-all` runs both

@@ -165,6 +165,25 @@ pub fn clip(s: &str, n: usize) -> String {
     out.chars().take(n).collect()
 }
 
+/// Text typed into another session's prompt (`agent tell` to any role, blocked-child alerts): one line of plain text,
+/// at most `n` characters. Every control character (C0 including ESC, CR, LF and Ctrl-C, DEL, C1) and every run of
+/// whitespace becomes one space, so the text can neither act as a keystroke in the target's TUI (submit early, cancel,
+/// end a bracketed paste) nor end its own frame and pose as a second, unmarked message. Letters, digits, punctuation
+/// and other Unicode pass unchanged.
+pub fn flat(s: &str, n: usize) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(n)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
 /// A terminal address (t7, a name, machine/t7, 10.0.0.5/t7) that cannot be read as an option.
 pub fn safe_addr(s: &str) -> bool {
     let b = s.as_bytes();
@@ -279,6 +298,16 @@ mod tests {
         assert_eq!(clip("a\u{1b}[31mb\u{7}c", 120), "a [31mb c");
         assert_eq!(clip(&"d".repeat(300), 120).chars().count(), 120);
         assert_eq!(clip("x\u{85}\u{9f}y", 9), "x y");
+    }
+
+    #[test]
+    fn flat_leaves_one_line_of_plain_text() {
+        // ESC, CR, LF, tab, Ctrl-C, DEL and C1 (CSI) cannot reach a terminal as keys; text and Unicode stay.
+        assert_eq!(flat("a\u{1b}[201~b\r\nc\td\u{3}e\u{7f}f\u{9b}g", 100), "a [201~b c d e f g");
+        assert_eq!(flat("  Grüße, 日本 — ok?  ", 100), "Grüße, 日本 — ok?");
+        assert_eq!(flat("line one\n\nline two\u{2028}three", 100), "line one line two three");
+        assert_eq!(flat(&"é".repeat(50), 10), "é".repeat(10));
+        assert_eq!(flat("ab cd", 3), "ab");
     }
 
     #[test]

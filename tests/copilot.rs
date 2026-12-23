@@ -699,7 +699,7 @@ fn a_permission_prompt_tells_the_parent_what_is_asked() {
     assert_eq!(s.len(), 1, "{s:?}");
     assert_eq!(s[0][0], "t2k");
     assert!(
-        s[0][1].starts_with("Child cp-child is blocked and needs a person: it asks permission: Run command: touch /tmp/x. (That is what it asks"),
+        s[0][1].starts_with("Child cp-child is blocked and needs a person: it asks permission: \"Run command: touch /tmp/x\". (The quoted text is the child's"),
         "{:?}",
         s[0]
     );
@@ -736,7 +736,7 @@ fn ask_user_tells_the_parent_the_question_and_choices_and_other_tools_are_ignore
     blocked(&c, "preToolUse", c.main(json!({"toolName": "report_progress", "toolArgs": {"message": "50% done"}})));
     let s = c.sends();
     assert_eq!(s.len(), 1, "{s:?}");
-    assert!(s[0][1].contains("it asks: \"Which 'color'?\" Options: Red | Blue. (That is"), "{:?}", s[0]);
+    assert!(s[0][1].contains("it asks: \"Which 'color'?\" Options: Red | Blue. (The quoted"), "{:?}", s[0]);
 }
 
 #[test]

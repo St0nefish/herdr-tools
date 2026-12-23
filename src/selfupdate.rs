@@ -2,13 +2,14 @@
 // `doctor --online`. No HTTP client in the binary: downloads go through programs found on PATH, run from argument
 // vectors with timeouts (proc), in this order:
 //   HERDR_TOOLS_BASE_URL   a mirror or test folder: <base>/latest holds the tag, <base>/download/<tag>/<file> the files
-//   gh                   when it is logged in: `gh release view/download` (works while the repo is private)
-//   curl + a token       GH_TOKEN or GITHUB_TOKEN, through the REST API (private repo); the token goes to curl on
-//                        stdin (`--config -`), never in its arguments
-//   curl                 anonymous, the public release (once the repo or its releases are public)
+//   gh                   when it is logged in: `gh release view/download` (also reads a private fork or mirror)
+//   curl + a token       GH_TOKEN or GITHUB_TOKEN, through the REST API (a private fork or mirror); the token goes to
+//                        curl on stdin (`--config -`), never in its arguments
+//   curl                 anonymous, the public release (no login needed)
 // curl ships with macOS, every Linux this targets, and Windows 10 1803+ (curl.exe), as does tar (bsdtar on Windows,
 // which also reads .zip). Every archive is checked against the release's SHA256SUMS; when the repo is public and gh is
-// logged in, also against GitHub's build provenance (`gh attestation verify`). The new binary must run and report
+// logged in, also against GitHub's build provenance (`gh attestation verify`, signed by the repo's release workflow);
+// a check that could not run is said in the output, never skipped silently. The new binary must run and report
 // the expected version before it replaces this one.
 //
 // Replacing a running program: Unix writes a temporary file in the same folder and renames it over (the running
@@ -36,10 +37,10 @@ pub const USAGE: &str = "usage: herdr-tools self-update [--check] [--to <version
   --dry-run           say what would happen; download and replace nothing
   --yes               do not ask (without it a terminal gets a y/N prompt; no terminal: plan only)
   --and-install       afterwards run the new binary's `install --update` (adding --yes if given here)
-  --skip-attestation  do not require GitHub's build provenance (checked with gh when the repo is public)
-Downloads, first that applies: HERDR_TOOLS_BASE_URL (a mirror); gh, when logged in (a private repo); GH_TOKEN or
-GITHUB_TOKEN with curl (a private repo); curl, anonymous (once the repo or its releases are public). Every archive is
-checked against the release's SHA256SUMS. HERDR_TOOLS_REPO names another owner/repo.
+  --skip-attestation  do not require GitHub's build provenance (checked with gh, when it is installed and logged in)
+Downloads, first that applies: HERDR_TOOLS_BASE_URL (a mirror); gh, when logged in; GH_TOKEN or GITHUB_TOKEN with
+curl (for a private fork or mirror); curl, anonymous (the public releases, no login needed). Every archive is checked
+against the release's SHA256SUMS. HERDR_TOOLS_REPO names another owner/repo.
 Exit codes: 0 updated or nothing to do; 1 an error (nothing replaced); 2 usage; 10 (--check) a newer release exists.";
 
 const CURL_MS: u64 = 300_000;
@@ -159,10 +160,10 @@ struct Net<'a> {
     via: Via,
 }
 
-/// A program: the HERDR_TOOLS_<NAME> override when set; on Windows, curl and tar from System32 first (a Git for Windows
-/// tar on PATH cannot read .zip); else PATH.
+/// A program: the HERDR_TOOLS_<NAME> override when set (a test seam: debug builds only); on Windows, curl and tar from
+/// System32 first (a Git for Windows tar on PATH cannot read .zip); else PATH.
 fn tool(env: &Env, var: &str, name: &str) -> Option<String> {
-    if let Some(p) = env.get(var).filter(|p| !p.is_empty()) {
+    if let Some(p) = env.test_seam(var) {
         return Some(p.to_string());
     }
     if cfg!(windows) && (name == "curl" || name == "tar") {
@@ -258,8 +259,8 @@ impl<'a> Net<'a> {
     fn not_found(&self, what: &str) -> String {
         let hint = match &self.via {
             Via::Api { token: None, .. } => format!(
-                ". If {repo} is private: log in to gh (`gh auth login`) or set GH_TOKEN to a token that can read it, \
-                 then re-run; once the repo or its releases are public this works without either",
+                ". Check that the release exists on github.com/{repo}/releases. For a private fork or mirror, log in \
+                 to gh (`gh auth login`) or set GH_TOKEN to a token that can read it, then re-run",
                 repo = self.repo
             ),
             _ => String::new(),
@@ -404,14 +405,16 @@ impl<'a> Net<'a> {
         Ok(dest)
     }
 
-    /// When the repo is public and gh is logged in: `gh attestation verify`. Ok(None) = not checked, and why.
+    /// When the repo is public and gh is logged in: `gh attestation verify`, pinned to the repo's release workflow
+    /// (the one that attests the archives), so an attestation made by any other workflow of the repo is refused.
+    /// Ok(None) = verified; Ok(Some(why)) = not checked, and why.
     fn attest(&self, archive: &Path) -> Result<Option<String>, String> {
         let gh = match &self.via {
             Via::Base(_) => return Ok(Some("HERDR_TOOLS_BASE_URL is set".into())),
             Via::Gh(g) => g.clone(),
             Via::Api { .. } => match tool(self.env, "HERDR_TOOLS_GH", "gh").filter(|g| gh_logged_in(g)) {
                 Some(g) => g,
-                None => return Ok(Some("needs gh, logged in".into())),
+                None => return Ok(Some("it needs gh, installed and logged in (`gh auth login`)".into())),
             },
         };
         let r = run(
@@ -430,7 +433,15 @@ impl<'a> Net<'a> {
         }
         let r = run(
             &gh,
-            &["attestation".into(), "verify".into(), archive.display().to_string(), "--repo".into(), self.repo.clone()],
+            &[
+                "attestation".into(),
+                "verify".into(),
+                archive.display().to_string(),
+                "--repo".into(),
+                self.repo.clone(),
+                "--signer-workflow".into(),
+                signer_workflow(&self.repo),
+            ],
             false,
             120_000,
             &[],
@@ -444,6 +455,12 @@ impl<'a> Net<'a> {
         }
         Ok(None)
     }
+}
+
+/// The workflow that attests the release archives (`.github/workflows/release.yml`), in the
+/// `<owner>/<repo>/<path>` form `gh attestation verify --signer-workflow` takes.
+fn signer_workflow(repo: &str) -> String {
+    format!("{repo}/.github/workflows/release.yml")
 }
 
 fn first_line(r: &RunResult) -> String {
@@ -541,7 +558,15 @@ pub fn replace_exe(exe: &Path, new: &Path, windows: bool) -> Result<(), String> 
     let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("herdr-tools").to_string();
     let tmp = dir.join(format!(".{stem}.new-{}", std::process::id()));
     let _ = fs::remove_file(&tmp);
-    fs::copy(new, &tmp).map_err(|e| {
+    // A new file of our own (create_new: O_EXCL, so a symlink or file planted at that name after the remove is
+    // refused, never followed), then the bytes copied into it.
+    let copied = fs::OpenOptions::new().write(true).create_new(true).open(&tmp).and_then(|mut f| {
+        let mut src = fs::File::open(new)?;
+        std::io::copy(&mut src, &mut f)?;
+        f.sync_all()
+    });
+    copied.map_err(|e| {
+        let _ = fs::remove_file(&tmp);
         format!(
             "cannot write in {}: {e} (re-run as the user who installed it, or reinstall with install.sh)",
             dir.display()
@@ -686,8 +711,11 @@ fn update(o: &Opts, env: &Env) -> Result<i32, String> {
         out("  provenance: not checked (--skip-attestation)");
     } else {
         match net.attest(&archive)? {
-            None => out("  provenance ok: gh attestation verify"),
-            Some(why) => out(&format!("  provenance: not checked ({why})")),
+            None => out(&format!("  provenance ok: gh attestation verify (signed by {})", signer_workflow(&net.repo))),
+            Some(why) => out(&format!(
+                "  WARNING: provenance not checked ({why}): only SHA256SUMS, from the same release, vouches for this \
+                 download"
+            )),
         }
     }
     let unpacked = scratch.0.join("x");

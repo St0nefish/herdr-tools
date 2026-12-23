@@ -151,6 +151,22 @@ fn a_bad_component_name_or_option_is_an_error_exit_2() {
 }
 
 #[test]
+fn a_source_that_is_both_owner_repo_and_a_folder_here_is_refused() {
+    let w = w();
+    std::fs::create_dir_all(w.root.join("acme").join("tools")).unwrap();
+    let r = inst(&w, &["--dry-run", "--source", "acme/tools"], &[]);
+    assert_eq!(r.status, 2, "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains("both an owner/repo and a folder here") && r.stderr.contains("./acme/tools"),
+        "{}",
+        r.stderr
+    );
+    let r = inst(&w, &["--dry-run", "--source", "./acme/tools"], &[]);
+    assert!(!r.stderr.contains("both an owner/repo"), "{}", r.stderr);
+    assert_eq!(inst(&w, &["--dry-run", "--source", "acme/other"], &[]).status, 0);
+}
+
+#[test]
 fn help_prints_usage() {
     let w = w();
     let r = inst(&w, &["--help"], &[]);

@@ -10,7 +10,8 @@
 // It prints the exact plan first and acts only after --yes (or a y at the prompt on a terminal). --dry-run never acts.
 // What it did is recorded in <state dir>/herdr-tools/install.json; uninstall removes exactly what that record lists.
 // Agent settings change only through the agents' own plugin CLIs; PATH and the registry are never touched.
-// Test seams: HERDR_TOOLS_CLAUDE / _COPILOT / _PI / _HERDR_APP and HERDR_BG_HC name a stand-in for a program.
+// Test seams: HERDR_TOOLS_CLAUDE / _COPILOT / _PI / _HERDR_APP (debug builds only) and HERDR_BG_HC name a stand-in for
+// a program.
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -1722,8 +1723,16 @@ fn pick_source(o: &Opts, env: &Env) -> Result<(String, Source), String> {
     if s.starts_with('-') {
         return Err("--source must not start with -".into());
     }
+    let ok = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
+    // owner/repo shaped: two plain parts, the owner not `.`/`..` (`../clone` is a path).
+    let repo_like = s.split_once('/').is_some_and(|(a, b)| ok(a) && ok(b) && !a.starts_with('.'));
     if o.source.is_some() {
         let p = Path::new(&s);
+        if p.exists() && repo_like {
+            return Err(format!(
+                "--source {s} is both an owner/repo and a folder here: write ./{s} for the folder, or run from another folder for the repo"
+            ));
+        }
         if p.exists() {
             let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
             let abs = PathBuf::from(abs.display().to_string().trim_end_matches(['/', '\\']));
@@ -1732,11 +1741,8 @@ fn pick_source(o: &Opts, env: &Env) -> Result<(String, Source), String> {
             return Ok((abs.display().to_string(), src));
         }
     }
-    let ok = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c));
-    if let Some((a, b)) = s.split_once('/') {
-        if ok(a) && ok(b) {
-            return Ok((s, Source::Embedded));
-        }
+    if repo_like {
+        return Ok((s, Source::Embedded));
     }
     let _ = env;
     Err(format!("--source {} is neither owner/repo nor an existing path", to_json(&json!(s))))
