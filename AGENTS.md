@@ -35,6 +35,8 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
 - Runners: every job is `runs-on: self-hosted` (the owner's ephemeral Linux runners on atlas, one fresh container per
   job: only `actions/cache` survives; three runners, `herdr-tools-1`..`3`, shared with other repos) except
   `build-binaries.yml` `native` (`macos-latest`, `windows-latest`: paid minutes, one job per OS per untested tree).
+  `hosted-watch.yml` runs here for the whole account: every 10 minutes it cancels and reports hosted Linux jobs in any
+  repository (KB `dev/tools/no-hosted-linux.md`).
   `.github/scripts/check-runners.sh` enforces it; never add a GitHub-hosted job without the
   owner's say. Self-hosted jobs install what the image lacks: Rust via `.github/actions/rust` (pin from
   `rust-toolchain.toml`, installed by rustup each run, not cached), tools via `.github/actions/ci-tools` (pins in `.github/scripts/ci-tools.sh`). Only
