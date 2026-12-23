@@ -1,3 +1,4 @@
+// Modified from main.js of Herdr's shipped `new-menu` mod (Apache-2.0, https://github.com/herdrdev/herdr-app). See THIRD-PARTY-NOTICES.md.
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared } from "herdr";

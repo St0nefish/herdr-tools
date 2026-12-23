@@ -1,3 +1,4 @@
+// Modified from main.js of Herdr's shipped `agents` mod (Apache-2.0, https://github.com/herdrdev/herdr-app). See THIRD-PARTY-NOTICES.md.
 // sidebar-all: the agent rows of agents-bg (clone of the shipped agents mod, see agents-bg/RECIPE.md) as a class that
 // returns the rows of one agent (rows(a, i)), to be drawn under that agent's space by main.js. Changes from
 // agents-bg/mods/agents-bg/main.js are marked "sidebar-all:". Gone: the sort menu and the sections (priority sort),

@@ -2,8 +2,8 @@
 # Packs the release archives from built binaries, the only place their names and contents are decided (install.sh,
 # install.ps1 and `herdr-tools self-update` download these names):
 #
-#   herdr-tools-<version>-<target>.tar.gz   Linux and macOS: herdr-tools, README.md (and LICENSE if the repo has one)
-#   herdr-tools-<version>-<target>.zip      Windows: herdr-tools.exe, README.md (and LICENSE)
+#   herdr-tools-<version>-<target>.tar.gz   Linux and macOS: herdr-tools, README.md and the licence files (below)
+#   herdr-tools-<version>-<target>.zip      Windows: herdr-tools.exe, README.md and the licence files
 #   SHA256SUMS                             `sha256sum` format, one line per archive
 #
 # Each binary's machine type is checked against its target (ELF e_machine, Mach-O cputype, PE machine), so a binary
@@ -11,6 +11,9 @@
 #
 # Usage: package.sh <bins dir> <version> <out dir>
 #   <bins dir>/<target>/herdr-tools[.exe] for every target in TARGETS (default: the six release targets)
+# The licence files: LICENSE (MIT), and THIRD-PARTY-NOTICES.md with LICENSE-APACHE for the Herdr-derived mods the binary
+# embeds (Apache-2.0 asks for both with every copy); each is packed if the repo has it, and the two notice files must
+# come together.
 # Run from the repo root (README.md, LICENSE). Needs: tar, gzip, zip (or bsdtar), od, sha256sum or shasum.
 set -euo pipefail
 shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
@@ -66,7 +69,13 @@ sha256() {
 
 root=$(pwd)
 extras=(README.md)
-[[ -f LICENSE ]] && extras+=(LICENSE)
+for f in LICENSE LICENSE-APACHE THIRD-PARTY-NOTICES.md; do
+  if [[ -f "$f" ]]; then extras+=("$f"); fi
+done
+if [[ -f THIRD-PARTY-NOTICES.md && ! -f LICENSE-APACHE ]] || [[ -f LICENSE-APACHE && ! -f THIRD-PARTY-NOTICES.md ]]; then
+  echo "::error::THIRD-PARTY-NOTICES.md and LICENSE-APACHE go together: one is missing" >&2
+  exit 1
+fi
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 stage=$(mktemp -d)

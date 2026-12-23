@@ -1,3 +1,4 @@
+// Modified from main.js of Herdr's shipped `agents` mod (Apache-2.0, https://github.com/herdrdev/herdr-app). See THIRD-PARTY-NOTICES.md.
 // Agents-bg: the shipped Agents list plus background work. A terminal's hc label `bg`
 // (JSON, written by a Claude Code hook) lists its shell/monitor/subagent tasks and crons.
 // An idle or done agent that has some is "waiting", not idle; a "working" one whose turn is over

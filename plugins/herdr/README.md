@@ -5,7 +5,7 @@ but waiting on background work" instead of a plain idle. It also tells a parent 
 ended its turn with nothing left running (it finished, or is waiting for your reply). The Copilot CLI version is `plugins/herdr-copilot` (same label, same alert).
 
 ```bash
-claude plugin marketplace add St0nefish/herdr-tools --scope user   # private repo: needs your GitHub access
+claude plugin marketplace add St0nefish/herdr-tools --scope user   # not yet tried from GitHub
 claude plugin install herdr@herdr-tools --scope user
 ```
 

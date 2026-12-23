@@ -43,7 +43,7 @@ pi -e "$PWD/pi/herdr-tools.ts" "task"                 # one run only
 The pi agent dir is `~/.pi/agent` (`PI_CODING_AGENT_DIR` overrides). The copy does not follow `git pull` or a new
 `herdr-tools`: run the installer again with `--update`. `pi install <path>` loads the file from the clone, so it follows `git pull`
 (verified with pi 1.10.0 from a local path; `pi install git:github.com/St0nefish/herdr-tools` is the same package from
-GitHub, not tried: the repo is private). Two of them at once (or `-e` with an installed copy) load the extension twice
+GitHub, not tried yet). Two of them at once (or `-e` with an installed copy) load the extension twice
 and the parent gets two alerts (the skill is installed by the copy installer only, so it is never found twice); `pi -ne -e <file>` loads only the given one. Uninstall: `herdr-tools
 uninstall --only pi-extension,pi-skill --yes` or `pi remove <path>`, then `/reload`.
 

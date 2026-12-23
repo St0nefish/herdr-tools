@@ -75,7 +75,7 @@ Switch modes with `layout.switch {name:"main-bg"}` / `{name:"main-all"}` or `ctr
 
 - Registered in `build.rs` (embedded), `install.rs` (`mod-sidebar-all`, `--all-layout`), the doctor and `check-upstream`
   (`upstream/origin.json` lists the extra bases under `also`; `docs/live-check.md` section 6b).
-- Checked live by the owner, on a hand-made `main-all` layout: it renders, dragging spaces to reorder them within a machine
+- Checked live by the maintainer, on a hand-made `main-all` layout: it renders, dragging spaces to reorder them within a machine
   works, and the active-space highlight was removed at their request. Machines cannot be reordered: Herdr offers no way
   to, by design.
 - Not tried live: `--all-layout` itself (`layout.clone` plus the Rust rewrite; it is tested against a stub `herdr-app` and
