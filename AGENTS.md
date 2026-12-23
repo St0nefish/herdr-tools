@@ -21,7 +21,11 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
 
 - Default branch `master`, protected: never push to it. Work in a worktree under
   `/data/workspace/worktrees/herdr-tools-<branch>` (never edit in the primary checkout), push the branch, open a PR. The
-  owner's PRs are armed for auto-merge on open; it merges (merge commit) when `ci-fast` and `ci-slow` are green. Read
+  required checks are `ci-fast`, `ci-slow` and `pr-gate/approval`. Nothing arms a PR on open: arm your own with
+  `gh pr merge <n> --auto --merge`, and it merges (merge commit) when all three are green. pr-gate (`St0nefish/pr-gate`)
+  passes owner PRs at once; other PRs need the owner's APPROVE or arm after the last push; bot PRs
+  (`st0nefish-hermes[bot]`, `dependabot[bot]`) pass on the reviewer App's APPROVE of the head (`agent-review` label);
+  CI App roll PRs pass and arm themselves; `dependabot-arm.yml` arms Dependabot PRs every 15 minutes. Read
   history with `git log --first-parent`. Edit files in place: no `.bak`/`.orig` copies.
 - `ci-fast` (`ci-fast.yml`): lint always; fmt, clippy (host and all six release targets), `cargo test`, cargo deny when
   a code path changed (`.github/scripts/code-paths.sh`). `ci-slow` (status from `slow.yml`, run from master once the PR

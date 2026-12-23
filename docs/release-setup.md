@@ -158,7 +158,7 @@ there is no `ci-slow` yet; it merges once `ci-fast` is green. Its merge commit r
 `fallback` (no `ci-slow` named its tree): both test tiers and all six builds on the commit, then the
 `herdr-tools-sha-<commit>` artifact and a `verified` status.
 
-## 6. Final ruleset: require both checks (right after the migration PR merged)
+## 6. Final ruleset: the required checks (right after the migration PR merged)
 
 ```bash
 id=$(gh api "repos/$R/rulesets" --jq '.[] | select(.name == "master") | .id')
@@ -172,13 +172,15 @@ gh api -X PUT "repos/$R/rulesets/$id" --input - <<'EOF'
     "required_review_thread_resolution":false,"allowed_merge_methods":["merge"]}},
   {"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":false,
     "do_not_enforce_on_create":false,
-    "required_status_checks":[{"context":"ci-fast","integration_id":15368},{"context":"ci-slow","integration_id":15368}]}},
+    "required_status_checks":[{"context":"ci-fast","integration_id":15368},{"context":"ci-slow","integration_id":15368},{"context":"pr-gate/approval","integration_id":6313163}]}},
   {"type":"deletion"},{"type":"non_fast_forward"}],
  "bypass_actors":[]}
 EOF
 ```
 
-Without it a PR merges on `ci-fast` alone and its tree is only tested after the merge (the fallback).
+`pr-gate/approval` comes from pr-gate (`St0nefish/pr-gate`), which must list the repo and have its App installed.
+
+Without `ci-slow` a PR merges without it and its tree is only tested after the merge (the fallback).
 
 ## 7. Only if the repo goes public
 
@@ -215,8 +217,8 @@ gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-no
   sha=<commit>` rebuilds them from the tested tree, then re-run the release run.
 - **A master commit whose run failed or was cancelled:** the same `gh workflow run master.yml ... -f sha=<commit>`.
 - **A stuck `ci-slow`:** `gh workflow run slow.yml --ref master -f pr=<n>`.
-- **A Dependabot PR** (weekly action bumps) is not the owner's, so nothing arms it: review, then
-  `gh pr merge <n> --auto --merge`.
+- **A Dependabot PR** (weekly action bumps) is armed by `dependabot-arm.yml` (every 15 minutes, as `st0nefish-ci`)
+  and merges once the reviewer approves it (`agent-review` label) and CI is green.
 
 ## What is verified, and the exercise plan
 
