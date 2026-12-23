@@ -1,6 +1,6 @@
 # Bumps the actions the workflows pin by commit SHA (the tag stays in the trailing comment), weekly, in one PR.
-# Dependabot PRs are not armed automatically; review, then arm by hand
-# (`gh pr merge <n> --auto --merge`), which is what starts ci-slow.
+# dependabot-arm.yml arms these PRs (which starts ci-slow); they merge once the
+# reviewer approves (agent-review label) and CI is green.
 version: 2
 
 updates:

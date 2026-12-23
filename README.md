@@ -324,13 +324,15 @@ installed. `cargo deny check` and `cargo audit` cover the three dependencies (`s
 
 ### Releasing (pr-manual-release)
 
-`master` is protected: every change is a PR, merged (merge commit) by auto-merge once two required checks pass:
+`master` is protected: every change is a PR, merged (merge commit) by auto-merge once three required checks pass:
 
 - **`ci-fast`** on every push: actionlint, shellcheck, rumdl, the version and Rust-pin checks, `claude plugin
   validate`; when a code path changed, fmt, clippy (also for all six release targets), the test suite and cargo deny.
-- **`ci-slow`** once the PR is armed for auto-merge (the owner's PRs are armed on open) and `ci-fast` passed: the PR
+- **`ci-slow`** once the PR is armed for auto-merge (`gh pr merge --auto --merge`; nothing arms a PR on open) and `ci-fast` passed: the PR
   merged onto master is tested on Linux, macOS and Windows and built for all six release targets, each smoke-tested on
   its own OS where the runner can run it, packed as `herdr-tools-<version>-<target>.tar.gz`/`.zip` + `SHA256SUMS`.
+- **`pr-gate/approval`**, posted by pr-gate: at once for the owner's PRs; otherwise on the owner's approval or, for
+  Dependabot and Hermes PRs, the reviewer's.
 
 Every job runs on the owner's self-hosted Linux runners (label `self-hosted`) except one GitHub-hosted job per OS for
 macOS and Windows (their test suite and two release builds, only for a tree with a code change that has no archives
