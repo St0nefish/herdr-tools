@@ -39,8 +39,8 @@ describe("parent alert", () => {
   t("parent that looks like an option: no send", () => assert.equal(drive("quick", { SELF: '{"parent":"--force","name":"x"}' }), ""));
   t("remote parent: address marked as on another machine, name sanitized", () =>
     assert.equal(
-      drive("quick", { SELF: '{"parent":"ares/t2k","name":"Evil\\nName $(x)"}' }),
-      "send ares/t2k Child vilamex ended its turn with nothing left running (it finished, or is waiting for your reply). Result: hc read <machine>/t9 (name: vilamex), <machine> as hc ls shows it",
+      drive("quick", { SELF: '{"parent":"host-1/t2k","name":"Evil\\nName $(x)"}' }),
+      "send host-1/t2k Child vilamex ended its turn with nothing left running (it finished, or is waiting for your reply). Result: hc read <machine>/t9 (name: vilamex), <machine> as hc ls shows it",
     ));
   t("unsafe own address: inert", () => assert.equal(drive("quick", { HC_TERMINAL_ID: "t9;x" }), ""));
 });
