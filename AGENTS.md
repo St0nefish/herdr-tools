@@ -19,6 +19,11 @@ layout. Both mods are in `build.rs` ROOTS; `check-upstream` reads each folder's 
 - Default branch `master`, protected: never push to it. Work on a branch (a git worktree keeps the main checkout
   clean), push it, open a PR against `master`. Edit files in place: no `.bak`/`.orig` copies. Read history with
   `git log --first-parent` (merge commits only).
+- **Minimize the PR count, never maximize it.** Every PR is a full CI pass and a review. One unit of work is one PR,
+  even when it spans several areas (code, CI, docs, licence): split it into separate COMMITS, one per workstream, on
+  one branch. Parallel agents or workstreams each work on their own branch only to avoid editing the same files at once;
+  merge those branches into one integration branch first, then open a single PR from it. Open a second PR only when the
+  work really cannot land together (for example one half must be live elsewhere before the other merges).
 - Required checks: `ci-fast` (lint always; fmt, clippy for the host and all six release targets, `cargo test` and cargo
   deny when a code path changed, see `.github/scripts/code-paths.sh`) and `ci-slow` (the PR merged onto master, tested on
   Linux, macOS and Windows and built for the six release targets, smoke-tested and packed by
