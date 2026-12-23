@@ -1,7 +1,8 @@
 name: CI tools
 description: >-
   A set of .github/scripts/ci-tools.sh's pinned tools on the self-hosted Linux runner, cached under a key holding the
-  script's hash, and on PATH. Only master.yml writes the cache (not `CI slow`: it runs on the master ref but builds PR code); other runs restore master's.
+  script's hash, and on PATH. Only master.yml writes the cache (not `CI slow`: it runs on the master ref but executes PR code, and its
+  `cache-mode: read` makes GitHub refuse a save from it); other runs restore master's.
 
 inputs:
   set:

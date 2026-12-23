@@ -13,19 +13,33 @@ run-name: CI slow (PR #${{ inputs.pr }})
 #                `ci-fast` on that head (red -> `ci-slow` failure, nothing built; not
 #                finished -> nothing, the run its completion dispatches does the work);
 #                pin master and merge the head onto it (.github/scripts/merge-tree.sh —
-#                the tree GitHub's merge commit will have); post `ci-slow` pending
+#                the tree GitHub's merge commit will have); a fork's merged tree must
+#                pass MASTER's copy of check-runners.sh; post `ci-slow` pending
+#   lint         lint.yml on that merge                         (a fork's head only)
 #   integration  checks.yml on that merge (Linux: fmt, clippy,  } only when a code
 #                tests, deny)                                    } path changed
 #   binaries     build-binaries.yml: every release target built, }
 #                smoke-tested, packed as herdr-tools-tree-<tree>; } (no hosted job when
 #                the macOS and Windows test suites on their runners } the tree has one)
-#   report       the head did not move -> `ci-slow` success "... tree <tree>" (master.yml
-#                reads the tree from it) or failure plus a PR comment
+#   report       the head did not move -> `ci-slow` success "... tree <tree>; run <run id>"
+#                (master.yml reads both: only this run's herdr-tools-tree-<tree> counts
+#                for that tree) or failure plus a PR comment
 #
 # A fork's head is refused unless the owner (St0nefish) armed it, checked before any checkout.
-# For a fork head this run skips the ci-fast check (ci-fast.yml runs nothing for a fork), runs
-# the unit tier (checks.yml, when a code path changed) and posts the `ci-fast` status next to
-# `ci-slow`; lint does not run for a fork head.
+# For a fork head this run skips the ci-fast check (an unmodified ci-fast.yml runs nothing for
+# a fork, and the repository's fork-PR approval policy holds a fork's run of it), runs the lint
+# tier and the unit tier (checks.yml, when a code path changed) and posts the `ci-fast` status
+# next to `ci-slow`. The lint tier runs the merged tree's own scripts, so `prepare` first runs
+# master's copy of check-runners.sh on it: a fork cannot land a GitHub-hosted Linux job by
+# editing the check. (A same-repository PR's lint runs in ci-fast; its author has write access.)
+#
+# This run executes the PR's unmerged code (build scripts, tests) on the master ref, which is
+# master's Actions cache scope and artifact namespace. Hence:
+#   - `cache-mode: read` (below): GitHub enforces it with the job's cache token, so that code
+#     cannot save a cache entry that a later master.yml or slow.yml run would restore.
+#   - an artifact this run uploads counts only for the tree this run tested: master.yml and
+#     artifact.sh accept herdr-tools-tree-<tree> only from the run ci-slow names, and
+#     herdr-tools-sha-* only from master.yml.
 #
 # A status, not a job check: a skipped required job counts as passing, and this way only
 # master's copy of this workflow can satisfy `ci-slow`. Not serialized: each PR is tested
@@ -52,8 +66,14 @@ defaults:
 permissions:
   contents: read
 
+# Restore master's caches, never save one (see the header). actionlint does not know this
+# key yet: .github/actionlint.yaml ignores that one error for this file.
+cache-mode: read
+
 jobs:
   prepare:
+    # A fork has no self-hosted runner; every other job needs this one.
+    if: github.repository == 'St0nefish/herdr-tools'
     runs-on: self-hosted
     timeout-minutes: 15
     permissions:
@@ -166,6 +186,15 @@ jobs:
           fi
           code=$("$scripts/code-paths.sh" "$base" HEAD)
 
+          # A fork's tree must meet master's runner policy, checked by master's copy (its own
+          # lint tier runs the fork's copy, which the fork may have edited). Reads files only.
+          if [[ "$fork" == true ]] && ! "$scripts/check-runners.sh" .github/workflows; then
+            post_status "$head" ci-slow failure "runner policy: a workflow job runs on a GitHub-hosted runner"
+            post_status "$head" ci-fast failure "runner policy: a workflow job runs on a GitHub-hosted runner"
+            comment "$PR" "ci-slow: the merge of ${head:0:7} has a workflow job on a GitHub-hosted runner, which master's \`.github/scripts/check-runners.sh\` refuses (every Linux job runs \`self-hosted\`). ([run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}))"
+            exit 1
+          fi
+
           post_status "$head" ci-slow pending "testing merge of ${head:0:7} onto ${base:0:7}"
           out head "$head"
           out base "$base"
@@ -176,6 +205,15 @@ jobs:
             echo "### PR #${PR}"
             echo "merge of \`${head}\` onto master \`${base}\`, tree \`${tree}\`; code paths changed: ${code}"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  lint:
+    needs: [prepare]
+    if: needs.prepare.outputs.found == 'true' && needs.prepare.outputs.fork == 'true'
+    uses: ./.github/workflows/lint.yml
+    with:
+      base-sha: ${{ needs.prepare.outputs.base }}
+      head-sha: ${{ needs.prepare.outputs.head }}
+      expected-tree: ${{ needs.prepare.outputs.tree }}
 
   integration:
     needs: [prepare]
@@ -202,6 +240,7 @@ jobs:
   report:
     needs:
       - prepare
+      - lint
       - integration
       - binaries
     if: always() && needs.prepare.outputs.found == 'true'
@@ -230,11 +269,13 @@ jobs:
         run: |
           # shellcheck source=/dev/null
           . .github/scripts/status-lib.sh
-          # Every job but prepare must have succeeded (or been skipped because no code
-          # path changed). Explicit, never a wildcard over needs.
-          failed=$(jq -r --arg code "$CODE" '
-            to_entries[] | select(.key != "prepare")
-            | select(if $code == "true" then .value.result != "success" else .value.result != "skipped" end)
+          # Every job but prepare must have succeeded, or been skipped because it does not
+          # apply: integration and binaries run when a code path changed, lint for a fork's
+          # head. Explicit, never a wildcard over needs.
+          failed=$(jq -r --arg code "$CODE" --arg fork "$FORK" '
+            {lint: ($fork == "true"), integration: ($code == "true"), binaries: ($code == "true")} as $want
+            | to_entries[] | select(.key != "prepare")
+            | select(if $want[.key] then .value.result != "success" else .value.result != "skipped" end)
             | "\(.key) (\(.value.result))"' <<<"$NEEDS" | paste -sd, -)
 
           now=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR}" --jq '.head.sha')
@@ -250,7 +291,8 @@ jobs:
             exit 1
           fi
           if [[ "$CODE" == true ]]; then
-            post_status "$HEAD_SHA" ci-slow success "passed: ${what}"
+            # The run id last: master.yml takes this run's archives only (status-lib.sh tested_run).
+            post_status "$HEAD_SHA" ci-slow success "passed: ${what}; run ${GITHUB_RUN_ID}"
           else
             post_status "$HEAD_SHA" ci-slow success "no code paths: ${what}"
           fi

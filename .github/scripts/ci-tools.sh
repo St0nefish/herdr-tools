@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # The CI tools the self-hosted Linux runners need and their image lacks, pinned and checksum-verified, in one place.
-# Exception: `claude` is version-pinned only. Its installer script is fetched live (not hash-pinned) and verifies the
-# binary against the release manifest from the same origin, so that tool trusts claude.ai, not a checksum kept here.
 # .github/actions/ci-tools caches the folder under a key holding this file's hash, so a version bump here is a new
 # cache and an unchanged file never downloads again.
 #
@@ -21,8 +19,12 @@ RUMDL_VERSION=0.4.0
 RUMDL_SHA256=f88de483f2cf9c5938c4fae7193ee225f01bfa2d6e2e5d6de8ba20f04ac2b497
 CARGO_DENY_VERSION=0.22.3
 CARGO_DENY_SHA256=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
-# The native installer checks the binary's checksum against its own release manifest (same origin as the installer).
+# The bare linux-x64 binary, not the install.sh pipe. Its sha256 is platforms["linux-x64"].checksum of that version's
+# manifest.json, whose detached signature (manifest.json.sig) was checked against Anthropic's release key
+# (https://downloads.claude.ai/keys/claude-code.asc, fingerprint 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE) when the pin
+# was set. To bump: fetch the new manifest and its .sig, `gpg --verify` them, copy the checksum here.
 CLAUDE_VERSION=2.1.353
+CLAUDE_SHA256=6c8bbf41f69362e84ab62bfc261cd6d191de8c8c004fe4c4a93774e4c08df399
 
 # fetch <url> <sha256> <tool>: download a .tar.gz, verify it, unpack it, copy the binary named <tool> into $dir.
 fetch() {
@@ -60,12 +62,14 @@ get() {
         "$CARGO_DENY_SHA256" cargo-deny
       ;;
     claude)
-      # Installs into a scratch HOME, then keeps only the binary (it runs from any folder).
-      local h
-      h=$(mktemp -d)
-      curl -fsSL --retry 3 https://claude.ai/install.sh | HOME="$h" bash -s "$CLAUDE_VERSION"
-      install -m 755 "$(readlink -f "${h}/.local/bin/claude")" "${dir}/claude"
-      rm -rf "$h"
+      # A bare binary (no archive): verify it, then install it.
+      local tmp
+      tmp=$(mktemp -d)
+      curl -fsSL --retry 3 -o "${tmp}/claude" \
+        "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-x64/claude"
+      echo "${CLAUDE_SHA256}  ${tmp}/claude" | sha256sum -c -
+      install -m 755 "${tmp}/claude" "${dir}/claude"
+      rm -rf "$tmp"
       ;;
     *)
       echo "::error::unknown tool $1"

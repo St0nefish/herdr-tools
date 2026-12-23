@@ -6,6 +6,8 @@ name: CI slow trigger
 # hold one of the few self-hosted runners ci-fast needs), so a run dispatched before
 # ci-fast finished does nothing and this one does the work.
 #
+# Both jobs are skipped outside St0nefish/herdr-tools (a fork has no self-hosted runner).
+#
 # pull_request_target and workflow_run, and nothing but a dispatch: both run MASTER's copy
 # of this file, and the dispatch names `--ref master`, so a PR cannot change how its slow
 # tier is started or what it runs. NEVER check out or run PR code here — these events'
@@ -31,7 +33,7 @@ permissions:
 jobs:
   dispatch:
     if: >-
-      github.event_name == 'pull_request_target' &&
+      github.repository == 'St0nefish/herdr-tools' && github.event_name == 'pull_request_target' &&
       (github.event.action == 'auto_merge_enabled' || github.event.pull_request.auto_merge != null)
     runs-on: self-hosted
     timeout-minutes: 5
@@ -43,7 +45,9 @@ jobs:
         run: gh workflow run slow.yml --ref master --repo "$GITHUB_REPOSITORY" -f pr="$PR"
 
   after-ci-fast:
-    if: github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request'
+    if: >-
+      github.repository == 'St0nefish/herdr-tools' && github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event == 'pull_request'
     runs-on: self-hosted
     timeout-minutes: 5
     steps:
