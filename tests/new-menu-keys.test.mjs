@@ -42,7 +42,7 @@ const { default: NewMenu } = await import(pathToFileURL(file));
 function open(space = true) {
   Object.assign(globalThis.__menu, {
     spaces: space ? [{ id: "s1", active: true }] : [],
-    agents: [agent("claude", true), agent("codex", false), agent("hermes", true)],
+    agents: [agent("claude", true), agent("codex", false), agent("pi", true)],
     ran: [],
     closed: 0,
   });
@@ -78,9 +78,9 @@ test("down skips agents that are not installed; Enter starts the selected one", 
   const m = open();
   m.press("down");
   m.press("down");
-  assert.deepEqual(m.selected(), ["hermes"]);
+  assert.deepEqual(m.selected(), ["pi"]);
   m.press("enter");
-  assert.deepEqual(m.ran(), [["tab.new", { space: "s1", argv: ["hermes"] }]]);
+  assert.deepEqual(m.ran(), [["tab.new", { space: "s1", argv: ["pi"] }]]);
 });
 
 test("up and down wrap around", () => {
@@ -102,5 +102,5 @@ test("number keys still start installed agents, and modified keys do nothing", (
   m.press("down", { control: true });
   assert.deepEqual(m.selected(), ["terminal"]);
   m.press("2");
-  assert.deepEqual(m.ran(), [["tab.new", { space: "s1", argv: ["hermes"] }]]);
+  assert.deepEqual(m.ran(), [["tab.new", { space: "s1", argv: ["pi"] }]]);
 });

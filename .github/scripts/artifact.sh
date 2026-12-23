@@ -7,8 +7,19 @@
 #   herdr-tools-sha-<commit>   the same archives, attached by master.yml to the master commit with that tree (or, for a
 #                            docs-only commit, its parent's); what release.yml promotes to the GitHub release
 #
-# Only an artifact uploaded by a run of an allowed workflow (ARTIFACT_WORKFLOWS) on master of this repo counts: a
-# workflow a PR adds or edits runs from the PR's branch, so it cannot plant an artifact this script accepts.
+# Which upload counts (the newest unexpired one that passes; anything else is ignored with a warning). Every run on
+# master can upload an artifact under any name, slow.yml's included, and slow.yml runs a PR's unmerged code (from its
+# tests and build), which can upload through the run's own Actions runtime token. So a name alone proves nothing; the
+# producing run does:
+#
+#   herdr-tools-tree-<tree>    only from a run listed in ARTIFACT_RUNS (space-separated run ids): the caller's own
+#                            run, and for master.yml the slow.yml run that the PR head's `ci-slow` names for this
+#                            exact tree. Such a run executed no code but that tree's (and master's workflows), so a PR
+#                            cannot plant archives for another PR's tree. No ARTIFACT_RUNS: nothing counts.
+#   herdr-tools-sha-<commit>   only from a master.yml run (it alone uploads these) for that commit: a push run whose
+#                            head_sha is <commit>, or a workflow_dispatch re-run (`-f sha=<commit>`).
+#
+# Either way the run must be of .github/workflows/slow.yml or master.yml, on master, in this repository.
 #
 #   artifact.sh find <name>          print the id of the newest unexpired accepted artifact; nothing when there is none
 #   artifact.sh get <name> <dir>     download and unpack it into <dir> and check SHA256SUMS; exit 3 when there is none
@@ -16,16 +27,37 @@
 #                                    `get herdr-tools-sha-<commit>`, waiting (bounded, WAIT_TIMEOUT s, default 1200)
 #                                    while a master.yml run for <commit> is still running; exit 3 when there is none
 #
-# Env: GH_TOKEN (actions: read), GITHUB_REPOSITORY. Needs gh, jq, unzip, sha256sum.
+# Env: GH_TOKEN (actions: read), GITHUB_REPOSITORY, ARTIFACT_RUNS (tree names). Needs gh, jq, unzip, sha256sum.
 set -euo pipefail
 shopt -s inherit_errexit 2>/dev/null || true  # bash >= 4.4 only; macOS runners have 3.2
 
 : "${GITHUB_REPOSITORY:?}"
-allowed=${ARTIFACT_WORKFLOWS:-.github/workflows/slow.yml .github/workflows/master.yml}
+runs=${ARTIFACT_RUNS:-}
+
+# accept <name> <run id> <run head sha>: may this run's upload named <name> be used? Reads the run (path, event).
+accept() {
+  local name=$1 run=$2 head_sha=$3 info path event r
+  info=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run}" --jq '"\(.path) \(.event)"')
+  read -r path event <<<"$info"
+  case "$name" in
+    herdr-tools-tree-*)
+      [[ "$path" == .github/workflows/slow.yml || "$path" == .github/workflows/master.yml ]] || return 1
+      for r in $runs; do
+        [[ "$r" == "$run" ]] && return 0
+      done
+      return 1
+      ;;
+    herdr-tools-sha-*)
+      [[ "$path" == .github/workflows/master.yml ]] || return 1
+      [[ "$event" == workflow_dispatch || "$head_sha" == "${name#herdr-tools-sha-}" ]]
+      ;;
+    *) return 1 ;;
+  esac
+}
 
 find_id() {
-  local name=$1 rows id run path
-  [[ "$name" =~ ^[a-z0-9-]+$ ]] || {
+  local name=$1 rows id run head_sha
+  [[ "$name" =~ ^herdr-tools-(tree|sha)-[0-9a-f]{40}$ ]] || {
     echo "::error::bad artifact name '${name}'" >&2
     return 1
   }
@@ -34,17 +66,14 @@ find_id() {
       | select(.name == $n and (.expired | not))
       | select(.workflow_run.head_branch == "master")
       | select(.workflow_run.head_repository_id == .workflow_run.repository_id)]
-    | sort_by(.created_at) | reverse | .[] | "\(.id) \(.workflow_run.id)"')
-  while read -r id run; do
+    | sort_by(.created_at) | reverse | .[] | "\(.id) \(.workflow_run.id) \(.workflow_run.head_sha)"')
+  while read -r id run head_sha; do
     [[ -n "$id" ]] || continue
-    path=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run}" --jq .path)
-    for w in $allowed; do
-      if [[ "$path" == "$w" ]]; then
-        echo "$id"
-        return 0
-      fi
-    done
-    echo "::warning::ignoring artifact ${name} (${id}) from run ${run} of ${path}: not an allowed workflow" >&2
+    if accept "$name" "$run" "$head_sha"; then
+      echo "$id"
+      return 0
+    fi
+    echo "::warning::ignoring artifact ${name} (${id}) from run ${run}: not a run trusted for that name" >&2
   done <<<"$rows"
 }
 

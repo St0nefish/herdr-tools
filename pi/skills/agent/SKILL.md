@@ -29,8 +29,11 @@ A target that is not the role you said is refused, with what it really is and th
      brief starts with `--`, or is already in a file, use `--brief-file /tmp/brief.md` (`--brief-file -` reads piped text).
    - A `copilot` child starts in autopilot with `--model auto` and Copilot's smart (assisted) approval, so it works
      without asking; its startup permission choice is answered for you. Change that with `--model <m>`,
-     `--approve smart|all|manual`, `--allow <rule>` / `--deny <rule>` (Copilot rules like `shell(git:*)`), or
+     `--approve smart|manual`, `--allow <rule>` / `--deny <rule>` (Copilot rules like `shell(git:*)`), or
      `--no-defaults`.
+   - A child that approves everything (`--approve all`, or `--yolo`, `--allow-all`, `--dangerously-skip-permissions`
+     and the like after `--`) is refused unless your user started herdr with `HERDR_AGENT_ALLOW_ALL=1`. Never set that
+     yourself: if the task needs it, ask your user.
    - If it says the child has not started its first turn, or `ls` shows `not started` for a while, it is waiting on a
      startup dialog (Copilot's folder-trust prompt looks idle): `read` it; a person has to answer it.
    - If it says the brief was NOT delivered (exit code 3), the child never became ready (often a trust prompt on its
@@ -47,6 +50,9 @@ A target that is not the role you said is refused, with what it really is and th
 4. Other verbs: `ls` (your parent, children and peers, one line each: role, id, status, where, cwd), `read child fixer`
    (its screen), `tell child fixer "<text>"` (send it a message), `close fixer` (end it and free its name; do this when
    you are done with a child).
+
+   Every `tell` (parent, child or peer) goes out as one line: newlines, tabs and control characters become spaces, and
+   more than 8000 characters is refused. For long text write a file and send its path.
 
    You may also see notes typed into your prompt by `hc` itself, like `<hc>t61 fixer exited. Read: hc read t61</hc>`.
    They are for you, but do not run the `hc` command they show: use `herdr-tools agent read child fixer`.
@@ -69,7 +75,6 @@ herdr-tools agent read peer t5g
   arrives as a new message.
 - Refused: a peer that is blocked on a person, has exited, or is not an agent (a shell). If a parent started you,
   you do not message peers at all: use `tell parent`.
-- The text goes out as one line (newlines and control characters become spaces).
 
 A child that is `blocked` is waiting for a person (a permission or a question). Do not try to answer for it: tell your
 own user what it needs. Its message to you says what it asks.

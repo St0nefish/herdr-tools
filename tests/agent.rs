@@ -19,7 +19,7 @@ fn terms() -> Value {
         {"address": "t0", "name": "busy", "parent": "t9", "state": "live", "status": "idle", "turn": 3},
         {"address": "t9", "parent": "t2k", "state": "live", "status": "working", "where": "herdr-tools / 1", "cwd": "/w/me"},
         {"address": "t2k", "state": "live", "status": "idle", "where": "boss / 1", "cwd": "/w/boss"},
-        {"address": "t1d", "state": "live", "status": "working", "where": "homelab-admin / 2", "cwd": "/w/hl"},
+        {"address": "t1d", "state": "live", "status": "working", "where": "space-a / 2", "cwd": "/w/a"},
         {"address": "t1e", "name": "scribe", "state": "live", "status": "idle", "turn": 0, "where": "docs / 1", "cwd": "/w/docs"},
         {"address": "t1f", "state": "live", "where": "shells / 1", "cwd": "/w/sh"},
         {"address": "t1g", "name": "waiting", "state": "live", "status": "blocked", "where": "x / 1", "cwd": "/w/x"},
@@ -48,10 +48,17 @@ fn top(w: &World) {
 }
 
 fn agent(w: &World, args: &[&str]) -> Out {
+    agent_env(w, args, &[])
+}
+
+fn agent_env(w: &World, args: &[&str], extra: &[(&str, &str)]) -> Out {
     let mut a = vec!["agent"];
     a.extend_from_slice(args);
-    w.run(&a, "", &[])
+    w.run(&a, "", extra)
 }
+
+/// The person's opt-in for allow-everything children.
+const ALLOW_ALL: [(&str, &str); 1] = [("HERDR_AGENT_ALLOW_ALL", "1")];
 
 // tell
 
@@ -68,6 +75,36 @@ fn tell_joins_unquoted_words() {
     let w = w();
     assert_eq!(agent(&w, &["tell", "parent", "hello", "big", "world"]).status, 0);
     assert_eq!(w.of("send"), vec![v(&["t2k", "--", "hello big world"])]);
+}
+
+#[test]
+fn tell_sends_one_line_without_control_characters_to_every_role() {
+    // ESC (and a bracketed-paste end), CR, LF, tab, Ctrl-C, DEL and C1 would act as keys in the receiver's TUI.
+    let nasty = "a\u{1b}[201~b\r\nc\td\u{3}e\u{7f}f\u{9b}g Grüße";
+    let want = "a [201~b c d e f g Grüße";
+    let w = w();
+    assert_eq!(agent(&w, &["tell", "parent", nasty]).status, 0);
+    assert_eq!(agent(&w, &["tell", "child", "worker", nasty]).status, 0);
+    assert_eq!(w.of("send"), vec![v(&["t2k", "--", want]), v(&["t5", "--", want])]);
+    let w = self::w();
+    top(&w);
+    assert_eq!(agent(&w, &["tell", "peer", "t1d", nasty]).status, 0);
+    let sent = w.of("send");
+    assert!(sent[0][2].ends_with(&format!("\"<text>\"] {want}")), "{sent:?}");
+}
+
+#[test]
+fn tell_refuses_empty_or_too_long_text() {
+    let w = w();
+    let o = agent(&w, &["tell", "parent", "\u{1b}\r\n "]);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("empty"), "{}", o.stderr);
+    let long = "x".repeat(8001);
+    let o = agent(&w, &["tell", "child", "worker", &long]);
+    assert_eq!(o.status, 2);
+    assert!(o.stderr.contains("more than 8000") && o.stderr.contains("file"), "{}", o.stderr);
+    assert!(w.of("send").is_empty());
+    assert_eq!(agent(&w, &["tell", "parent", &"x".repeat(8000)]).status, 0);
 }
 
 #[test]
@@ -127,7 +164,7 @@ fn tell_peer_marks_the_message_and_says_who_got_it() {
     top(&w);
     let o = agent(&w, &["tell", "peer", "t1d", "need", "the", "report"]);
     assert_eq!(o.status, 0, "{}", o.stderr);
-    assert_eq!(o.stdout, "sent to peer t1d (homelab-admin / 2, cwd /w/hl)\n");
+    assert_eq!(o.stdout, "sent to peer t1d (space-a / 2, cwd /w/a)\n");
     assert_eq!(
         w.of("send"),
         vec![v(&["t1d", "--", "[From peer t9 (herdr-tools / 1), not your user. Reply: herdr-tools agent tell peer t9 \"<text>\"] need the report"])]
@@ -142,10 +179,10 @@ fn tell_peer_echo_skips_a_missing_place() {
     let w = w();
     w.set(json!({"ls": {"terminals": [
         {"address": "t9", "state": "live", "status": "working"},
-        {"address": "t1d", "state": "live", "status": "idle", "cwd": "/w/hl"}
+        {"address": "t1d", "state": "live", "status": "idle", "cwd": "/w/a"}
     ]}, "get": {"t9": {"state": "live"}, "*": {}}}));
     let o = agent(&w, &["tell", "peer", "t1d", "hi"]);
-    assert_eq!(o.stdout, "sent to peer t1d (cwd /w/hl)\n", "{}", o.stderr);
+    assert_eq!(o.stdout, "sent to peer t1d (cwd /w/a)\n", "{}", o.stderr);
     assert!(w.of("send")[0][2].starts_with("[From peer t9, not your user."), "{:?}", w.of("send"));
 }
 
@@ -330,9 +367,13 @@ fn close_removes_the_brief_file() {
 }
 
 fn copilot_run(w: &World, extra: &[&str]) -> Vec<String> {
+    copilot_run_env(w, extra, &[])
+}
+
+fn copilot_run_env(w: &World, extra: &[&str], env: &[(&str, &str)]) -> Vec<String> {
     let mut a = vec!["spawn", "cp", "do it"];
     a.extend_from_slice(extra);
-    let o = agent(w, &a);
+    let o = agent_env(w, &a, env);
     assert_eq!(o.status, 0, "{extra:?}: {}{}", o.stdout, o.stderr);
     w.of("run").pop().unwrap()
 }
@@ -368,7 +409,7 @@ fn copilot_defaults_are_replaced_by_the_options_the_callers_flags_or_dropped() {
         "{r:?}"
     );
     // The caller's own copilot flags after `--` win: their model, and no autopilot when they pick a mode themselves.
-    let r = copilot_run(&w, &["--", "copilot", "--model", "foo", "--yolo"]);
+    let r = copilot_run_env(&w, &["--", "copilot", "--model", "foo", "--yolo"], &ALLOW_ALL);
     assert_eq!(&r[4..9], &v(&["copilot", "--model", "foo", "--yolo", "-i"])[..], "{r:?}");
     let r = copilot_run(&w, &["--", "copilot", "--mode", "plan"]);
     assert_eq!(&r[4..10], &v(&["copilot", "--model", "auto", "--mode", "plan", "-i"])[..], "{r:?}");
@@ -385,8 +426,51 @@ fn copilot_defaults_are_replaced_by_the_options_the_callers_flags_or_dropped() {
         vec!["spawn", "x", "b", "--approve", "smart"],
         vec!["spawn", "x", "b", "--no-defaults"],
     ] {
-        let o = agent(&w, &args);
+        let o = agent_env(&w, &args, &ALLOW_ALL);
         assert_eq!(o.status, 2, "{args:?}: {}", o.stdout);
+    }
+}
+
+#[test]
+fn an_allow_everything_child_needs_the_users_opt_in() {
+    for args in [
+        vec!["--approve", "all", "--", "copilot"],
+        vec!["--", "copilot", "--yolo"],
+        vec!["--", "copilot", "--allow-all"],
+        vec!["--", "copilot", "--allow-all-tools"],
+        vec!["--", "claude", "--dangerously-skip-permissions"],
+        vec!["--", "claude", "--allow-dangerously-skip-permissions"],
+        vec!["--", "claude", "--permission-mode", "bypassPermissions"],
+        vec!["--", "claude", "--permission-mode=bypassPermissions"],
+    ] {
+        let mut a = vec!["spawn", "cp", "do it"];
+        a.extend_from_slice(&args);
+        for env in [&[][..], &[("HERDR_AGENT_ALLOW_ALL", "0")][..], &[("HERDR_AGENT_ALLOW_ALL", "yes")][..]] {
+            let w = w();
+            let o = agent_env(&w, &a, env);
+            assert_eq!(o.status, 2, "{args:?} {env:?}: {}", o.stdout);
+            assert!(
+                o.stderr.contains("HERDR_AGENT_ALLOW_ALL=1") && o.stderr.contains("without asking"),
+                "{}",
+                o.stderr
+            );
+            assert!(w.of("run").is_empty(), "{args:?}: nothing starts");
+        }
+        let w = w();
+        let o = agent_env(&w, &a, &ALLOW_ALL);
+        assert_eq!(o.status, 0, "{args:?}: {}{}", o.stdout, o.stderr);
+        assert_eq!(w.of("run").len(), 1, "{args:?}");
+    }
+    // Asking for less than everything needs no opt-in.
+    for args in [
+        vec!["--approve", "manual", "--", "copilot"],
+        vec!["--allow", "shell(git:*)", "--", "copilot"],
+        vec!["--", "claude", "--permission-mode", "acceptEdits"],
+    ] {
+        let mut a = vec!["spawn", "cp", "do it"];
+        a.extend_from_slice(&args);
+        let w = w();
+        assert_eq!(agent(&w, &a).status, 0, "{args:?}");
     }
 }
 
@@ -397,7 +481,7 @@ fn settle_run(w: &World, args: &[&str], screen: &str, turn: u64) -> Out {
     let _ = std::fs::remove_file(format!("{}.lsn", w.conf_file.display()));
     let mut a = vec!["agent", "spawn", "cpx", "do it"];
     a.extend_from_slice(args);
-    w.run(&a, "", &[("HERDR_AGENT_SETTLE_S", "1")])
+    w.run(&a, "", &[("HERDR_AGENT_SETTLE_S", "1"), ALLOW_ALL[0]])
 }
 
 const AUTOPILOT_DIALOG: &str =
@@ -512,7 +596,7 @@ fn ls_lists_parent_children_and_peers_with_their_place() {
         "parent\tt2k\tidle\tboss / 1\t/w/boss\n\
 child\tworker\tidle\t\t\nchild\tt6\tworking\t\t\nchild\tgone\texited\t\t\nchild\tbooting\tstarting\t\t\n\
 child\tstuck\tblocked\t\t\nchild\tfresh\tnot started\t\t\nchild\tbusy\tidle\t\t\n\
-peer\tt1d\tworking\thomelab-admin / 2\t/w/hl\npeer\tscribe\tidle\tdocs / 1\t/w/docs\n\
+peer\tt1d\tworking\tspace-a / 2\t/w/a\npeer\tscribe\tidle\tdocs / 1\t/w/docs\n\
 peer\twaiting\tblocked\tx / 1\t/w/x\n"
     );
     // Filters; a shell, an exited session, a sibling and the caller never show as peers.

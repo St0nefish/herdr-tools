@@ -83,4 +83,14 @@ impl Env {
     pub fn is(&self, key: &str, want: &str) -> bool {
         self.raw(key) == Some(want)
     }
+
+    /// A test seam (a stand-in program, a shorter timeout): read in debug builds, which is what the test suites run,
+    /// and ignored by a release build, so a stray variable cannot swap a program or a timeout under a user.
+    pub fn test_seam(&self, key: &str) -> Option<&str> {
+        if cfg!(debug_assertions) {
+            self.get(key)
+        } else {
+            None
+        }
+    }
 }

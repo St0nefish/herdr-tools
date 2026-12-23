@@ -1,0 +1,6 @@
+# actionlint 1.7.12 (the newest release) does not know GitHub's `cache-mode` workflow key yet. slow.yml sets it on
+# purpose (see its header); ignore only that error, only there. Drop this when actionlint learns the key.
+paths:
+  .github/workflows/slow.yml:
+    ignore:
+      - 'unexpected key "cache-mode" for "workflow" section'

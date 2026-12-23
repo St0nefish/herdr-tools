@@ -20,6 +20,7 @@ concurrency:
 
 jobs:
   arm:
+    if: github.repository == 'St0nefish/herdr-tools' # a fork has no self-hosted runner
     runs-on: self-hosted
     environment: release # holds the App key; master and v* only
     timeout-minutes: 5

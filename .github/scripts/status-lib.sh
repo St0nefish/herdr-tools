@@ -28,12 +28,17 @@ latest_status() {
        | "\(.state) \(.description // "")"'
 }
 
-# True when <head> carries a `ci-slow` success that names <tree>: that exact tree passed
-# the slow tier. slow.yml writes "... tree <full tree hash>" into the description.
-tested_tree() {
-  local head=$1 tree=$2 st
+# The id of the slow.yml run whose `ci-slow` success on <head> names <tree>: that run
+# tested exactly that tree and built its archives (herdr-tools-tree-<tree>, uploaded by
+# that run). Prints nothing (status 1) when the newest ci-slow is not such a success.
+# slow.yml writes "... tree <full tree hash>; run <run id>" into the description; an older
+# description without a run id counts as untested (master.yml then runs its fallback).
+tested_run() {
+  local head=$1 tree=$2 st run
   st=$(latest_status "$head" ci-slow)
-  [[ "$st" == success* && "$st" == *"tree ${tree}"* ]]
+  [[ "$st" == success* && "$st" =~ tree\ ${tree}\;\ run\ ([0-9]+)$ ]] || return 1
+  run=${BASH_REMATCH[1]}
+  echo "$run"
 }
 
 comment() {

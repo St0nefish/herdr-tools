@@ -1,0 +1,99 @@
+name: Lint
+
+# The lint tier, called by:
+#   ci-fast.yml  on a same-repository PR (GitHub's test merge)
+#   slow.yml     on the merge of a fork's PR head onto the pinned master, once the owner
+#                armed it (ci-fast runs nothing for a fork's PR)
+#
+#   lint   actionlint, shellcheck, rumdl and claude (pinned in .github/scripts/ci-tools.sh),
+#          shellcheck of every tracked .sh (install.sh included), the runner-label policy
+#          (check-runners.sh), the CI script tests (test-ci-scripts.sh), the Rust-version
+#          single-source check, every manifest naming Cargo.toml's version,
+#          `claude plugin validate` — on the self-hosted Linux runner
+#
+# These run the tree's own copies of the scripts, so a PR can change what they check:
+# slow.yml also runs master's copy of check-runners.sh on a fork's merged tree, before any
+# PR code runs.
+#
+# Merge mode (base-sha + head-sha + expected-tree): the job rebuilds the merge with
+# .github/scripts/merge-tree.sh and refuses a different tree. Otherwise: the caller's ref.
+
+on:
+  workflow_call:
+    inputs:
+      base-sha:
+        type: string
+        required: false
+        default: ""
+      head-sha:
+        type: string
+        required: false
+        default: ""
+      expected-tree:
+        type: string
+        required: false
+        default: ""
+
+defaults:
+  run:
+    shell: bash
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: self-hosted
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.base-sha }}
+          fetch-depth: ${{ inputs.expected-tree == '' && 1 || 0 }}
+          # merge-tree.sh may fetch the PR head, then drops the credentials.
+          persist-credentials: ${{ inputs.expected-tree != '' }}
+
+      - name: Merge the PR onto the pinned master
+        if: inputs.expected-tree != ''
+        env:
+          BASE_SHA: ${{ inputs.base-sha }}
+          HEAD_SHA: ${{ inputs.head-sha }}
+          EXPECTED_TREE: ${{ inputs.expected-tree }}
+        run: .github/scripts/merge-tree.sh "$BASE_SHA" "$HEAD_SHA" "$EXPECTED_TREE"
+
+      # actionlint, shellcheck, rumdl and claude, pinned in .github/scripts/ci-tools.sh.
+      - uses: ./.github/actions/ci-tools
+        with:
+          set: lint
+
+      - name: shellcheck
+        run: |
+          shellcheck --version
+          git ls-files -z '*.sh' | xargs -0 shellcheck -x
+
+      - name: actionlint
+        run: |
+          actionlint -version
+          actionlint
+
+      - name: Runner labels (paid GitHub-hosted minutes only where allowed)
+        run: .github/scripts/check-runners.sh
+
+      - name: CI script tests
+        run: .github/scripts/test-ci-scripts.sh
+
+      - name: Rust version only in rust-toolchain.toml
+        run: .github/scripts/check-rust-pin.sh
+
+      - name: Every manifest names Cargo.toml's version
+        run: scripts/set-version.sh --check
+
+      - name: rumdl
+        run: |
+          rumdl --version
+          rumdl check .
+
+      - name: claude plugin validate
+        run: |
+          claude --version
+          claude plugin validate .
