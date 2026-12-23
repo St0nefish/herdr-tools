@@ -22,8 +22,8 @@ name: CI fast
 # pull_request run uses the PR's copy of this file, which a fork can edit (drop the
 # condition, add a job). The boundary is the repository's fork-PR approval policy
 # ("Require approval for all external contributors": a fork's run waits for an approval
-# the owner never gives) plus the workflows that run from master's copy (slow-trigger.yml,
-# slow.yml). The condition stays as defence in depth. Every job also requires
+# the owner never gives) plus master's copy of what a fork's PR reaches (slow-trigger.yml's
+# `workflow_run` trigger, slow.yml). The condition stays as defence in depth. Every job also requires
 # St0nefish/herdr-tools: a fork has no self-hosted runner, so its own PRs would queue.
 
 on:
