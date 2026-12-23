@@ -9,7 +9,7 @@ use std::io::Read;
 use crate::env::Env;
 use crate::hooks::terminal_id;
 use crate::proc::{hc, hc_json, RunResult};
-use crate::util::{err, out, safe_addr, truthy};
+use crate::util::{err, flat, out, safe_addr, truthy};
 
 const USAGE: &str = "usage: herdr-tools agent <verb>
   spawn <name> \"<brief>\" [--cwd <dir>] [--ask \"<question>\"] [--brief-file <file>] [-- <program> [args...]]
@@ -40,14 +40,19 @@ const HELP_SPAWN: &str = "usage: herdr-tools agent spawn <name> \"<brief>\" [--c
   --cwd:   the directory it works in (default: the current one).
   -- <program> [args...]: what to run instead of claude, for example `-- copilot` or `-- claude --model opus`.
   copilot children start in autopilot with `--model auto` and Copilot's smart (assisted) approval, answered for you.
-  Change that with --model <m>, --approve smart|all|manual, --allow <rule> and --deny <rule> (Copilot rules such as
+  Change that with --model <m>, --approve smart|manual, --allow <rule> and --deny <rule> (Copilot rules such as
   `shell(git:*)`; repeatable), or start clean with --no-defaults. Your own flags after `--` (--model, --autopilot,
-  --yolo ...) win over the matching default.
+  --mode ...) win over the matching default.
+  Allow-everything is refused unless your user started herdr with HERDR_AGENT_ALLOW_ALL=1: --approve all, and
+  --yolo, --allow-all, --allow-all-tools, --dangerously-skip-permissions or --permission-mode bypassPermissions
+  after `--`.
   Example: herdr-tools agent spawn fixer \"Fix the failing test in src/x.rs.\" --cwd /path/to/repo";
 const HELP_TELL: &str = "usage: herdr-tools agent tell parent <text...>
        herdr-tools agent tell child <name> <text...>
        herdr-tools agent tell peer <id> <text...>
-  Sends the text (all remaining words, quote it if it has special characters). The role must be true: a child is one
+  Sends the text (all remaining words, quote it if it has special characters) as ONE line: newlines, tabs and other
+  control characters become spaces (they would act as keys in the receiver), and more than 8000 characters is
+  refused (write a file and send its path). The role must be true: a child is one
   you started, a peer is another top-level agent session outside your tree (its id is in `ls peers`). Anything else
   is refused with what it really is, as is a session that is not an agent (text would run as a command), one that has
   exited, and one that is blocked on a person. A peer sees your message marked as from a peer, not from its user.";
@@ -395,6 +400,57 @@ fn copilot_flags(
     Ok((v, if autopilot { Some(approve.unwrap_or(Approve::Smart)) } else { None }))
 }
 
+/// The opt-in a person sets (in the environment herdr-tools runs in) to let `spawn` start a child that approves
+/// everything: `--approve all`, or an allow-all flag of the child's own after `--`.
+const ALLOW_ALL_VAR: &str = "HERDR_AGENT_ALLOW_ALL";
+
+/// The first allow-everything request in a spawn: `--approve all`, or a program flag that turns every permission
+/// prompt off (Copilot `--yolo`, `--allow-all`, `--allow-all-tools`; Claude `--dangerously-skip-permissions`,
+/// `--allow-dangerously-skip-permissions`, `--permission-mode bypassPermissions`). A known-flag list, not a sandbox:
+/// `--allow` rules and other settings still pass, and an agent that can run any shell command can start a program
+/// itself.
+fn allow_all_request(approve: Option<Approve>, program: &[String]) -> Option<String> {
+    if approve == Some(Approve::All) {
+        return Some("--approve all".into());
+    }
+    const FLAGS: [&str; 5] = [
+        "--yolo",
+        "--allow-all",
+        "--allow-all-tools",
+        "--dangerously-skip-permissions",
+        "--allow-dangerously-skip-permissions",
+    ];
+    let args = program.get(1..).unwrap_or(&[]);
+    for (i, a) in args.iter().enumerate() {
+        let (flag, inline) = match a.split_once('=') {
+            Some((f, v)) => (f, Some(v)),
+            None => (a.as_str(), None),
+        };
+        if FLAGS.contains(&flag) {
+            return Some(flag.to_string());
+        }
+        if flag == "--permission-mode" {
+            let v = inline.or_else(|| args.get(i + 1).map(String::as_str)).unwrap_or("");
+            if v.eq_ignore_ascii_case("bypassPermissions") {
+                return Some("--permission-mode bypassPermissions".into());
+            }
+        }
+    }
+    None
+}
+
+/// Refuse an allow-everything child unless the person opted in.
+fn check_allow_all(env: &Env, approve: Option<Approve>, program: &[String]) -> Result<(), String> {
+    match allow_all_request(approve, program) {
+        Some(what) if !env.is(ALLOW_ALL_VAR, "1") => Err(format!(
+            "{what} would start a child that runs every tool without asking anyone, so it is off by default. Only \
+your user can turn it on, by starting herdr (or this session) with {ALLOW_ALL_VAR}=1; do not set it yourself. Without \
+it, use --approve smart (the default) or --approve manual, or --allow <rule> for the tools the child needs"
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Why a copilot child is still idle at turn 0, from its screen: the two startup dialogs Copilot reports as `idle`.
 fn startup_dialog_reason(screen: &str) -> &'static str {
     if screen.contains("trust the files in this folder") {
@@ -545,6 +601,7 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
                 .into(),
         );
     }
+    check_allow_all(env, approve, &program)?;
     let mut dialog_answer = None;
     if copilot {
         let (flags, answer) = copilot_flags(&program[1..], model, &allow, &deny, approve, no_defaults)?;
@@ -656,15 +713,23 @@ fn unreachable(c: &Term, peer: bool) -> Option<String> {
     None
 }
 
-/// One line of plain text: newlines, tabs and control characters become single spaces, so a message cannot end its own
-/// frame and pose as a second, unmarked one.
-fn flat(s: &str) -> String {
-    s.chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+/// Longest text (characters) `tell` sends; more goes in a file the receiver reads.
+const TELL_MAX: usize = 8000;
+
+/// The words of a message, as `util::flat` makes them: one line, no control characters. Every role gets the same
+/// treatment, so no sender can type a keystroke (Enter, Esc, Ctrl-C) into another session. Too long is refused, not cut.
+fn message(words: &[String]) -> Result<String, String> {
+    let m = flat(&words.join(" "), usize::MAX);
+    if m.is_empty() {
+        return Err("the text to send is empty".into());
+    }
+    let n = m.chars().count();
+    if n > TELL_MAX {
+        return Err(format!(
+            "the text is {n} characters, more than {TELL_MAX}: write it to a file and send its path instead"
+        ));
+    }
+    Ok(m)
 }
 
 fn tell(env: &Env, args: &[String]) -> Result<i32, String> {
@@ -685,7 +750,7 @@ fn tell(env: &Env, args: &[String]) -> Result<i32, String> {
             if !p.get("status").and_then(|s| s.get("app")).is_some_and(|a| truthy(Some(a))) {
                 return Err("your parent is not an agent session (no agent status): text sent there would run as a shell command".into());
             }
-            (me.parent.clone(), "parent".to_string(), args[1..].join(" "))
+            (me.parent.clone(), "parent".to_string(), message(&args[1..])?)
         }
         "child" | "peer" => {
             if args.len() < 3 {
@@ -704,15 +769,15 @@ fn tell(env: &Env, args: &[String]) -> Result<i32, String> {
                 return Err(why);
             }
             if role == "child" {
-                (t.addr.clone(), format!("child {}", t.label()), args[2..].join(" "))
+                (t.addr.clone(), format!("child {}", t.label()), message(&args[2..])?)
             } else {
                 let mine = all.iter().find(|x| x.addr == me.id);
-                let place = flat(mine.map(|m| m.place.as_str()).unwrap_or(""));
+                let place = flat(mine.map(|m| m.place.as_str()).unwrap_or(""), 120);
                 let from = if place.is_empty() { me.id.clone() } else { format!("{} ({place})", me.id) };
                 let msg = format!(
                     "[From peer {from}, not your user. Reply: herdr-tools agent tell peer {} \"<text>\"] {}",
                     me.id,
-                    flat(&args[2..].join(" "))
+                    message(&args[2..])?
                 );
                 let at =
                     if t.place.is_empty() { format!("cwd {}", t.cwd) } else { format!("{}, cwd {}", t.place, t.cwd) };

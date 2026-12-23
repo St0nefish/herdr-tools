@@ -134,10 +134,20 @@ impl Fixture {
         let mut c = Command::new(&self.exe);
         c.args(args).env_clear().envs(env).current_dir(&self.root);
         c.stdin(std::process::Stdio::null());
-        wait_timeout(
-            c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap(),
-            std::time::Duration::from_secs(60),
-        )
+        c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        // A test thread that forks while another one still has a file it just wrote open makes exec fail with
+        // ETXTBSY for a moment (the child holds the write descriptor until its own exec): try again.
+        let mut tries = 0;
+        let child = loop {
+            match c.spawn() {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                r => break r.unwrap(),
+            }
+        };
+        wait_timeout(child, std::time::Duration::from_secs(60))
     }
 
     fn version(&self) -> String {
@@ -351,7 +361,9 @@ fn anonymous_downloads_use_the_public_urls_and_a_404_says_what_to_do() {
         f.env(&[("HERDR_TOOLS_BASE_URL", ""), ("HERDR_TOOLS_API_URL", &srv.url), ("HERDR_TOOLS_REPO", "o/private")]);
     let r = f.run(&["self-update", "--check"], &env);
     assert_eq!(r.status, 1);
-    for want in ["was not found on github.com/o/private", "gh auth login", "GH_TOKEN", "public"] {
+    for want in
+        ["was not found on github.com/o/private", "releases", "private fork or mirror", "gh auth login", "GH_TOKEN"]
+    {
         assert!(r.stderr.contains(want), "{want}: {}", r.stderr);
     }
 }
@@ -375,6 +387,71 @@ fn doctor_checks_the_release_only_when_asked() {
     let r = f.run(&["doctor", "--json", "--online"], &env);
     let v = ids(&r).into_iter().find(|c| c["id"] == "version").unwrap();
     assert_eq!(v["status"], "skip", "{v}");
+}
+
+/// A gh that is logged in, serves the release from the fixture mirror, answers `api repos/<repo>` with `api`, and
+/// logs every `attestation` call's arguments to <root>/attest.log (exit `verify_exit`).
+fn fake_gh(f: &Fixture, next: &str, name: &str, api: &str, verify_exit: i32) -> PathBuf {
+    let dl = f.root.join("mirror").join("download").join(format!("v{next}"));
+    let gh = f.root.join("gh");
+    let log = f.root.join("attest.log");
+    fs::write(
+        &gh,
+        format!(
+            "#!/bin/sh\ncase \"$1 $2\" in\n\
+             'auth status') exit 0 ;;\n\
+             'release view') echo '{{\"tagName\":\"v{next}\",\"assets\":[{{\"name\":\"{name}\"}},{{\"name\":\"SHA256SUMS\"}}]}}' ;;\n\
+             'release download') while [ $# -gt 0 ]; do case \"$1\" in --pattern) p=$2 ;; --dir) d=$2 ;; esac; shift; done; /bin/cp \"{dl}/$p\" \"$d/$p\" ;;\n\
+             'api '*) echo '{api}' ;;\n\
+             'attestation verify') shift 2; printf '%s\\n' \"$@\" > '{log}'; exit {verify_exit} ;;\n\
+             *) exit 1 ;;\n\
+             esac\n",
+            dl = dl.display(),
+            log = log.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    gh
+}
+
+#[test]
+fn provenance_is_pinned_to_the_release_workflow() {
+    let Some(f) = Fixture::new("su-attest") else { return };
+    let next = bump(V, 1);
+    let name = f.publish(&next, &format!("herdr-tools {next}"), None, false);
+    let gh = fake_gh(&f, &next, &name, "false", 0);
+    let env = f.env(&[
+        ("HERDR_TOOLS_BASE_URL", ""),
+        ("HERDR_TOOLS_GH", &gh.display().to_string()),
+        ("HERDR_TOOLS_REPO", "o/r"),
+    ]);
+    let r = f.run(&["self-update", "--yes"], &env);
+    assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
+    assert!(
+        r.stdout.contains("provenance ok: gh attestation verify (signed by o/r/.github/workflows/release.yml)"),
+        "{}",
+        r.stdout
+    );
+    let args: Vec<String> = fs::read_to_string(f.root.join("attest.log")).unwrap().lines().map(String::from).collect();
+    let pair = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).cloned();
+    assert_eq!(pair("--repo").as_deref(), Some("o/r"), "{args:?}");
+    assert_eq!(pair("--signer-workflow").as_deref(), Some("o/r/.github/workflows/release.yml"), "{args:?}");
+    assert_eq!(f.version(), format!("herdr-tools {next}"));
+
+    // A refused attestation replaces nothing.
+    let Some(f) = Fixture::new("su-attest-bad") else { return };
+    let name = f.publish(&next, &format!("herdr-tools {next}"), None, false);
+    let gh = fake_gh(&f, &next, &name, "false", 1);
+    let env = f.env(&[
+        ("HERDR_TOOLS_BASE_URL", ""),
+        ("HERDR_TOOLS_GH", &gh.display().to_string()),
+        ("HERDR_TOOLS_REPO", "o/r"),
+    ]);
+    let r = f.run(&["self-update", "--yes"], &env);
+    assert_eq!(r.status, 1, "{}{}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("gh attestation verify refused"), "{}", r.stderr);
+    assert_ne!(f.version(), format!("herdr-tools {next}"));
 }
 
 #[test]
@@ -406,7 +483,7 @@ fn a_failed_visibility_lookup_is_not_reported_as_a_private_repo() {
     assert!(r.stdout.contains("via gh"), "{}", r.stdout);
     assert!(!r.stdout.contains("private"), "{}", r.stdout);
     assert!(
-        r.stdout.contains("provenance: not checked (could not ask GitHub") && r.stdout.contains("HTTP 502"),
+        r.stdout.contains("WARNING: provenance not checked (could not ask GitHub") && r.stdout.contains("HTTP 502"),
         "{}",
         r.stdout
     );

@@ -595,25 +595,30 @@ fn notification_type(p: &Obj) -> String {
 /// ask_user question form (`preToolUse` for the ask_user tool: toolArgs.message and a schema whose properties may
 /// carry an `enum` of choices). None for any other tool.
 fn blocked_ask(event: &str, p: &Obj) -> Option<String> {
-    use crate::hooks::claude::SUMMARY_MAX;
+    use crate::hooks::claude::{quoted, SUMMARY_MAX};
+    use crate::util::flat;
     let tool = p.get("toolName").and_then(Value::as_str).unwrap_or("");
     match event {
         "notification" => {
-            let msg = clip(p.get("message").and_then(Value::as_str).unwrap_or(""), SUMMARY_MAX);
-            let msg = msg.trim().trim_end_matches('.');
-            Some(if msg.is_empty() { "it asks permission".into() } else { format!("it asks permission: {msg}") })
+            let msg = flat(p.get("message").and_then(Value::as_str).unwrap_or(""), SUMMARY_MAX);
+            let msg = msg.trim_end_matches('.');
+            Some(if msg.is_empty() {
+                "it asks permission".into()
+            } else {
+                format!("it asks permission: {}", quoted(msg, SUMMARY_MAX))
+            })
         }
         "preToolUse" if tool == "ask_user" => {
             let args = p.get("toolArgs")?;
-            let q = clip(args.get("message").and_then(Value::as_str)?, SUMMARY_MAX).replace('"', "'");
+            let q = quoted(args.get("message").and_then(Value::as_str)?, SUMMARY_MAX);
             let choices: Vec<String> = args
                 .get("requestedSchema")
                 .and_then(|s| s.get("properties"))
                 .and_then(Value::as_object)
                 .and_then(|props| props.values().find_map(|v| v.get("enum").and_then(Value::as_array)))
-                .map(|e| e.iter().filter_map(Value::as_str).map(|l| clip(l, 80).replace('"', "'")).collect())
+                .map(|e| e.iter().filter_map(Value::as_str).map(|l| flat(l, 80).replace('"', "'")).collect())
                 .unwrap_or_default();
-            let mut s = format!("it asks: \"{q}\"");
+            let mut s = format!("it asks: {q}");
             if !choices.is_empty() {
                 s.push_str(&format!(" Options: {}", choices.join(" | ")));
             }

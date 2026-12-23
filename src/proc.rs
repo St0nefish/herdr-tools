@@ -36,7 +36,7 @@ pub fn is_executable(f: &str) -> bool {
     true
 }
 
-/// Find a program: a name with a folder is checked as is, a bare name in each PATH folder. Windows adds the PATHEXT
+/// Find a program: a name with a folder is checked as is, a bare name in each absolute PATH folder. Windows adds the PATHEXT
 /// extensions to a name without one. `exists` replaces the file-system check (tests of other platforms).
 pub fn which_with(name: &str, env: &Env, exists: &dyn Fn(&str) -> bool) -> Option<String> {
     if name.is_empty() {
@@ -59,7 +59,9 @@ pub fn which_with(name: &str, env: &Env, exists: &dyn Fn(&str) -> bool) -> Optio
     }
     let path = env.get("PATH").unwrap_or("");
     let sep = if p.is_windows() { ';' } else { ':' };
-    for d in path.split(sep).filter(|s| !s.is_empty()) {
+    // Only absolute folders: an empty, `.` or relative entry would find a program planted in the current folder (the
+    // hooks run in the project).
+    for d in path.split(sep).filter(|d| crate::paths::is_absolute(p, d)) {
         for e in &exts {
             let f = join(p, &[d, &format!("{name}{e}")]);
             if exists(&f) {
@@ -119,11 +121,14 @@ fn seam(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Find a tool. HERDR_TOOLS_<NAME> (HERDR_BG_HC for hc) names another program in its place (tests). On Windows a
-/// PowerShell shim (`.ps1`) is found too, so the doctor can say why it will not run it.
+/// Find a tool. HERDR_TOOLS_<NAME> (debug builds only: a test seam) or HERDR_BG_HC (for hc) names another program in
+/// its place. On Windows a PowerShell shim (`.ps1`) is found too, so the doctor can say why it will not run it.
 pub fn find_tool_with(name: &str, env: &Env, exists: &dyn Fn(&str) -> bool) -> Option<Tool> {
     let p = env.platform();
-    let target = seam(name).and_then(|k| env.get(k)).unwrap_or(name).to_string();
+    let target = seam(name)
+        .and_then(|k| if k == "HERDR_BG_HC" { env.get(k) } else { env.test_seam(k) })
+        .unwrap_or(name)
+        .to_string();
     let mut f = which_with(&target, env, exists);
     if f.is_none() && p.is_windows() && ext_of(p, &target).is_empty() {
         f = which_with(&format!("{target}.ps1"), env, exists);
@@ -213,16 +218,16 @@ impl RunResult {
     }
 }
 
-/// Test seams: HERDR_TEST_TIME_DIV=n divides every timeout by n; HERDR_TEST_TIMEOUT_MS caps it.
+/// Test seams (debug builds only): HERDR_TEST_TIME_DIV=n divides every timeout by n; HERDR_TEST_TIMEOUT_MS caps it.
 pub fn cap_timeout(ms: u64, env: &Env) -> u64 {
     let mut t = ms;
-    if let Some(d) = env.get("HERDR_TEST_TIME_DIV") {
+    if let Some(d) = env.test_seam("HERDR_TEST_TIME_DIV") {
         if d.len() <= 4 && !d.starts_with('0') && d.bytes().all(|b| b.is_ascii_digit()) {
             let d: u64 = d.parse().unwrap_or(1);
             t = t.div_ceil(d);
         }
     }
-    if let Some(c) = env.get("HERDR_TEST_TIMEOUT_MS") {
+    if let Some(c) = env.test_seam("HERDR_TEST_TIMEOUT_MS") {
         if let Ok(c) = c.parse::<u64>() {
             t = t.min(c);
         }
@@ -502,6 +507,18 @@ mod tests {
         assert_eq!(which_with("pi", &env, &ex), None, "pi.ps1 is not in PATHEXT");
         assert_eq!(which_with("C:\\bin\\copilot", &env, &ex).as_deref(), Some("C:\\bin\\copilot.exe"));
         assert_eq!(which_with("", &env, &ex), None);
+    }
+
+    #[test]
+    fn relative_path_entries_are_skipped() {
+        let env = Env::from_pairs(&[("PATH", ".:bin::./x:/usr/bin")]).with_platform(Platform::Linux);
+        let ex = |f: &str| f.ends_with("/hc");
+        assert_eq!(which_with("hc", &env, &ex).as_deref(), Some("/usr/bin/hc"));
+        let env = Env::from_pairs(&[("PATH", ".:bin")]).with_platform(Platform::Linux);
+        assert_eq!(which_with("hc", &env, &ex), None);
+        let env =
+            Env::from_pairs(&[("Path", ".;bin;C:bin;C:\\bin"), ("PATHEXT", ".exe")]).with_platform(Platform::Windows);
+        assert_eq!(which_with("hc", &env, &|f: &str| f.ends_with("hc.exe")).as_deref(), Some("C:\\bin\\hc.exe"));
     }
 
     #[test]

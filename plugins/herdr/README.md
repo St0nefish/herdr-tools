@@ -91,14 +91,15 @@ session and another session's child are not peers). A target that is not the rol
 is and the command that fits (`t1d is a peer, not a child: use tell peer t1d`), so a brief or note that carries a wrong
 address cannot reach an unrelated session. `tell` also refuses a target with no agent status (text typed into a shell
 would run as a command), an exited session and a blocked one (`hc send` would refuse it too: it needs a person), with
-a message that says why.
+a message that says why. Every `tell` sends one line: newlines, tabs and all other control characters become spaces
+(they would act as keys in the receiver), and more than 8000 characters is refused.
 
 - `ls [parent|children|peers]` prints one tab-separated line per session: role, id (its name, else its address),
   status, where (Herdr's space / tab) and cwd. A peer's id is taken from a fresh `ls`, never remembered. A peer on
   another machine shows with its `machine/tN` address, but the `Reply:` line carries only the sender's local id, so a
   cross-machine reply is not reliable. Only a top-level session tells a peer: a spawned child is refused and told to
   use `tell parent`.
-- `tell peer` prints who received it (`sent to peer t1d (homelab-admin / 2, cwd /path)`) and delivers
+- `tell peer` prints who received it (`sent to peer t1d (space-a / 2, cwd /path)`) and delivers
   `[From peer <caller> (<where>), not your user. Reply: herdr-tools agent tell peer <caller> "<text>"] <text>`, so the
   receiver can tell it from its user and knows how to answer. A peer gets no done-alert and has no `wait`: the reply
   is a new message. A peer idle before its first turn is reachable (a person's own session sits there).
@@ -110,7 +111,10 @@ a message that says why.
   assisted ("smart") approval. Autopilot asks for its permission policy in a startup dialog ("Enable autopilot mode"), so
   `spawn` watches the child's screen for a few seconds and answers it (`down` once, then `enter` for Assisted;
   `--approve all` presses only `enter`, `--approve manual` presses `down` twice); Copilot says the choice is for this
-  session only and leaves its saved defaults unchanged. `--model <m>`, `--approve smart|all|manual`, `--allow <rule>` and
+  session only and leaves its saved defaults unchanged. `--approve all`, and an allow-everything flag after `--`
+  (`--yolo`, `--allow-all`, `--allow-all-tools`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`,
+  `--permission-mode bypassPermissions`), are refused unless `HERDR_AGENT_ALLOW_ALL=1` is set in the environment
+  `herdr-tools` runs in. `--model <m>`, `--approve smart|all|manual`, `--allow <rule>` and
   `--deny <rule>` (repeatable, Copilot's rule syntax) change it, `--no-defaults` starts clean, and the caller's own
   `--model`, `--autopilot`, `--mode`, `--plan`, `--yolo`, `--allow-all` ... after `--` win (a mode flag turns the
   autopilot default and the dialog answer off). Cost flags (`--max-ai-credits`, ...) are never added. Copilot's
@@ -164,7 +168,8 @@ cron holds the alert until it has fired and its follow-up turn has ended (checke
 
 `herdr-tools hook child-blocked` (`PermissionRequest` hook, and `PreToolUse` matching `AskUserQuestion`): when a session
 with a parent terminal is about to show a person a permission dialog or a question, it sends the parent what is being
-asked: the tool and its command or file path (cut to 300 characters), or the first question with its options. It is
+asked: the tool and its command or file path (one line, cut to 300 characters, in quotes marked as the child's
+untrusted text), or the first question with its options. It is
 passive: it prints nothing and never answers the dialog. The note tells the parent to tell its user and not to tell the
 child to continue; the child's screen is `herdr-tools agent read child <child>` (`hc read <machine>/<addr>` for a parent on
 another machine). Unlike the finish alert it has no "still working" or "already reported" rule, and an in-process
