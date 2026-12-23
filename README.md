@@ -44,19 +44,14 @@ x86_64/ARM64), checks it against the release's `SHA256SUMS` (a mismatch installs
 for the tools it finds and asks y/N. Without a terminal to ask on it shows the plan and prints the command to run.
 Re-running the line upgrades.
 
-**While the repo is private** the URLs above answer 404 without a GitHub login. Log in to the GitHub CLI
-(`gh auth login`) and fetch the script through it; the script then downloads through `gh` too:
+No GitHub login is needed: the downloads are anonymous (GitHub allows 60 API calls an hour per address; a 403 says
+so). When `gh` is installed and logged in the scripts download through it instead, and `GH_TOKEN` (or `GITHUB_TOKEN`)
+is used when set. To install from a private fork or mirror, set `HERDR_TOOLS_REPO=<owner>/<repo>`, log in to `gh`
+(or set `GH_TOKEN`) and fetch the script through `gh`:
 
 ```bash
-gh api repos/St0nefish/herdr-tools/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
+gh api repos/<owner>/<repo>/contents/install.sh -H 'Accept: application/vnd.github.raw' | HERDR_TOOLS_REPO=<owner>/<repo> sh
 ```
-
-```powershell
-& ([scriptblock]::Create((gh api repos/St0nefish/herdr-tools/contents/install.ps1 -H 'Accept: application/vnd.github.raw' | Out-String)))
-```
-
-Without `gh`, set `GH_TOKEN` (or `GITHUB_TOKEN`) to a token that can read the repo. Once the repo or its releases are
-public, the one-liners work with neither.
 
 Options (`sh -s -- <options>` after the pipe; on Windows the scriptblock form
 `& ([scriptblock]::Create((irm <url>))) -Yes -AddToPath`, or the environment variables, since `irm | iex` cannot pass
@@ -113,10 +108,10 @@ Windows 10 1803+) or `gh`.
 Cargo needs Rust 1.98 or newer (`rust-toolchain.toml` pins the version a clone builds with). Then `herdr-tools install`
 as above. `herdr-tools self-update` works on a cargo-installed binary too (it replaces it with the release build).
 
-### 4. Colleague checklist
+### 4. Checklist
 
 1. Herdr installed and running; open a Herdr terminal.
-2. Run the one-liner for your OS (while private: the `gh api` form, after `gh auth login`).
+2. Run the one-liner for your OS.
 3. Answer `y` to the plan, or re-run with `--yes` / `-Yes`.
 4. New terminal: `herdr-tools version` works (on PATH), `herdr-tools doctor` shows no `fail`.
 5. Restart your agents so they pick up the plugin and PATH.
@@ -190,7 +185,7 @@ built into the binary and GitHub (for development).
 | `--all-layout` (`layout.clone` + rewrite) | Tested with a stub `herdr-app` and compared with the `jq` patch; not tried against a real `herdr-app` | Not tested | Not tested |
 | Installer, doctor | Verified live: dry run and doctor on a real machine; install, re-run and uninstall with the real `claude`, `copilot`, `pi` and `herdr-app` in a scratch home | Compiled; macOS paths unit-tested on Linux | Test suites pass under Wine; Windows paths and program rules unit-tested |
 | Bootstrap scripts | `install.sh` run against a local release (download, sha256, refusal on mismatch) | `install.sh` not run on a Mac | `install.ps1` not run (written without PowerShell; review only) |
-| Release and CI workflows | Run on GitHub: `ci-fast`, `ci-slow`, `master.yml`, three releases (v0.6.0 to v0.6.2) and the App's roll PRs. Attestation has not run (the repo is private) | Same runs | Same runs |
+| Release and CI workflows | Run on GitHub: `ci-fast`, `ci-slow`, `master.yml`, releases since v0.6.0 and the roll PRs. Attestation not run yet (no release made while the repo is public) | Same runs | Same runs |
 
 "Under Wine" means the whole `cargo test` suite (unit and integration, with stub programs) built for
 `x86_64-pc-windows-gnu` and run with Wine on Linux: real Windows path, process and handle behaviour as far as Wine
@@ -291,7 +286,10 @@ ends; remove one with `hc label <t> bg=`.
 
 ## Licence
 
-MIT, see `LICENSE`.
+herdr-tools's own code is MIT (`LICENSE`). The four Herdr mod folders (`agents-bg/`, `sidebar-all/`, `picker-names/`,
+`new-menu-keys/`) are cut from mods that ship with the [Herdr app](https://github.com/herdrdev/herdr-app) and are
+Apache-2.0 (`LICENSE-APACHE`); `THIRD-PARTY-NOTICES.md` says which files derive from which upstream file. The binary
+embeds those mods, so the release archives carry all three files.
 
 ## Please test on Windows (and macOS)
 
@@ -317,29 +315,29 @@ version:
 
 ## Development
 
-See `AGENTS.md`. In short: `./test.sh` runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+See `CONTRIBUTING.md` and `AGENTS.md`. In short: `./test.sh` runs `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
 `cargo test`, the version and Rust-pin checks, and then whatever of cargo deny, node (the JavaScript tests of the mod
 and the pi extension; optional), shellcheck, actionlint, rumdl, `claude plugin validate .` and `herdr-app check` is
 installed. `cargo deny check` and `cargo audit` cover the three dependencies (`serde_json`, `sha2`, `libc`).
 
-### Releasing (pr-manual-release)
+### Releasing
 
-`master` is protected: every change is a PR, merged (merge commit) by auto-merge once three required checks pass:
+`master` is protected: every change is a PR, merged (merge commit) by auto-merge once a maintainer arms it and the
+required checks pass:
 
 - **`ci-fast`** on every push: actionlint, shellcheck, rumdl, the version and Rust-pin checks, `claude plugin
   validate`; when a code path changed, fmt, clippy (also for all six release targets), the test suite and cargo deny.
-- **`ci-slow`** once the PR is armed for auto-merge (`gh pr merge --auto --merge`; nothing arms a PR on open) and `ci-fast` passed: the PR
+- **`ci-slow`** once a maintainer has armed the PR for auto-merge and `ci-fast` passed: the PR
   merged onto master is tested on Linux, macOS and Windows and built for all six release targets, each smoke-tested on
   its own OS where the runner can run it, packed as `herdr-tools-<version>-<target>.tar.gz`/`.zip` + `SHA256SUMS`.
-- **`pr-gate/approval`**, posted by pr-gate: at once for the owner's PRs; otherwise on the owner's approval or, for
-  Dependabot and Hermes PRs, the reviewer's.
+A fork's PR gets no CI until a maintainer has reviewed it (see `CONTRIBUTING.md`).
 
-Every job runs on the owner's self-hosted Linux runners (label `self-hosted`) except one GitHub-hosted job per OS for
+Every job runs on the maintainer's self-hosted Linux runners (label `self-hosted`) except one GitHub-hosted job per OS for
 macOS and Windows (their test suite and two release builds, only for a tree with a code change that has no archives
 yet). `.github/scripts/check-runners.sh` (in `test.sh` and `ci-fast`) fails any other GitHub-hosted runner.
 
 A merge ships nothing. The master workflow attaches the tested archives to the merge commit (an Actions artifact,
-kept 90 days) and posts a `verified` status. **The owner releases by hand**:
+kept 90 days) and posts a `verified` status. **The maintainer releases by hand**:
 
 ```bash
 gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-notes --latest=false
@@ -348,8 +346,8 @@ gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-no
 `X.Y.Z` must be `Cargo.toml`'s version at that commit. The release workflow checks the sender, the tag, the version,
 that it is the highest release and that the commit was verified, then attaches that commit's archives and
 `SHA256SUMS` (never rebuilt) plus build provenance when the repo is public, marks the release latest, fills empty notes,
-and opens the roll PR moving master to the next patch version. Details, recovery and the one-time GitHub setup:
-`docs/release-setup.md`.
+and opens the roll PR moving master to the next patch version. Details, recovery and the maintainer's one-time GitHub
+setup: `docs/release-setup.md`.
 
 **The version rule.** `Cargo.toml` is the single source and on master it always names the **next** release.
 `scripts/set-version.sh` moves `Cargo.toml`, `Cargo.lock`, `package.json` and both plugin manifests together (a test

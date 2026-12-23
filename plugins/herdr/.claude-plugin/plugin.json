@@ -5,6 +5,9 @@
   "author": {
     "name": "Logan Gagne"
   },
+  "homepage": "https://github.com/St0nefish/herdr-tools",
+  "repository": "https://github.com/St0nefish/herdr-tools",
+  "license": "MIT",
   "network": {
     "hosts": []
   }

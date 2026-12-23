@@ -14,38 +14,27 @@ makes `<n>-bg`) and the opt-in all-in-one one (`sidebar-all`: machines, spaces a
 `install --all-layout <n>` makes `<n>-all`, same rewrite as `sidebar-all/layout.patch.jq`). Installing a mod never changes a
 layout. Both mods are in `build.rs` ROOTS; `check-upstream` reads each folder's `origin.json` top entry and its `also` entries.
 
-## Workflow (pr-manual-release)
+## Workflow
 
-The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-workflow-patterns.md`; copied from
-`St0nefish/template-pr-manual-release`). One-time GitHub setup and the exercise plan: `docs/release-setup.md`.
-
-- Default branch `master`, protected: never push to it. Work in a worktree under
-  `/data/workspace/worktrees/herdr-tools-<branch>` (never edit in the primary checkout), push the branch, open a PR. The
-  required checks are `ci-fast`, `ci-slow` and `pr-gate/approval`. Nothing arms a PR on open: arm your own with
-  `gh pr merge <n> --auto --merge`, and it merges (merge commit) when all three are green. pr-gate (`St0nefish/pr-gate`)
-  passes owner PRs at once; other PRs need the owner's APPROVE or arm after the last push; bot PRs
-  (`st0nefish-hermes[bot]`, `dependabot[bot]`) pass on the reviewer App's APPROVE of the head (`agent-review` label);
-  CI App roll PRs pass and arm themselves; `dependabot-arm.yml` arms Dependabot PRs every 15 minutes. Read
-  history with `git log --first-parent`. Edit files in place: no `.bak`/`.orig` copies.
-- `ci-fast` (`ci-fast.yml`): lint always; fmt, clippy (host and all six release targets), `cargo test`, cargo deny when
-  a code path changed (`.github/scripts/code-paths.sh`). `ci-slow` (status from `slow.yml`, run from master once the PR
-  is armed and `ci-fast` passed): tests on Linux, macOS, Windows and the six release builds of the PR merged onto
-  master, smoke-tested and packed (`build-binaries.yml`, `.github/scripts/package.sh`). Re-test a head: `gh run rerun
-  <id> --failed` (keeps the paid jobs that passed), or `gh workflow run slow.yml --ref master -f pr=<n>`.
-- Runners: every job is `runs-on: self-hosted` (the owner's ephemeral Linux runners on atlas, one fresh container per
-  job: only `actions/cache` survives; three runners, `herdr-tools-1`..`3`, shared with other repos) except
-  `build-binaries.yml` `native` (`macos-latest`, `windows-latest`: paid minutes, one job per OS per untested tree).
-  `hosted-watch.yml` runs here for the whole account: every 10 minutes it cancels and reports hosted Linux jobs in any
-  repository (KB `dev/tools/no-hosted-linux.md`).
-  `.github/scripts/check-runners.sh` enforces it; never add a GitHub-hosted job without the
-  owner's say. Self-hosted jobs install what the image lacks: Rust via `.github/actions/rust` (pin from
-  `rust-toolchain.toml`, installed by rustup each run, not cached), tools via `.github/actions/ci-tools` (pins in `.github/scripts/ci-tools.sh`). Only
-  `master.yml` writes caches (`slow.yml` runs on the master ref but builds merged PR code: the cache-save conditions
-  require `github.workflow != 'CI slow'`).
-- **Releasing is the owner's act**, never a merge or a version change:
+- Default branch `master`, protected: never push to it. Work on a branch (a git worktree keeps the main checkout
+  clean), push it, open a PR against `master`. Edit files in place: no `.bak`/`.orig` copies. Read history with
+  `git log --first-parent` (merge commits only).
+- Required checks: `ci-fast` (lint always; fmt, clippy for the host and all six release targets, `cargo test` and cargo
+  deny when a code path changed, see `.github/scripts/code-paths.sh`) and `ci-slow` (the PR merged onto master, tested on
+  Linux, macOS and Windows and built for the six release targets, smoke-tested and packed by
+  `.github/scripts/package.sh`). `ci-slow` runs once a maintainer arms the PR's merge; never arm or merge a PR yourself
+  unless you are the maintainer. A fork's PR gets no CI until a maintainer has reviewed it: run `./test.sh` locally and
+  report what it said (see `CONTRIBUTING.md`).
+- Runners: every Linux job is `runs-on: self-hosted` (the maintainer's ephemeral runners: only `actions/cache`
+  survives between jobs). The only GitHub-hosted jobs are `build-binaries.yml` `native` (`macos-latest`,
+  `windows-latest`). `.github/scripts/check-runners.sh` enforces it; never add a GitHub-hosted job. Self-hosted jobs
+  install what the image lacks: Rust via `.github/actions/rust` (pin from `rust-toolchain.toml`), tools via
+  `.github/actions/ci-tools` (pins in `.github/scripts/ci-tools.sh`). Only `master.yml` writes caches.
+- **Releasing is the maintainer's act**, never a merge or a version change:
   `gh release create vX.Y.Z --target <full master sha> --title vX.Y.Z --generate-notes --latest=false`.
   `release.yml` never builds: it promotes the archives `master.yml` attached to that commit (`herdr-tools-sha-<commit>`)
-  and `SHA256SUMS`, attests them when the repo is public, marks the release latest, then the App opens the roll PR.
+  and `SHA256SUMS`, attests them when the repo is public, marks the release latest, then opens the roll PR that moves
+  master to the next version. Maintainer setup: `docs/release-setup.md`.
 - **Version rule:** `Cargo.toml` is the single source; on master it names the NEXT release. Change it only with
   `scripts/set-version.sh` (it moves `Cargo.lock`, `package.json` and both plugin manifests too; `tests/manifests.rs`
   checks). The roll PR does `patch` after each release; a minor or major bump is `scripts/set-version.sh minor` by hand
@@ -93,3 +82,7 @@ The repo follows the owner's `pr-manual-release` pattern (KB `dev/tools/repo-wor
 - The `bg` label schema in `plugins/herdr/README.md` is a contract with `agents-bg`: change both together.
 - Clones keep their shipped base in `<folder>/upstream/` (`origin.json`); `herdr-tools check-upstream --source .` says
   when to re-merge. Never reformat a clone: keep its diff against the base minimal.
+- Licence: herdr-tools's own code is MIT (`LICENSE`); the four mod folders derive from Herdr's Apache-2.0 shipped mods
+  (`LICENSE-APACHE`, `THIRD-PARTY-NOTICES.md`). A clone file that differs from its base starts with a one-line
+  "Modified from ... of Herdr's shipped `<mod>` mod" comment (keep it when re-merging); `upstream/` copies stay byte
+  for byte as shipped. A new clone gets a row in `THIRD-PARTY-NOTICES.md`.

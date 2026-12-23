@@ -6,3 +6,7 @@ jsconfig.json
 
 # cargo
 /target
+
+# local lint caches
+.ruff_cache/
+.rumdl_cache/

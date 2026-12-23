@@ -6,8 +6,8 @@
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/St0nefish/herdr-tools/master/install.ps1))) -Yes -AddToPath
 #   powershell -ExecutionPolicy Bypass -File install.ps1 [options]
 #
-# While the repo is private, fetch the script with gh instead (and log in to gh, or set GH_TOKEN):
-#   & ([scriptblock]::Create((gh api repos/St0nefish/herdr-tools/contents/install.ps1 -H 'Accept: application/vnd.github.raw' | Out-String)))
+# A private fork or mirror (HERDR_TOOLS_REPO): fetch the script with gh (log in to gh, or set GH_TOKEN):
+#   & ([scriptblock]::Create((gh api repos/<owner>/<repo>/contents/install.ps1 -H 'Accept: application/vnd.github.raw' | Out-String)))
 #
 # `irm | iex` cannot pass arguments: use the environment variables, or the scriptblock form above.
 #   -Version <vX.Y.Z>      HERDR_TOOLS_VERSION        a release (default: the latest)
@@ -21,8 +21,8 @@
 # prints the command to run.
 #
 # Downloads, first that applies: HERDR_TOOLS_BASE_URL (a mirror: <base>/latest holds the tag, <base>/download/<tag>/
-# the files); gh, when it is logged in (works while the repo is private); GH_TOKEN or GITHUB_TOKEN (the REST API);
-# anonymous HTTPS (once the repo is public). HERDR_TOOLS_REPO names another owner/repo.
+# the files); gh, when it is logged in (also reads a private repo); GH_TOKEN or GITHUB_TOKEN (the REST API);
+# anonymous HTTPS (a public repo). HERDR_TOOLS_REPO names another owner/repo.
 #
 # No param() block: PowerShell would try to bind `--dry-run` and the like as its own parameters. Everything runs in
 # a child scope (nothing leaks into the session `iex` runs in) and never calls `exit` there, which would close the
@@ -103,12 +103,12 @@
   function Show-PrivateHint([string]$repo, [int]$status) {
     $m = @(
       "herdr-tools: GitHub has no release of $repo for an anonymous download (HTTP $status).",
-      "  While $repo is private, downloads need your GitHub login. Either:",
+      "  Either $repo has no release yet, or it is private (a fork or mirror), and then downloads need a GitHub login:",
       "    gh auth login                then re-run (gh is used when it is logged in), or",
       "    `$env:GH_TOKEN = '<a token that can read $repo>'   then re-run.",
-      "  To fetch this script itself while private:",
+      "  To fetch this script itself from a private repo:",
       "    & ([scriptblock]::Create((gh api repos/$repo/contents/install.ps1 -H 'Accept: application/vnd.github.raw' | Out-String)))",
-      "  Once the repo (or its releases) is public, the one-liner works with neither."
+      "  A public repo with a release needs neither."
     )
     throw ($m -join [Environment]::NewLine)
   }

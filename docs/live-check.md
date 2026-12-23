@@ -123,7 +123,7 @@ Check, in this order: the window switched to `lc-src-all` and the file has one `
 (does Herdr reload a layout file that was rewritten after the switch, or does the window show the plain clone until
 you switch away and back?); the list shows a header per machine (fold, `+`, status icon), spaces under it, agents under
 their space (with the `lc-` children and their `sleep` row), agents of a remote machine under their space, the rail under
-160 px, and drag-reorder of spaces with agent rows between. Of these the owner has seen the rendering and the space drag
+160 px, and drag-reorder of spaces with agent rows between. Of these the maintainer has seen the rendering and the space drag
 on a hand-made layout; the clone/rewrite, the rail and remote machines were never tried. Switch back to your own layout and
 delete `lc-src` and `lc-src-all` in Herdr when done.
 

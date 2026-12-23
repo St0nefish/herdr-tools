@@ -1,3 +1,4 @@
+// Modified from main.js of Herdr's shipped `picker` mod (Apache-2.0, https://github.com/herdrdev/herdr-app). See THIRD-PARTY-NOTICES.md.
 // Go to a tab. Drops from the Terminals layout's space chip (popup, at: "top"). Spaces with
 // something that needs you come first, quiet spaces (no agent running)
 // fold into "earlier". Type to filter, ↑/↓ and Enter to go, ctrl+d to close

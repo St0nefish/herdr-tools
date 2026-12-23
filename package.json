@@ -4,6 +4,14 @@
   "version": "0.6.5",
   "private": true,
   "description": "Herdr tooling (herdr-tools). This file only declares the pi extension for `pi install <clone>`; herdr-tools itself is the Rust binary herdr-tools.",
+  "author": {
+    "name": "Logan Gagne"
+  },
+  "homepage": "https://github.com/St0nefish/herdr-tools",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/St0nefish/herdr-tools.git"
+  },
   "pi": {
     "extensions": [
       "./pi/herdr-tools.ts"

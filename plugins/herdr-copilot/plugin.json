@@ -4,5 +4,8 @@
   "description": "Mirrors a GitHub Copilot CLI session's background shells and subagents into an hc (herdr-core) terminal label for the agents-bg sidebar mod, and tells a parent terminal when a child session has really finished.",
   "author": {
     "name": "Logan Gagne"
-  }
+  },
+  "homepage": "https://github.com/St0nefish/herdr-tools",
+  "repository": "https://github.com/St0nefish/herdr-tools",
+  "license": "MIT"
 }

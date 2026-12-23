@@ -7,8 +7,8 @@
 #   sh -c "$(curl -fsSL https://raw.githubusercontent.com/St0nefish/herdr-tools/master/install.sh)"
 #   curl -fsSL .../install.sh | sh -s -- --yes --components claude-plugin,watcher
 #
-# While the repo is private, fetch the script with gh instead (and log in to gh, or set GH_TOKEN):
-#   gh api repos/St0nefish/herdr-tools/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
+# A private fork or mirror (HERDR_TOOLS_REPO): fetch the script with gh (log in to gh, or set GH_TOKEN):
+#   gh api repos/<owner>/<repo>/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
 #
 # Options (or the environment variable beside each):
 #   --version <vX.Y.Z>        HERDR_TOOLS_VERSION       a release (default: the latest)
@@ -22,8 +22,8 @@
 # add. Without --yes and without a terminal to ask on (no /dev/tty), it shows the plan and prints the command to run.
 #
 # Downloads, first that applies: HERDR_TOOLS_BASE_URL (a mirror: <base>/latest holds the tag, <base>/download/<tag>/
-# the files); gh, when it is logged in (works while the repo is private); GH_TOKEN or GITHUB_TOKEN with curl (the
-# token is passed on curl's stdin, never in its arguments); anonymous curl or wget (once the repo is public).
+# the files); gh, when it is logged in (also reads a private repo); GH_TOKEN or GITHUB_TOKEN with curl (the
+# token is passed on curl's stdin, never in its arguments); anonymous curl or wget (a public repo).
 # HERDR_TOOLS_REPO names another owner/repo. Needs: uname, tar, gzip, curl or wget (or gh), sha256sum or shasum.
 #
 # Everything is in main(), called on the last line: a download cut short runs nothing.
@@ -98,12 +98,12 @@ fetch() {
 private_hint() {
   cat >&2 <<EOF
 herdr-tools: GitHub has no release of $repo for an anonymous download (HTTP $http).
-  While $repo is private, downloads need your GitHub login. Either:
+  Either $repo has no release yet, or it is private (a fork or mirror), and then downloads need a GitHub login:
     gh auth login                    then re-run (gh is used when it is logged in), or
     export GH_TOKEN=<a token that can read $repo>   then re-run.
-  To fetch this script itself while private:
+  To fetch this script itself from a private repo:
     gh api repos/$repo/contents/install.sh -H 'Accept: application/vnd.github.raw' | sh
-  Once the repo (or its releases) is public, the one-liner works with neither.
+  A public repo with a release needs neither.
 EOF
   exit 1
 }

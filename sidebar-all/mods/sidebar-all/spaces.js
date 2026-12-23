@@ -1,3 +1,4 @@
+// Modified from spaces.js of Herdr's shipped `sheet-side` mod (Apache-2.0, https://github.com/herdrdev/herdr-app). See THIRD-PARTY-NOTICES.md.
 // Workspace spaces adapted from Herdr's shipped spaces mod. Worktrees sit under their checkout,
 // grouped under a header per machine (this computer's included). After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent rows sit under their space (sidebar-all, below). Click to

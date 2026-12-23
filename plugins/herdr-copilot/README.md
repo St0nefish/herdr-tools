@@ -6,7 +6,7 @@ Copilot session has really finished. The label schema, the parent alert rules an
 `plugins/herdr/README.md`; this file covers what differs for Copilot.
 
 ```bash
-copilot plugin marketplace add St0nefish/herdr-tools     # private repo: needs your GitHub access (unverified from GitHub)
+copilot plugin marketplace add St0nefish/herdr-tools     # not yet tried from GitHub; the local-clone form below is verified
 copilot plugin install herdr-copilot@herdr-tools
 ```
 
@@ -73,8 +73,9 @@ reports `idle`, so nothing says the child is stuck on it.
 
 The plugin ships the `agent` skill (`skills/agent/SKILL.md`, a copy of the Claude plugin's): how a parent starts,
 messages and reads child sessions with `herdr-tools agent`, and how a child reports back. Copilot loads `skills/` from an
-installed plugin by convention; `plugin.json` declares no path (same layout as the `agent-toolkit` plugins in
-`~/.copilot/installed-plugins`). Not verified live that Copilot lists this skill.
+installed plugin by convention; `plugin.json` declares no path (see GitHub's
+[Copilot CLI plugin reference](https://docs.github.com/en/copilot/reference/cli-plugin-reference)). Not verified live
+that Copilot lists this skill.
 
 ## Not tracked
 
