@@ -1,0 +1,59 @@
+# Account-wide watch for GitHub-hosted Linux runners: every Linux job of every repository must be
+# self-hosted. Scans all repositories, cancels an active hosted Linux run, and alerts the Matrix
+# room alerts-homelab. It lives here because this repository is private (the log names other
+# private repositories) and has self-hosted runners. What it does and how to answer an alert:
+# KB dev/tools/no-hosted-linux.md; the code is St0nefish/ci-tools actions/hosted-watch.
+name: hosted-watch
+
+on:
+  schedule:
+    - cron: "*/10 * * * *" # GitHub may start it late
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "scan; dry-run (no cancel, no alert); test (one labelled test alert)"
+        type: choice
+        options: [scan, dry-run, test]
+        default: scan
+
+permissions: {}
+
+concurrency:
+  group: hosted-watch
+
+jobs:
+  watch:
+    runs-on: self-hosted
+    environment: release # holds the App key and the webhook URL; master and v* only
+    timeout-minutes: 10
+    steps:
+      # `owner` without `repositories`: a token for every repository of the App's installation.
+      - name: App token that can cancel runs
+        id: write
+        continue-on-error: true # fails when the App has no Actions write: then alert only
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-actions: write
+          permission-contents: read
+
+      - name: App token that can only read
+        id: read
+        if: steps.write.outcome != 'success'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ vars.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          permission-actions: read
+          permission-contents: read
+
+      - uses: St0nefish/ci-tools/actions/hosted-watch@e6f279d825806005febbaac38f64e7909ded5850 # v0.14.0
+        with:
+          token: ${{ steps.write.outputs.token || steps.read.outputs.token }}
+          can-cancel: ${{ steps.write.outcome == 'success' }}
+          webhook-url: ${{ secrets.HOSTED_WATCH_WEBHOOK_URL }}
+          dependabot: report # GitHub starts these itself; the owner wants them reported, not cancelled
+          mode: ${{ inputs.mode || 'scan' }}
