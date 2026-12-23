@@ -44,6 +44,9 @@ scripts/set-version.sh --check || fail "scripts/set-version.sh --check"
 echo "== runner labels (GitHub-hosted only where allowed)"
 .github/scripts/check-runners.sh || fail "check-runners: a workflow job uses a GitHub-hosted runner it may not"
 
+echo "== CI scripts (artifact selection, tested run, cache-mode)"
+.github/scripts/test-ci-scripts.sh || fail "test-ci-scripts"
+
 echo "== bash 3.2 portability (macOS runners and /bin/bash)"
 # shellcheck disable=SC2016  # the patterns are literal text for grep
 if grep -n -E '\$\{[A-Za-z_]+(,,|\^\^|,|\^)\}|declare -A|mapfile|readarray|\$\{![A-Za-z_]+\[|&>>|\|&|coproc|wait -n|^shopt -s inherit_errexit$' \
@@ -90,8 +93,8 @@ fi
 
 if have jq; then
   echo "== sidebar-all layout.patch.jq against its fixture"
-  diff <(jq -f sidebar-all/layout.patch.jq tests/fixtures/layouts/main-bg.json) tests/fixtures/layouts/main-bg.all.json \
-    || fail "sidebar-all/layout.patch.jq does not give tests/fixtures/layouts/main-bg.all.json"
+  diff <(jq -f sidebar-all/layout.patch.jq tests/fixtures/layouts/main-bg.json) tests/fixtures/layouts/main-bg.all.json ||
+    fail "sidebar-all/layout.patch.jq does not give tests/fixtures/layouts/main-bg.all.json"
 else
   skip "sidebar-all layout.patch.jq check (jq is not installed)"
 fi
