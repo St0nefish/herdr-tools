@@ -5,20 +5,26 @@ name: CI fast
 # armed for auto-merge, and only after `ci-fast` passed on the same head).
 #
 #   changes  did the PR touch a code path? (.github/scripts/code-paths.sh)
-#   lint     always: actionlint, shellcheck, rumdl and claude (pinned in
-#            .github/scripts/ci-tools.sh), shellcheck of every tracked .sh (install.sh
-#            included), the runner-label policy (check-runners.sh), the Rust-version
-#            single-source check, every manifest naming Cargo.toml's version,
-#            `claude plugin validate`
+#   lint     always: lint.yml (actionlint, shellcheck, rumdl, the runner-label policy,
+#            the CI script tests, the Rust-version single-source check, every manifest
+#            naming Cargo.toml's version, `claude plugin validate`)
 #   checks   checks.yml (fmt, clippy on all six targets, the test suite, cargo deny),
 #            only when a code path changed — a docs-only or version-only PR still gets
 #            `ci-fast`
 #   ci-fast  the required check; never skipped, every needed job named explicitly
 #
 # Runs the PR's own copy of this file, every job on the self-hosted Linux runners. A PR
-# run only restores caches (master-ref runs write them). Every job carries the job-level
-# guard `head.repo.full_name == github.repository`: a fork's PR runs nothing here (slow.yml
-# runs the unit tier and posts `ci-fast` once the owner arms it).
+# run only restores master's caches (master.yml writes them).
+#
+# Fork PRs: every job carries `head.repo.full_name == github.repository`, so an unmodified
+# copy of this file runs nothing for a fork's PR (slow.yml runs the fast tier and posts
+# `ci-fast` once the owner arms it). That condition is NOT the security boundary: a
+# pull_request run uses the PR's copy of this file, which a fork can edit (drop the
+# condition, add a job). The boundary is the repository's fork-PR approval policy
+# ("Require approval for all external contributors": a fork's run waits for an approval
+# the owner never gives) plus the workflows that run from master's copy (slow-trigger.yml,
+# slow.yml). The condition stays as defence in depth. Every job also requires
+# St0nefish/herdr-tools: a fork has no self-hosted runner, so its own PRs would queue.
 
 on:
   pull_request:
@@ -38,7 +44,9 @@ permissions:
 
 jobs:
   changes:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.repository == 'St0nefish/herdr-tools' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 5
     outputs:
@@ -60,57 +68,24 @@ jobs:
           echo "code=${code}" | tee -a "$GITHUB_OUTPUT"
 
   lint:
-    if: github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: self-hosted
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # actionlint, shellcheck, rumdl and claude, pinned in .github/scripts/ci-tools.sh.
-      - uses: ./.github/actions/ci-tools
-        with:
-          set: lint
-
-      - name: shellcheck
-        run: |
-          shellcheck --version
-          git ls-files -z '*.sh' | xargs -0 shellcheck -x
-
-      - name: actionlint
-        run: |
-          actionlint -version
-          actionlint
-
-      - name: Runner labels (paid GitHub-hosted minutes only where allowed)
-        run: .github/scripts/check-runners.sh
-
-      - name: Rust version only in rust-toolchain.toml
-        run: .github/scripts/check-rust-pin.sh
-
-      - name: Every manifest names Cargo.toml's version
-        run: scripts/set-version.sh --check
-
-      - name: rumdl
-        run: |
-          rumdl --version
-          rumdl check .
-
-      - name: claude plugin validate
-        run: |
-          claude --version
-          claude plugin validate .
+    if: >-
+      github.repository == 'St0nefish/herdr-tools' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    uses: ./.github/workflows/lint.yml
 
   checks:
     needs: [changes]
-    if: needs.changes.outputs.code == 'true' && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      github.repository == 'St0nefish/herdr-tools' && needs.changes.outputs.code == 'true' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     uses: ./.github/workflows/checks.yml
 
   ci-fast:
     needs: [changes, lint, checks]
     # A fork's PR gets no ci-fast here: slow.yml runs the fast tier and posts the status once the owner arms it.
-    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      always() && github.repository == 'St0nefish/herdr-tools' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted
     timeout-minutes: 5
     steps:

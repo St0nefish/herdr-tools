@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fails if a workflow job would run on a GitHub-hosted runner it is not allowed to: those minutes are paid (the
-# owner's GitHub Pro allowance; macOS bills ~10x, Windows ~2x). Every job runs on `self-hosted` (the atlas runners,
+# owner's GitHub Pro allowance; macOS bills ~10x, Windows ~2x). Every job runs on `self-hosted` (the owner's runners,
 # shared with other repos) or calls a reusable workflow, except:
 #
 #   build-binaries.yml  native    macos-latest, windows-latest (`runs-on: ${{ matrix.os }}`): the macOS and Windows

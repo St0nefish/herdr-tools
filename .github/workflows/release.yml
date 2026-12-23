@@ -60,6 +60,9 @@ env:
 
 jobs:
   check:
+    # Outside St0nefish/herdr-tools (a fork has no self-hosted runner) nothing runs: every
+    # other job needs this one.
+    if: github.repository == 'St0nefish/herdr-tools'
     runs-on: self-hosted
     timeout-minutes: 30
     permissions:

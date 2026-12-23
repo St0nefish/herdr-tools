@@ -6,7 +6,8 @@ name: Master
 #
 #   prepare   classify the commit:
 #     tested    a code change whose exact tree passed `ci-slow` (the PR head's ci-slow
-#               status names this commit's tree) — nothing re-runs
+#               status names this commit's tree and the slow.yml run that tested it) —
+#               nothing re-runs; only that run's archives count (artifact.sh)
 #     fallback  a code change whose tree nobody tested (another PR landed between this
 #               PR's ci-slow and its merge, or a merge bypassed the gate): run both tiers
 #               on the commit first
@@ -15,8 +16,9 @@ name: Master
 #     none      no code path changed but the version moved (the roll PR, a hand bump):
 #               nothing — that version names a build that does not exist yet
 #   fallback  checks.yml (Linux) on the commit                          (fallback only)
-#   build     build-binaries.yml: herdr-tools-tree-<tree> (reused when the tree has it,
-#             which a `tested` commit does unless the artifact expired); the macOS and
+#   build     build-binaries.yml: herdr-tools-tree-<tree> (reused when the slow.yml run
+#             named by ci-slow, or this run, has it: a `tested` commit does unless the
+#             artifact expired); the macOS and
 #             Windows test suites run there first in fallback mode only
 #   attach    the Actions artifact herdr-tools-sha-<commit> (kept 90 days): the tree's
 #             archives (inherit: the parent's herdr-tools-sha-); release.yml promotes it
@@ -24,9 +26,12 @@ name: Master
 #             or inherited from a verified parent). release.yml requires it.
 #   rolls     closes roll PRs this commit made obsolete (a hand minor/major bump landed)
 #   tools     keeps master's cache of the lint tools warm: ci-fast's `lint` runs only on
-#             PRs, which read master's caches but never write them
+#             PRs, which read master's caches but never write them (slow.yml, on the
+#             master ref, is held to `cache-mode: read`: only master's own code writes them)
 #
 # Every job runs on the self-hosted Linux runners except build-binaries.yml's `native`.
+# Every job is skipped outside St0nefish/herdr-tools (a fork has no self-hosted runner):
+# `prepare` and `tools` carry the repository guard, every other job needs `prepare`.
 #
 # Re-process one commit (a failed or cancelled run, or archives that expired before a
 # release): gh workflow run master.yml --ref master -f sha=<commit>
@@ -56,12 +61,14 @@ permissions:
 
 jobs:
   prepare:
+    if: github.repository == 'St0nefish/herdr-tools'
     runs-on: self-hosted
     timeout-minutes: 10
     permissions:
       contents: read
       statuses: read
     outputs:
+      slow-run: ${{ steps.plan.outputs.slow-run }}
       commit: ${{ steps.plan.outputs.commit }}
       parent: ${{ steps.plan.outputs.parent }}
       tree: ${{ steps.plan.outputs.tree }}
@@ -98,6 +105,7 @@ jobs:
           # shellcheck source=/dev/null
           . .github/scripts/status-lib.sh
           out() { echo "$1=$2" | tee -a "$GITHUB_OUTPUT"; }
+          out slow-run ""
           out commit "$(git rev-parse HEAD)"
           tree=$(git rev-parse 'HEAD^{tree}')
           out tree "$tree"
@@ -115,10 +123,12 @@ jobs:
           fi
 
           if [[ "$code" == true ]]; then
-            # The PR head is the merge commit's second parent; its ci-slow names the tree.
+            # The PR head is the merge commit's second parent; its ci-slow names the tree
+            # and the slow.yml run that tested it (whose archives alone count for it).
             head=$(git rev-parse --verify --quiet 'HEAD^2' || true)
-            if [[ -n "$head" ]] && tested_tree "$head" "$tree"; then
-              echo "tree ${tree} passed ci-slow on PR head ${head}."
+            if [[ -n "$head" ]] && run=$(tested_run "$head" "$tree"); then
+              echo "tree ${tree} passed ci-slow on PR head ${head} (slow.yml run ${run})."
+              out slow-run "$run"
               out mode tested
             else
               echo "::warning::tree ${tree} was not tested before the merge (master moved after ci-slow, or the gate was bypassed); running both tiers on the commit."
@@ -158,6 +168,7 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.commit }}
       tree: ${{ needs.prepare.outputs.tree }}
+      trusted-runs: ${{ needs.prepare.outputs.slow-run }}
       # `tested`: ci-slow ran them on this tree; only an expired artifact gets here.
       test: ${{ needs.prepare.outputs.mode == 'fallback' }}
 
@@ -178,6 +189,8 @@ jobs:
       TREE: ${{ needs.prepare.outputs.tree }}
       PARENT: ${{ needs.prepare.outputs.parent }}
       MODE: ${{ needs.prepare.outputs.mode }}
+      # herdr-tools-tree-<tree> counts only from the slow.yml run that tested it, or this run.
+      ARTIFACT_RUNS: ${{ needs.prepare.outputs.slow-run }} ${{ github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -315,6 +328,7 @@ jobs:
             done
 
   tools:
+    if: github.repository == 'St0nefish/herdr-tools'
     runs-on: self-hosted
     timeout-minutes: 10
     steps:

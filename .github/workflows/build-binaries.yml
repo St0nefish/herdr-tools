@@ -3,11 +3,13 @@ name: Build binaries
 # Builds one tree's release archives, called by slow.yml (the merge of a PR onto master)
 # and master.yml (a commit whose tree has none yet). The result is the Actions artifact
 # herdr-tools-tree-<tree>: every archive the release ships plus SHA256SUMS, kept 90 days.
-# A tree that already has one is not rebuilt, and its macOS and Windows tests are not
-# re-run: the artifact exists only for a tree whose native tests passed (here, or in the
-# ci-slow that a `tested` master commit names).
+# A tree that already has one from a trusted run is not rebuilt, and its macOS and Windows
+# tests are not re-run: the artifact exists only for a tree whose native tests passed (here,
+# or in the slow.yml run that a `tested` master commit's ci-slow names). Trusted runs are
+# this run and `trusted-runs`; an upload of that name by any other run is ignored, since a
+# slow.yml run executes unmerged PR code that could upload one (.github/scripts/artifact.sh).
 #
-#   lookup  does herdr-tools-tree-<tree> exist? (.github/scripts/artifact.sh)
+#   lookup  does herdr-tools-tree-<tree> exist in a trusted run? (.github/scripts/artifact.sh)
 #   linux   self-hosted: both static musl builds (rust-lld, no C toolchain; aarch64
 #           cross-built), the x86_64 one smoke-tested (.github/scripts/smoke-binary.sh)
 #   native  GitHub-hosted, one job per OS (the only jobs that spend paid minutes): with
@@ -42,6 +44,13 @@ on:
         type: boolean
         required: false
         default: true
+      trusted-runs:
+        description: >-
+          Space-separated run ids (besides this run) whose herdr-tools-tree-<tree> counts: master.yml passes the
+          slow.yml run that tested this tree
+        type: string
+        required: false
+        default: ""
 
 defaults:
   run:
@@ -75,6 +84,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TREE: ${{ inputs.tree }}
+          ARTIFACT_RUNS: ${{ github.run_id }} ${{ inputs.trusted-runs }}
         run: |
           [[ "$TREE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::tree must be a full hash, got '${TREE}'"; exit 1; }
           id=$(.github/scripts/artifact.sh find "herdr-tools-tree-${TREE}")
