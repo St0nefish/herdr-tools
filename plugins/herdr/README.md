@@ -137,6 +137,10 @@ a message that says why. Every `tell` sends one line: newlines, tabs and all oth
   are refused with no key sent. `approve` always picks the first option, the one-time `Yes`, never a "don't ask again"
   one. The highlight is moved with the arrow keys and read back before `enter`; Copilot's deny is `esc`. The answered
   screen is printed, marked as the child's untrusted text. Exit 0 when answered, 3 when the prompt was not seen to close.
+  `approve` never accepts a request the parent cannot see in full: when the screen says so (Claude Code's `↑ 203 more
+  lines`, Copilot's `pgup/pgdn` notes) or does not show the top of the prompt, it declines it as `deny` does, sends the
+  child `Denied: too long to review. Use shorter commands.` once it is no longer blocked, and exits 2. If that message
+  cannot be sent it prints the `tell child` command.
 - `close <child>` kills a running child and removes it (`hc kill`, `hc rm`), freeing its name.
 
 The `child-done` hook below sends the parent the child's last message when the child finishes.

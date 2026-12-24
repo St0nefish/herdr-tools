@@ -10,6 +10,11 @@
 //                                                             ↑/↓ to navigate · enter to select · esc to cancel
 // Copilot under Assisted Permissions draws the same prompt with "No (Esc)" as the last option and shorter hints
 // ("↑/↓ navigate · ctrl+e explain · enter select · esc cancel"): known from its source only, not yet seen live.
+//
+// Hidden lines. Claude Code writes "↑ 203 more lines" between the options and the key hints (captured). Every prompt it
+// drew whole begins with a full-width rule and a title (" Bash command", " Tool use") in all captures, so a screen
+// without them does not show the top. Copilot's dialogs begin with the box's top edge (captured); its source puts
+// "↓ 9 more lines below · pgdn/space to view before approving" above the question, or a "pgup/pgdn ..." key hint.
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum App {
@@ -37,8 +42,8 @@ pub struct Dialog {
     options: Vec<String>,
     /// Index of the highlighted option.
     pub marked: usize,
-    /// Copilot ignores "Yes" until the whole request has been scrolled into view.
-    pub must_scroll: bool,
+    /// Part of the request is not on the screen, so nobody reading the screen can judge it.
+    pub hidden: bool,
     /// The screen down to the last option, for the parent to see.
     pub text: Vec<String>,
 }
@@ -47,13 +52,25 @@ impl Dialog {
     pub fn last(&self) -> usize {
         self.options.len() - 1
     }
-    /// The same prompt, whatever is highlighted. Claude Code's "will automatically block this request in 1:58" counts
-    /// down, so that line does not count.
+    /// The same prompt, whatever is highlighted. Claude Code's countdown ("will automatically block this request in
+    /// 1:58") stands right above the question and goes away at the first key, which moves a prompt taller than the
+    /// screen: the text is compared from the question up, as far as both screens show it.
     pub fn same(&self, o: &Dialog) -> bool {
-        let fixed = |d: &Dialog| -> Vec<String> {
-            d.above.iter().filter(|l| !l.contains("will automatically block this request in")).cloned().collect()
-        };
-        self.question == o.question && self.options == o.options && fixed(self) == fixed(o)
+        let (a, b) = (self.fixed(), o.fixed());
+        let n = a.len().min(b.len());
+        self.question == o.question
+            && self.options == o.options
+            && (n > 0 || a.len() == b.len())
+            && a[a.len() - n..] == b[b.len() - n..]
+    }
+    /// The non-blank lines above the question, without the countdown (up to four lines when it wraps).
+    fn fixed(&self) -> Vec<&str> {
+        let mut v: Vec<&str> = self.above.iter().map(String::as_str).filter(|l| !l.trim().is_empty()).collect();
+        let from = v.len().saturating_sub(4);
+        if let Some(i) = v[from..].iter().position(|l| l.starts_with(" ⚠ Claude Code will automatically block")) {
+            v.truncate(from + i);
+        }
+        v
     }
 }
 
@@ -80,7 +97,7 @@ fn option(line: &str) -> Option<(bool, usize, &str)> {
 
 /// The last option's label a prompt with these key hints must have; None when they are not a permission prompt's.
 fn no_label(app: App, hints: &str) -> Option<&'static str> {
-    let keys: Vec<&str> = hints.trim().split(" · ").collect();
+    let keys: Vec<&str> = hints.trim().split(" · ").filter(|k| !scroll_hint(app, k)).collect();
     match (app, keys.as_slice()) {
         (App::Claude, ["tab to amend", .., "esc to cancel"]) => Some("No"),
         (App::Copilot, ["↑/↓ to navigate", "enter to select", "esc to cancel"]) => {
@@ -91,10 +108,32 @@ fn no_label(app: App, hints: &str) -> Option<&'static str> {
     }
 }
 
-/// Claude Code's "↑ 203 more lines" under the options of a prompt taller than the terminal.
-fn scroll_note(line: &str) -> bool {
+/// Copilot's key hint when the request does not fit ("pgup/pgdn to scroll", "pgup/pgdn view 9 more to approve").
+fn scroll_hint(app: App, key: &str) -> bool {
+    app == App::Copilot && key.trim_start().starts_with("pgup/pgdn")
+}
+
+/// "↑ 203 more lines" (Claude Code), "↓ 9 more lines below · pgdn/space to scroll" (Copilot).
+fn scroll_note(app: App, line: &str) -> bool {
     let t = line.trim();
-    (t.starts_with('↑') || t.starts_with('↓')) && t.ends_with(" more lines")
+    t.starts_with(['↑', '↓'])
+        && match app {
+            App::Claude => t.ends_with(" more lines") || t.ends_with(" more line"),
+            App::Copilot => t.contains(" · pg"),
+        }
+}
+
+/// The first line of the prompt is on the screen. Request text cannot pass for it: both programs indent or frame it.
+fn top_shown(app: App, above: &[&str]) -> bool {
+    match app {
+        App::Claude => above.windows(2).any(|w| {
+            w[0].chars().count() >= 10
+                && w[0].chars().all(|c| c == '─')
+                && w[1].starts_with(' ')
+                && !w[1].trim().is_empty()
+        }),
+        App::Copilot => above.iter().any(|l| l.starts_with('╭')),
+    }
 }
 
 /// The permission prompt at the bottom of `screen`, if it is one we know.
@@ -109,7 +148,7 @@ pub fn parse(app: App, screen: &str) -> Option<Dialog> {
     let hints = lines.iter().rposition(|l| !ignorable(l))?;
     let no = no_label(app, lines[hints])?;
     let mut i = hints;
-    while i > 0 && (lines[i - 1].trim().is_empty() || (app == App::Claude && scroll_note(lines[i - 1]))) {
+    while i > 0 && (lines[i - 1].trim().is_empty() || (app == App::Claude && scroll_note(app, lines[i - 1]))) {
         i -= 1;
     }
     let end = i;
@@ -154,11 +193,14 @@ pub fn parse(app: App, screen: &str) -> Option<Dialog> {
         return None;
     }
     let above: Vec<String> = lines[..top].iter().map(|l| l.to_string()).collect();
-    let must_scroll = above.iter().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| l.contains("before approving"));
+    let hidden = !top_shown(app, &raw[..top])
+        || lines[end..hints].iter().any(|l| !l.trim().is_empty()) // Claude Code's note: nothing else is let through
+        || lines[hints].split(" · ").any(|k| scroll_hint(app, k))
+        || (app == App::Copilot && above.iter().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| scroll_note(app, l)));
     // Control characters could redraw the parent's own terminal.
     let plain = |l: &&str| l.trim_end().chars().filter(|c| !c.is_control()).collect::<String>();
     let text = raw[..end].iter().map(plain).skip_while(|l| l.trim().is_empty()).collect();
-    Some(Dialog { above, question, options, marked: marked?, must_scroll, text })
+    Some(Dialog { above, question, options, marked: marked?, hidden, text })
 }
 
 #[cfg(test)]
@@ -166,22 +208,22 @@ mod tests {
     use super::*;
 
     // Captured with `hc read` from live Claude Code sessions (commands shortened).
-    const CLAUDE: &str = " │ git push origin --delete old\n╌╌╌╌╌╌\n\n │ Hook PreToolUse:Bash requires confirmation for this command:\n plugin hooks.json to update hooks\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel\n[hc] only its screen: it is blocked; history is not scrolled in this state\n";
-    const CLAUDE3: &str = " Rule Bash(gh release create*) from enterprise managed settings says to ask.\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and allow /data/workspace/agent-devbox access and hc send * and gh run * commands\n   3. No\n\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel\n";
+    const CLAUDE: &str = "────────────\n Bash command\n Run shell command\n╌╌╌╌╌╌\n │ git push origin --delete old\n╌╌╌╌╌╌\n\n │ Hook PreToolUse:Bash requires confirmation for this command:\n plugin hooks.json to update hooks\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel\n[hc] only its screen: it is blocked; history is not scrolled in this state\n";
+    const CLAUDE3: &str = "────────────\n Bash command\n Rule Bash(gh release create*) from enterprise managed settings says to ask.\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and allow /data/workspace/agent-devbox access and hc send * and gh run * commands\n   3. No\n\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel\n";
     const CLAUDE_TALL: &str = " │ Dangerous rm operation\n ⚠ Claude Code will automatically block this request in 1:58, to avoid holding up an unattended session\n Do you want to proceed?\n   1. Yes\n ❯ 2. No\n ↑ 203 more lines\n tab to amend · ctrl+x ctrl+k twice to stop background agents · esc to cancel\n──────── add-claude-review-action ─\n";
     // Captured from a live Copilot CLI 1.0.129.
-    const COPILOT: &str = "│ │ touch /tmp/lc-cp-probe      │ │\n│ ╰─────────╯ │\n│             │\n│ Do you want to run this command?   │\n│             │\n│ ❯ 1. Yes    │\n│   2. Yes, and don't ask again for `touch` in this repo (/data/workspace/herdr-tools)  │\n│   3. No, and tell Copilot what to do differently (Esc to stop)   │\n│             │\n│ ↑/↓ to navigate · enter to select · esc to cancel     │\n╰───────────╯\n";
+    const COPILOT: &str = "╭───────────╮\n│ Create the probe file │\n│ ╭─────────╮ │\n│ │ touch /tmp/lc-cp-probe      │ │\n│ ╰─────────╯ │\n│             │\n│ Do you want to run this command?   │\n│             │\n│ ❯ 1. Yes    │\n│   2. Yes, and don't ask again for `touch` in this repo (/data/workspace/herdr-tools)  │\n│   3. No, and tell Copilot what to do differently (Esc to stop)   │\n│             │\n│ ↑/↓ to navigate · enter to select · esc to cancel     │\n╰───────────╯\n";
 
     #[test]
     fn captured_prompts_are_recognised() {
-        for (app, s, n, marked) in [
-            (App::Claude, CLAUDE, 2, 0),
-            (App::Claude, CLAUDE3, 3, 0),
-            (App::Claude, CLAUDE_TALL, 2, 1),
-            (App::Copilot, COPILOT, 3, 0),
+        for (app, s, n, marked, hidden) in [
+            (App::Claude, CLAUDE, 2, 0, false),
+            (App::Claude, CLAUDE3, 3, 0, false),
+            (App::Claude, CLAUDE_TALL, 2, 1, true),
+            (App::Copilot, COPILOT, 3, 0, false),
         ] {
             let d = parse(app, s).unwrap_or_else(|| panic!("{s}"));
-            assert_eq!((d.options.len(), d.marked, d.must_scroll), (n, marked, false), "{s}");
+            assert_eq!((d.options.len(), d.marked, d.hidden), (n, marked, hidden), "{s}");
         }
         assert!(parse(App::Copilot, CLAUDE).is_none() && parse(App::Claude, COPILOT).is_none());
     }
@@ -192,10 +234,32 @@ mod tests {
             "↑/↓ to navigate · enter to select · esc to cancel",
             "↑/↓ navigate · ctrl+e explain · enter select · esc cancel",
         );
-        assert_eq!(parse(App::Copilot, &s).unwrap().last(), 2);
+        let d = parse(App::Copilot, &s).unwrap();
+        assert_eq!((d.last(), d.hidden), (2, false));
         let s =
             s.replace("│ Do you want", "│ ↓ 9 more lines below · pgdn/space to view before approving │\n│ Do you want");
-        assert!(parse(App::Copilot, &s).unwrap().must_scroll);
+        assert!(parse(App::Copilot, &s).unwrap().hidden);
+    }
+
+    #[test]
+    fn hidden_lines_are_noticed_in_each_form() {
+        for (app, s, from, to) in [
+            (App::Claude, CLAUDE, "   2. No\n", "   2. No\n ↑ 203 more lines\n"),
+            (App::Claude, CLAUDE, "   2. No\n", "   2. No\n ↓ 1 more line\n"),
+            // The top has scrolled off, and the request imitates it: request text is always indented or framed.
+            (App::Claude, CLAUDE, "────────────\n Bash", " │ ────────────\n │ Bash"),
+            (App::Copilot, COPILOT, "╭───────────╮\n", ""),
+            (App::Copilot, COPILOT, "│ Do you", "│ 3 lines above · pgup to scroll up │\n│ ↑ 3 above · ↓ 1 more line below · pgdn/space to scroll │\n│ Do you"),
+            (App::Copilot, COPILOT, " · enter to select", " · pgup/pgdn view 9 more to approve · enter to select"),
+            (App::Copilot, COPILOT, "esc to cancel", "esc to cancel · pgup/pgdn to scroll"),
+        ] {
+            let t = s.replace(from, to);
+            assert_ne!(t, s);
+            assert!(parse(app, &t).unwrap_or_else(|| panic!("{t}")).hidden, "{t}");
+        }
+        // The words inside the request are not the program's own note.
+        let s = CLAUDE.replace("push origin", "push origin\n │ ↑ 203 more lines\n │");
+        assert!(!parse(App::Claude, &s).unwrap().hidden);
     }
 
     #[test]
@@ -243,6 +307,12 @@ mod tests {
         let a = parse(App::Claude, CLAUDE_TALL).unwrap();
         let moved = CLAUDE_TALL.replace("1:58", "1:57").replace("   1.", " ❯ 1.").replace(" ❯ 2.", "   2.");
         assert!(a.same(&parse(App::Claude, &moved).unwrap()));
+        // As captured: the first key removes the countdown, and the tall prompt slides down by the freed lines.
+        let slid: String = std::iter::once(" │ ((fails == 0))")
+            .chain(CLAUDE_TALL.lines().filter(|l| !l.contains('⚠')))
+            .map(|l| format!("{l}\n").replace("203", "201"))
+            .collect();
+        assert!(a.same(&parse(App::Claude, &slid).unwrap()));
         assert!(!a.same(&parse(App::Claude, &CLAUDE_TALL.replace("Dangerous", "Other")).unwrap()));
     }
 }

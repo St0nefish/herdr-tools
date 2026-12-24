@@ -824,7 +824,7 @@ fn prompt(opts: &[&str], on: usize) -> String {
 fn claude_screen(on: usize) -> String {
     let opts = ["Yes", "Yes, and allow hc send * commands", "No"];
     format!(
-        " │ rm -rf build\u{1b}[2J\n\n Do you want to proceed?\n{}\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel\n",
+        "────────────────\n Bash command\n\n │ rm -rf build\u{1b}[2J\n\n Do you want to proceed?\n{}\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel\n",
         prompt(&opts, on)
     )
 }
@@ -839,7 +839,7 @@ fn copilot_screen(on: usize) -> String {
         " touch /tmp/x\n\n Do you want to run this command?\n\n{}\n ↑/↓ to navigate · enter to select · esc to cancel\n",
         prompt(&opts, on)
     );
-    s.lines().map(|l| format!("│{l:<80}│\n")).collect::<String>() + "╰────╯\n"
+    format!("╭────╮\n{}╰────╯\n", s.lines().map(|l| format!("│{l:<80}│\n")).collect::<String>())
 }
 
 /// `stuck` (t2) runs `app`, blocked on `kind`, and its screen reads as `screens`, one per `hc read`.
@@ -906,8 +906,6 @@ fn approve_and_deny_refuse_anything_but_a_known_permission_prompt() {
     let question =
         " Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Enter to select · ↑/↓ to navigate · Esc to cancel\n";
     let trust = copilot_screen(1).replace("Do you want to run this command?", "Do you trust the files in this folder?");
-    let unseen =
-        copilot_screen(1).replace("touch /tmp/x", "↓ 9 more lines below · pgdn/space to view before approving");
     for (app, kind, screen, why) in [
         ("claude-code", json!("question"), claude_screen(1), "hc says: question"),
         ("claude-code", json!("auth"), claude_screen(1), "hc says: auth"),
@@ -916,7 +914,6 @@ fn approve_and_deny_refuse_anything_but_a_known_permission_prompt() {
         ("claude-code", json!("permission"), String::new(), "does not show a permission prompt known here"),
         ("claude-code", json!("permission"), copilot_screen(1), "does not show a permission prompt known here"),
         ("pi", json!("permission"), claude_screen(1), "is not known here"),
-        ("copilot", json!("permission"), unseen, "only after all of it was viewed"),
     ] {
         let w = blocked_on(app, kind, std::slice::from_ref(&screen));
         let o = agent(&w, &["approve", "child", "stuck"]);
@@ -956,4 +953,77 @@ fn approve_and_deny_are_for_the_callers_own_blocked_child_only() {
             assert!(w.of("keys").is_empty(), "{a:?}");
         }
     }
+}
+
+// approve on a request that is not wholly on the screen: declined, and the child is told.
+
+const TOO_LONG: &str = "Denied: too long to review. Use shorter commands.";
+
+/// The screen on option `on` with Claude Code's note for lines above it.
+fn tall(on: usize) -> String {
+    claude_screen(on).replace("3. No\n", "3. No\n ↑ 203 more lines\n")
+}
+
+/// `hc ls` with `stuck` blocked in the first `n` answers, then in `then`.
+fn stuck_until(w: &World, n: usize, then: Value) {
+    let mut after = terms();
+    after["terminals"][5]["status"] = then;
+    let mut seq = vec![terms(); n];
+    seq.push(after);
+    w.set(json!({ "ls_seq": seq }));
+}
+
+#[test]
+fn approve_declines_what_it_cannot_see_in_full_and_tells_the_child() {
+    let gone = "working".to_string();
+    let no_top = |on| claude_screen(on).replace(" Bash command\n", "");
+    let unseen =
+        copilot_screen(1).replace("touch /tmp/x", "↓ 9 more lines below · pgdn/space to view before approving");
+    let down = vec![v(&["t2", "down", "down"]), v(&["t2", "enter"])];
+    for (app, screens, keys) in [
+        ("claude-code", vec![tall(1), tall(3), gone.clone()], down.clone()),
+        ("claude-code", vec![no_top(1), no_top(3), gone.clone()], down),
+        ("copilot", vec![unseen, gone.clone()], vec![v(&["t2", "esc"])]),
+    ] {
+        let w = blocked_on(app, json!("permission"), &screens);
+        // hc still says blocked at first: the message waits for it.
+        stuck_until(&w, 3, json!("idle"));
+        let o = agent(&w, &["approve", "child", "stuck"]);
+        assert_eq!(o.status, 2, "{app}: {}{}", o.stdout, o.stderr);
+        assert_eq!(w.of("keys"), keys, "{app}");
+        assert_eq!(w.of("send"), vec![v(&["t2", "--", TOO_LONG])], "{app}");
+        assert!(w.of("ls").len() >= 4, "{app}: sent while hc said blocked");
+        assert!(o.stdout.starts_with("not approved: part of stuck's request"), "{}", o.stdout);
+        assert!(o.stdout.contains("\ndenied stuck's") && o.stdout.contains("\nTold stuck: "), "{}", o.stdout);
+    }
+}
+
+#[test]
+fn deny_on_a_tall_prompt_is_a_plain_deny() {
+    let w = blocked_on("claude-code", json!("permission"), &[tall(3), "working".into()]);
+    stuck_until(&w, 1, json!("idle"));
+    let o = agent(&w, &["deny", "child", "stuck"]);
+    assert_eq!(o.status, 0, "{}", o.stderr);
+    assert!(w.of("send").is_empty() && o.stdout.contains("Say what to do instead"), "{}", o.stdout);
+}
+
+#[test]
+fn a_child_that_cannot_be_told_is_reported_with_the_command() {
+    let cmd = format!("hrdr agent tell child stuck \"{TOO_LONG}\"");
+    // Still blocked (the next prompt is up already), or hc refuses the message.
+    for (then, fail, why) in [(json!("blocked"), false, "(it is blocked)"), (json!("idle"), true, "(hc send")] {
+        let w = blocked_on("claude-code", json!("permission"), &[tall(3), "working".into()]);
+        stuck_until(&w, 1, then);
+        w.set(json!({"fail": {"send": fail}}));
+        let o = agent(&w, &["approve", "child", "stuck"]);
+        assert_eq!(o.status, 2, "{}", o.stderr);
+        assert_eq!(w.of("send").len(), usize::from(fail));
+        assert!(o.stdout.contains("was NOT told") && o.stdout.contains(why) && o.stdout.contains(&cmd), "{}", o.stdout);
+    }
+    // The decline was not seen to close: nothing is sent.
+    let w = blocked_on("claude-code", json!("permission"), &[tall(3)]);
+    stuck_until(&w, 1, json!("idle"));
+    let o = agent(&w, &["approve", "child", "stuck"]);
+    assert_eq!(o.status, 3, "{}", o.stderr);
+    assert!(w.of("send").is_empty() && o.stdout.contains(&cmd), "{}", o.stdout);
 }
