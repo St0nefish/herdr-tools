@@ -77,8 +77,8 @@ const HELP_WAIT: &str = "usage: hrdr agent wait [<child>] [--timeout <seconds>]
   your turn instead.";
 const HELP_ANSWER: &str = "usage: hrdr agent approve child <name> <id>
        hrdr agent deny child <name>
-  Answers the permission prompt your own child is showing. Read it first (`read child <name>`), then decide; if you are
-  unsure, ask your user. approve is a yes to this one request, never \"don't ask again\"; deny declines it (then say
+  Answers the permission prompt your own child is showing. Read it first (`read child <name>`): safe, approve; unsafe,
+  deny and redirect; only if you cannot tell, ask your user and say why. approve is a yes to this one request, never \"don't ask again\"; deny declines it (then say
   what to do instead with `tell child`). Prints the prompt it answered.
   <id> is the last line `read child <name>` prints: approve answers only the prompt you read. Without it, or when the
   child shows another prompt by now, nothing is sent (exit 2): read again. deny needs no id.
@@ -700,7 +700,7 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
 /// What a parent does about its own blocked child.
 fn blocked_child(label: &str) -> String {
     format!(
-        "{label} is blocked on a permission prompt or a question. Look with `hrdr agent read child {label}`. A permission prompt is yours to decide: `hrdr agent approve child {label} <id>` (the read prints the id) or `hrdr agent deny child {label}`; if approve refuses or you are unsure, ask your user. A question is for your user: tell them, do not answer it yourself"
+        "{label} is blocked on a permission prompt or a question. Look with `hrdr agent read child {label}`. A permission prompt is yours to decide: `hrdr agent approve child {label} <id>` (the read prints the id) or `hrdr agent deny child {label}`. Safe: approve. Unsafe: deny and redirect. Ask your user only if you cannot tell (rare) or approve refuses, and say why. A question is for your user: tell them, do not answer it yourself"
     )
 }
 

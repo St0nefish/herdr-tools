@@ -185,7 +185,7 @@ with a parent terminal is about to show a person a permission dialog or a questi
 asked: the tool and its command or file path (one line, cut to 300 characters, in quotes marked as the child's
 untrusted text), or the first question with its options. It is
 passive: it prints nothing and never answers the dialog. For a permission prompt the note tells the parent to read it
-and decide with `agent approve child` or `agent deny child`, asking its user when approve refuses or it is unsure; for a question it tells the
+and decide: `agent approve child` if safe, `agent deny child` and redirect if unsafe, asking its user (with the reason) only when it cannot tell or approve refuses; for a question it tells the
 parent to tell its user (so does any note to a parent on another machine, which those verbs do not reach). The child's
 screen is `hrdr agent read child <child>` (`hc read <machine>/<addr>` for a parent on
 another machine). Unlike the finish alert it has no "still working" or "already reported" rule, and an in-process

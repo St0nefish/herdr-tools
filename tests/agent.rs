@@ -225,7 +225,7 @@ fn tell_a_child_that_cannot_take_text_says_why() {
     let w = w();
     for (who, why) in [
         ("gone", "has exited"),
-        ("stuck", "agent deny child stuck`; if approve refuses or you are unsure, ask your user"),
+        ("stuck", "agent deny child stuck`. Safe: approve. Unsafe: deny and redirect."),
         ("booting", "has not reported an agent status yet"),
     ] {
         let o = agent(&w, &["tell", "child", who, "hi"]);

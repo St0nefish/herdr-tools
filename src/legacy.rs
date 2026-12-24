@@ -47,7 +47,9 @@ fn beside(old: &Path) -> PathBuf {
 /// over to itself for ever. replace_exe puts a new file in the place of a link and leaves what it points to alone.
 fn ensure_current(old: &Path) -> Result<PathBuf, String> {
     let new = beside(old);
-    if new.exists() {
+    // A link to `old` is replaced whatever it answers: on macOS it answers as `hrdr`, and breaks when `old` goes.
+    let linked = new.is_symlink() && new.canonicalize().ok() == old.canonicalize().ok();
+    if new.exists() && !linked {
         let r = run(&new.display().to_string(), &["version".into()], false, 10_000, &[]);
         match r.stdout.trim().split_once(' ') {
             Some((BIN, theirs)) if cmp_version(VERSION, theirs).unwrap_or(0) <= 0 => return Ok(new),
