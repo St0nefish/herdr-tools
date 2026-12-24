@@ -102,7 +102,7 @@ pub enum Source {
 impl Source {
     pub fn describe(&self) -> String {
         match self {
-            Source::Embedded => format!("the copy built into herdr-tools {VERSION}"),
+            Source::Embedded => format!("the copy built into hrdr {VERSION}"),
             Source::Dir(d) => d.display().to_string(),
         }
     }
@@ -110,7 +110,7 @@ impl Source {
     /// Where a repo file is, for messages.
     pub fn show(&self, rel: &str) -> String {
         match self {
-            Source::Embedded => format!("{rel} (built into herdr-tools {VERSION})"),
+            Source::Embedded => format!("{rel} (built into hrdr {VERSION})"),
             Source::Dir(d) => d.join(rel).display().to_string(),
         }
     }
@@ -373,7 +373,7 @@ pub const COMPONENTS: [Component; 9] = [
         what: "Herdr mod new-menu-keys (+ menu with arrow keys)",
     },
     Component { id: "pi-extension", tool: "pi", deflt: true, what: "pi extension herdr-tools.ts" },
-    Component { id: "pi-skill", tool: "pi", deflt: true, what: "pi skill agent (herdr-tools agent)" },
+    Component { id: "pi-skill", tool: "pi", deflt: true, what: "pi skill agent (hrdr agent)" },
     Component { id: "watcher", tool: "hc", deflt: false, what: "stuck-session watcher (hidden hc terminal)" },
 ];
 

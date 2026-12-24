@@ -1,5 +1,5 @@
 // install.sh end to end against local release fixtures: a file:// mirror (HERDR_TOOLS_BASE_URL) and a loopback HTTP
-// server standing in for the GitHub REST API. The archive's "herdr-tools" is a shell script that answers `version` and
+// server standing in for the GitHub REST API. The archive's "hrdr" is a shell script that answers `version` and
 // logs every other call, so what the installer runs is visible. `sh` is the system's (dash on Debian and Ubuntu, bash
 // elsewhere). Unix only: Windows uses install.ps1.
 #![cfg(unix)]
@@ -88,15 +88,20 @@ impl T {
         Some(T { root, home, stubs, log, env, _world: w })
     }
 
-    /// Publish `version` in the mirror: herdr-tools answers `version` with `prints` and logs other calls (and its stdin).
+    /// Publish `version` in the mirror: hrdr answers `version` with `prints` and logs other calls (and its stdin).
     fn publish(&self, version: &str, prints: &str, latest: bool) -> PathBuf {
+        self.publish_as("hrdr", version, prints, latest)
+    }
+
+    /// The same with the program's file name in the archive given (a release from before the rename: herdr-tools).
+    fn publish_as(&self, prog: &str, version: &str, prints: &str, latest: bool) -> PathBuf {
         let tag = format!("v{version}");
         let dir = self.root.join("mirror").join("download").join(&tag);
         let stage = self.root.join(format!("stage-{version}"));
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir_all(&stage).unwrap();
         script(
-            &stage.join("herdr-tools"),
+            &stage.join(prog),
             &format!(
                 "if [ \"$1\" = version ]; then echo '{prints}'; exit 0; fi\n\
                  printf 'args:%s\\n' \"$*\" >>\"$FAKE_LOG\"\n\
@@ -110,7 +115,7 @@ impl T {
             .arg(dir.join(&name))
             .arg("-C")
             .arg(&stage)
-            .args(["herdr-tools", "README.md"])
+            .args([prog, "README.md"])
             .status()
             .unwrap()
             .success();
@@ -133,7 +138,7 @@ impl T {
     }
 
     fn bin(&self) -> PathBuf {
-        self.home.join(".local").join("bin").join("herdr-tools")
+        self.home.join(".local").join("bin").join("hrdr")
     }
 
     fn calls(&self) -> String {
@@ -144,12 +149,12 @@ impl T {
 #[test]
 fn fresh_install_without_a_terminal_shows_the_plan_and_the_path_hint() {
     let Some(t) = T::new("ins-fresh") else { return };
-    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
+    t.publish(NEXT, &format!("hrdr {NEXT}"), true);
     let r = t.run(&[], &[]);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     let bin = t.bin();
     assert_eq!(fs::metadata(&bin).unwrap().permissions().mode() & 0o777, 0o755);
-    assert!(r.stdout.contains(&format!("installed herdr-tools {NEXT} at {}", bin.display())), "{}", r.stdout);
+    assert!(r.stdout.contains(&format!("installed hrdr {NEXT} at {}", bin.display())), "{}", r.stdout);
     let dir = bin.parent().unwrap().display().to_string();
     assert!(r.stdout.contains(&format!("export PATH=\"{dir}:$PATH\"")), "PATH hint: {}", r.stdout);
     assert!(r.stdout.contains("no terminal to ask on"), "{}", r.stdout);
@@ -167,20 +172,20 @@ fn fresh_install_without_a_terminal_shows_the_plan_and_the_path_hint() {
 #[test]
 fn a_terminal_gets_the_install_prompt_on_dev_tty() {
     let Some(t) = T::new("ins-tty") else { return };
-    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
+    t.publish(NEXT, &format!("hrdr {NEXT}"), true);
     let tty = t.root.join("tty");
     fs::write(&tty, "y\n").unwrap();
     let r = t
         .run(&["--components", "claude-plugin,watcher", "--force"], &[("HERDR_TOOLS_TTY", &tty.display().to_string())]);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
-    // herdr-tools install itself shows the plan and asks; its stdin is the terminal, not the piped script.
+    // hrdr install itself shows the plan and asks; its stdin is the terminal, not the piped script.
     assert_eq!(t.calls(), "args:install --only claude-plugin,watcher --force\nstdin:y\n");
 }
 
 #[test]
 fn piped_into_sh_like_the_one_liner() {
     let Some(t) = T::new("ins-pipe") else { return };
-    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
+    t.publish(NEXT, &format!("hrdr {NEXT}"), true);
     let tty = t.root.join("tty");
     fs::write(&tty, "y\n").unwrap();
     for (args, want) in [
@@ -202,7 +207,7 @@ fn piped_into_sh_like_the_one_liner() {
 #[test]
 fn yes_and_environment_settings() {
     let Some(t) = T::new("ins-yes") else { return };
-    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
+    t.publish(NEXT, &format!("hrdr {NEXT}"), true);
     let dir = t.root.join("custom bin");
     let r = t.run(
         &["--", "--source", "a b"],
@@ -213,7 +218,7 @@ fn yes_and_environment_settings() {
         ],
     );
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
-    assert!(dir.join("herdr-tools").is_file());
+    assert!(dir.join("hrdr").is_file());
     assert_eq!(t.calls(), "args:install --yes --only mods --source a b\nstdin:\n");
 
     // --no-install: the binary only.
@@ -229,8 +234,8 @@ fn an_upgrade_replaces_the_binary_and_updates_the_components() {
     let Some(t) = T::new("ins-up") else { return };
     let bin = t.bin();
     fs::create_dir_all(bin.parent().unwrap()).unwrap();
-    script(&bin, "echo 'herdr-tools 0.0.1'\n");
-    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
+    script(&bin, "echo 'hrdr 0.0.1'\n");
+    t.publish(NEXT, &format!("hrdr {NEXT}"), true);
     let r = t.run(&["--yes"], &[]);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
     assert!(r.stdout.contains(&format!("updated 0.0.1 -> {NEXT}")), "{}", r.stdout);
@@ -241,7 +246,7 @@ fn an_upgrade_replaces_the_binary_and_updates_the_components() {
     assert!(r.stdout.contains("was already at"), "{}", r.stdout);
 
     // A pinned older release.
-    t.publish("1.0.0", "herdr-tools 1.0.0", false);
+    t.publish("1.0.0", "hrdr 1.0.0", false);
     let r = t.run(&["--version", "1.0.0", "--no-install"], &[]);
     assert_eq!(r.status, 0, "{}", r.stderr);
     assert!(r.stdout.contains(&format!("updated {NEXT} -> 1.0.0")), "{}", r.stdout);
@@ -250,7 +255,7 @@ fn an_upgrade_replaces_the_binary_and_updates_the_components() {
 #[test]
 fn refuses_a_checksum_mismatch_a_wrong_binary_and_an_unknown_cpu() {
     let Some(t) = T::new("ins-bad") else { return };
-    let archive = t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
+    let archive = t.publish(NEXT, &format!("hrdr {NEXT}"), true);
     let sums = archive.parent().unwrap().join("SHA256SUMS");
     let good = fs::read_to_string(&sums).unwrap();
     fs::write(&sums, format!("{}  {}\n", "ab".repeat(32), archive.file_name().unwrap().to_string_lossy())).unwrap();
@@ -260,7 +265,7 @@ fn refuses_a_checksum_mismatch_a_wrong_binary_and_an_unknown_cpu() {
     assert!(!t.bin().exists(), "nothing installed");
     fs::write(&sums, good).unwrap();
 
-    t.publish(NEXT, "herdr-tools 0.0.0", true);
+    t.publish(NEXT, "hrdr 0.0.0", true);
     let r = t.run(&["--yes"], &[]);
     assert_eq!(r.status, 1);
     assert!(r.stderr.contains("does not run here or is not"), "{}", r.stderr);
@@ -283,7 +288,7 @@ fn refuses_a_checksum_mismatch_a_wrong_binary_and_an_unknown_cpu() {
 #[test]
 fn add_to_path_appends_once_to_the_shell_startup_file() {
     let Some(t) = T::new("ins-path") else { return };
-    t.publish(NEXT, &format!("herdr-tools {NEXT}"), true);
+    t.publish(NEXT, &format!("hrdr {NEXT}"), true);
     for _ in 0..2 {
         let r = t.run(&["--no-install", "--add-to-path"], &[("SHELL", "/bin/zsh")]);
         assert_eq!(r.status, 0, "{}", r.stderr);
@@ -332,7 +337,7 @@ fn serve(routes: impl FnOnce(&str) -> BTreeMap<String, (u16, Vec<u8>)>) -> (Stri
 #[test]
 fn a_token_reaches_curl_on_stdin_and_github_as_a_header() {
     let Some(t) = T::new("ins-token") else { return };
-    let archive = t.publish(NEXT, &format!("herdr-tools {NEXT}"), false);
+    let archive = t.publish(NEXT, &format!("hrdr {NEXT}"), false);
     let name = archive.file_name().unwrap().to_string_lossy().to_string();
     let (a, s) = (fs::read(&archive).unwrap(), fs::read(archive.parent().unwrap().join("SHA256SUMS")).unwrap());
     let (url, seen) = serve(|base| {
@@ -392,4 +397,40 @@ fn anonymous_against_a_private_repo_says_how_to_log_in() {
         assert!(r.stderr.contains(want), "{want}: {}", r.stderr);
     }
     assert!(!t.bin().exists());
+}
+
+#[test]
+fn an_install_from_before_the_rename_is_upgraded_and_its_file_stays() {
+    let Some(t) = T::new("ins-rename") else { return };
+    let old = t.bin().with_file_name("herdr-tools");
+    fs::create_dir_all(old.parent().unwrap()).unwrap();
+    script(&old, "echo 'herdr-tools 0.6.4'\n");
+    t.publish(NEXT, &format!("hrdr {NEXT}"), true);
+    let r = t.run(&["--yes"], &[]);
+    assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains(&format!("updated 0.6.4 -> {NEXT} at {}", t.bin().display())), "{}", r.stdout);
+    assert!(r.stdout.contains(&format!("{} stays", old.display())), "{}", r.stdout);
+    assert_eq!(t.calls(), "args:install --yes --update\nstdin:\n", "the plugins move to hooks that run hrdr");
+    assert!(fs::read_to_string(&old).unwrap().contains("0.6.4"), "running sessions still call it");
+}
+
+#[test]
+fn a_release_from_before_the_rename_is_installed_under_both_names() {
+    // The script on master serves every release, and between the merge and the next release the latest one is older;
+    // the plugins it sets up come from master too, and their hooks run hrdr.
+    let Some(t) = T::new("ins-prerename") else { return };
+    t.publish_as("herdr-tools", "0.6.4", "herdr-tools 0.6.4", true);
+    let r = t.run(&["--yes"], &[]);
+    assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
+    let old = t.bin().with_file_name("herdr-tools");
+    assert_eq!(fs::read(&old).unwrap(), fs::read(t.bin()).unwrap());
+    assert_eq!(fs::metadata(t.bin()).unwrap().permissions().mode() & 0o777, 0o755);
+    assert_eq!(fs::read_dir(old.parent().unwrap()).unwrap().count(), 2, "nothing else is left there");
+    assert_eq!(t.calls(), "args:install --yes\nstdin:\n");
+
+    // An hrdr that is there already stays.
+    script(&t.bin(), "echo 'hrdr 9.0.0'\n");
+    let r = t.run(&["--no-install"], &[]);
+    assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
+    assert!(fs::read_to_string(t.bin()).unwrap().contains("9.0.0") && r.stdout.contains("hrdr stays"), "{}", r.stdout);
 }

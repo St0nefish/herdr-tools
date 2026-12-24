@@ -1,9 +1,9 @@
 {
   "name": "herdr-tools",
   "license": "MIT",
-  "version": "0.6.5",
+  "version": "0.7.0",
   "private": true,
-  "description": "Herdr tooling (herdr-tools). This file only declares the pi extension for `pi install <clone>`; herdr-tools itself is the Rust binary herdr-tools.",
+  "description": "Herdr tooling (herdr-tools). This file only declares the pi extension for `pi install <clone>`; herdr-tools itself is the Rust binary hrdr.",
   "author": {
     "name": "Logan Gagne"
   },

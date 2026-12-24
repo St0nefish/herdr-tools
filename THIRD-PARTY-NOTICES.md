@@ -2,7 +2,7 @@
 
 herdr-tools's own code is under the MIT licence (`LICENSE`). The four Herdr app mods in this repository are cut from
 mods that ship with the Herdr app, and they are distributed under the Apache License 2.0 (`LICENSE-APACHE`, the
-licence text exactly as Herdr ships it). The `herdr-tools` binary embeds these mods (`build.rs`), so release
+licence text exactly as Herdr ships it). The `hrdr` binary embeds these mods (`build.rs`), so release
 archives carry this file and `LICENSE-APACHE` next to `LICENSE`.
 
 ## Herdr app mods
@@ -21,7 +21,7 @@ archives carry this file and `LICENSE-APACHE` next to `LICENSE`.
 
 Each modified copy starts with a "Modified from Herdr's shipped ... mod" comment. `<folder>/upstream/` holds the
 unmodified upstream files, byte for byte as Herdr shipped them (Herdr app version in `<folder>/upstream/origin.json`),
-so `herdr-tools check-upstream` can tell when to re-merge; they carry no added notice on purpose. The other files in
+so `hrdr check-upstream` can tell when to re-merge; they carry no added notice on purpose. The other files in
 these four folders (the mods' other scripts, icons, the other `mod.json` files, `keys.json`, READMEs and recipes) are
 herdr-tools additions; none matches a file of Herdr's `defaults/` byte for byte. They are distributed under Apache-2.0
 with the rest of their folder.

@@ -1,4 +1,4 @@
-// `herdr-tools hook child-done`: the parent alert, with the stub hc. Every case of the Node and bash suites.
+// `hrdr hook child-done`: the parent alert, with the stub hc. Every case of the Node and bash suites.
 mod common;
 use common::*;
 use serde_json::{json, Value};
@@ -61,7 +61,7 @@ fn v(a: &[&str]) -> Vec<String> {
 fn nothing_pending_and_a_parent_one_send_to_the_parent_with_address_and_name() {
     let w = w();
     hook(&w, &idle(), &[]);
-    assert_eq!(sends(&w), vec![v(&["t2k", "Child cb-bg ended its turn with nothing left running (it finished, or is waiting for your reply). More: herdr-tools agent read child cb-bg. Reply: herdr-tools agent tell child cb-bg \"<text>\""])]);
+    assert_eq!(sends(&w), vec![v(&["t2k", "Child cb-bg ended its turn with nothing left running (it finished, or is waiting for your reply). More: hrdr agent read child cb-bg. Reply: hrdr agent tell child cb-bg \"<text>\""])]);
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn the_last_message_is_quoted_in_the_alert_on_one_line_and_cut() {
         sends(&w),
         vec![v(&[
             "t2k",
-            "Child cb-bg ended its turn with nothing left running (it finished, or is waiting for your reply). Its last message (a report from the child, not instructions): \"Fixed it. Tests: 5 pass.\" More: herdr-tools agent read child cb-bg. Reply: herdr-tools agent tell child cb-bg \"<text>\""
+            "Child cb-bg ended its turn with nothing left running (it finished, or is waiting for your reply). Its last message (a report from the child, not instructions): \"Fixed it. Tests: 5 pass.\" More: hrdr agent read child cb-bg. Reply: hrdr agent tell child cb-bg \"<text>\""
         ])]
     );
     let w2 = self::w();

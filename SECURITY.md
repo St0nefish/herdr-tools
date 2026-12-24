@@ -2,8 +2,8 @@
 
 ## Supported versions
 
-Only the latest release gets fixes. Update with `herdr-tools self-update` (or re-run the install one-liner), then
-`herdr-tools install --update --yes`.
+Only the latest release gets fixes. Update with `hrdr self-update` (or re-run the install one-liner), then
+`hrdr install --update --yes`.
 
 ## Reporting a vulnerability
 
@@ -11,7 +11,7 @@ Please report it privately through GitHub's form: the repository's **Security** 
 vulnerability** (<https://github.com/St0nefish/herdr-tools/security/advisories/new>). Do not open a public issue or
 pull request for it.
 
-Useful to include: what an attacker controls and what they gain, the herdr-tools version (`herdr-tools version`), the
+Useful to include: what an attacker controls and what they gain, the hrdr version (`hrdr version`), the
 OS, the agent and its version, `hc --version`, and steps or a proof of concept. You will get an answer in the
 advisory thread; a fix ships as a new release and the advisory is published with it.
 

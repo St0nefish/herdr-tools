@@ -6,7 +6,7 @@ name: Release
 # the full sha: `master` as a target would carry along any PR merged in the meantime.
 # --latest=false keeps the previous release as "latest" until `binaries` has attached
 # this one's archives and marks it latest, so `releases/latest` (what install.sh,
-# install.ps1 and `herdr-tools self-update` read) never names a release without them.
+# install.ps1 and `hrdr self-update` read) never names a release without them.
 #
 # Runs from the TAGGED commit's copy of this file and its scripts. It never builds: it
 # promotes the archives master.yml attached to the commit (herdr-tools-sha-<commit>).

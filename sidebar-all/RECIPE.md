@@ -36,7 +36,7 @@ Assets: `orbit.svg shell.svg monitor.svg subagent.svg cron.svg other.svg` copied
 
 ## Update procedure
 
-`herdr-tools check-upstream` names a shipped file that moved. For each, in a worktree:
+`hrdr check-upstream` names a shipped file that moved. For each, in a worktree:
 `git merge-file sidebar-all/mods/sidebar-all/<clone> sidebar-all/upstream/<base> <shipped file>`, resolve markers, then
 `herdr-app check sidebar-all/mods/sidebar-all`, `node --test tests/sidebar-all.test.mjs`, copy the shipped file over its
 base and bump `herdr_app` in `origin.json`. `agents.js` also follows agents-bg: merge its changes in by hand.

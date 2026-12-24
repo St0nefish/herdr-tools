@@ -1,6 +1,6 @@
 // install.rs: install, update, list and remove the herdr-tools pieces on this machine, on any OS.
 //
-//   herdr-tools install [install|uninstall|list|doctor] [--only a,b] [--skip a,b] [--dry-run] [--yes] [--force]
+//   hrdr install [install|uninstall|list|doctor] [--only a,b] [--skip a,b] [--dry-run] [--yes] [--force]
 //                     [--update] [--json] [--source <owner/repo|path>] [--clone-layout <layout>] [--uninstall]
 //                     [--all-layout <layout>]
 //
@@ -26,7 +26,7 @@ use crate::watch::{self, Buf};
 
 pub fn usage() -> String {
     format!(
-        "usage: herdr-tools install [install|uninstall|list|doctor] [options]
+        "usage: hrdr install [install|uninstall|list|doctor] [options]
   --only a,b          just these components ({})
   --skip a,b          leave these out
   --dry-run           print the plan, change nothing
@@ -43,7 +43,7 @@ pub fn usage() -> String {
   --uninstall         same as the uninstall command
   --list              same as the list command
 Default selection: Claude plugin if claude is installed, Copilot plugin if copilot is, the three mods if herdr-app is, the pi
-extension if pi is. The watcher is only installed with --only watcher. herdr-tools itself must be on the PATH the agents
+extension if pi is. The watcher is only installed with --only watcher. hrdr itself must be on the PATH the agents
 see: the plugin hooks run it from there.",
         component_ids().join(", ")
     )
@@ -486,7 +486,7 @@ fn plan_plugin(ctx: &Ctx, id: &str, o: &Opts, rec: &Record, source: &str, uninst
                 id,
                 "skipped",
                 format!(
-                    "already installed (version {}{}, this herdr-tools {VERSION}); re-run with --update",
+                    "already installed (version {}{}, this hrdr {VERSION}); re-run with --update",
                     inst.version.as_deref().unwrap_or("?"),
                     if inst.enabled { "" } else { ", disabled" }
                 ),
@@ -914,7 +914,7 @@ fn plan_all_layout(o: &Opts, app: &AppHome, out: &mut Plan) {
     let layouts = Path::new(&app.path).join("layouts");
     let Some(name) = o.all_layout.clone() else {
         out.notes.push(
-            "To use it (opt-in; the split sidebar keeps working): herdr-tools install --only mod-sidebar-all --all-layout <your layout> --yes (it clones <your layout> as <your layout>-all and switches the window to the clone; unverified live). Your own layout is not touched. By hand: see sidebar-all/README.md.".into(),
+            "To use it (opt-in; the split sidebar keeps working): hrdr install --only mod-sidebar-all --all-layout <your layout> --yes (it clones <your layout> as <your layout>-all and switches the window to the clone; unverified live). Your own layout is not touched. By hand: see sidebar-all/README.md.".into(),
         );
         return;
     };
@@ -1585,7 +1585,7 @@ fn plan_watcher(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
     let mine = comp(rec, id).cloned();
     let running = watch_cmd(ctx, "status").0 == 0;
     let sub = |name: &'static str, mark: bool| {
-        step(id, format!("run: herdr-tools watch {name}"), move |ctx, rec, _o| {
+        step(id, format!("run: hrdr watch {name}"), move |ctx, rec, _o| {
             let (code, lines) = watch_cmd(ctx, name);
             if code != 0 {
                 let n = lines.len();
@@ -1607,7 +1607,7 @@ fn plan_watcher(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
                 id,
                 "skipped",
                 if running {
-                    "the watcher runs but was not started by this tool (no record); stop it with: herdr-tools watch stop"
+                    "the watcher runs but was not started by this tool (no record); stop it with: hrdr watch stop"
                 } else {
                     "not installed"
                 },
@@ -1637,11 +1637,7 @@ fn plan_watcher(ctx: &Ctx, o: &Opts, rec: &Record, uninstall: bool) -> Plan {
         return out;
     }
     if running && !o.update {
-        out.results.push(res(
-            id,
-            "up-to-date",
-            "the watcher is already running (--update restarts it with this herdr-tools)",
-        ));
+        out.results.push(res(id, "up-to-date", "the watcher is already running (--update restarts it with this hrdr)"));
         if mine.is_none() {
             out.notes.push("it was started outside this tool, so uninstall will not stop it".into());
         }

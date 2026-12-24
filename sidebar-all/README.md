@@ -11,7 +11,7 @@ It is a mode, not a replacement: the two-block layouts keep working unchanged. P
 
 ## Install
 
-    herdr-tools install --only mod-sidebar-all --all-layout main --yes
+    hrdr install --only mod-sidebar-all --all-layout main --yes
 
 copies the mod (and runs `herdr-app check` on it) and makes the layout `main-all`: it runs `herdr-app do layout.clone`
 (which switches the window to the clone at once) and rewrites the clone as below. Any layout whose `sidebar-lists`
@@ -21,7 +21,7 @@ column holds the `spaces` and `agents` blocks works (`main`, `main-bg`). A layou
 then, when it cannot be rewritten, the run ends in an error that says the window is on the unpatched clone and gives the
 `layout.switch` command back (the clone is recorded in `install.json`, `patched: false`). Without `--all-layout` only the
 mod is copied and the layout is left alone (the installer prints the command to use); re-running is safe (`up-to-date`; an
-existing `main-all` that does not use the mod is reported, never overwritten). `herdr-tools doctor` shows `layout-all` (PASS
+existing `main-all` that does not use the mod is reported, never overwritten). `hrdr doctor` shows `layout-all` (PASS
 when a layout uses it; a skip otherwise: this mode is optional).
 
 By hand instead, from a checkout of this repo (the jq patch is not built into the binary):

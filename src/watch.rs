@@ -7,9 +7,9 @@
 // sidebars) and a desktop notification. It never types into a terminal that is blocked, in a real turn, or not an
 // agent (a plain shell would run the text).
 //
-// Usage: herdr-tools watch run|once|start|stop|restart|status|config
+// Usage: hrdr watch run|once|start|stop|restart|status|config
 //   run      loop forever (what `start` runs inside an hc terminal)     once   one pass (cron, tests)
-//   start    run `herdr-tools watch run` in a hidden hc terminal named stuck-watch (idempotent; replaces a watcher
+//   start    run `hrdr watch run` in a hidden hc terminal named stuck-watch (idempotent; replaces a watcher
 //            of the bash or Node versions of this repo)                 stop   kill and remove that terminal
 //   restart  stop + start      status  is it running (exit 1 if not)    config  print the effective settings as JSON
 //
@@ -25,12 +25,13 @@ use std::collections::HashSet;
 
 use crate::env::{Env, Platform};
 use crate::fsx::{read_json, write_json_atomic};
+use crate::legacy::{is_named, BIN, OLD_BIN};
 use crate::paths::{home, tools_paths};
 use crate::proc::{hc, hc_json, resolve_program, run, self_exe, which};
 use crate::util::{as_num, clock_hms, js_number, now_ms, num_str, parse_json, safe_addr, to_json, truthy, Obj};
 
 pub const NAME: &str = "stuck-watch";
-const USAGE: &str = "usage: herdr-tools watch run|once|start|stop|restart|status|config
+const USAGE: &str = "usage: hrdr watch run|once|start|stop|restart|status|config
   start    run the watcher in a hidden hc terminal named stuck-watch    stop     kill and remove it
   restart  stop, then start (after replacing the binary)                status   exit 0 running, 1 not
   once     one pass, then exit      run   loop (what start runs)        config   the effective settings as JSON
@@ -482,16 +483,12 @@ fn num_value_i(f: f64) -> Value {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Running {
-    /// This repo's watcher (`herdr-tools watch run`).
+    /// This repo's watcher (`hrdr watch run`).
     Tools(String),
     /// The bash version of this repo.
     LegacyBash,
     /// The Node version of this repo.
     LegacyNode,
-}
-
-fn base_name(s: &str) -> &str {
-    s.rsplit(['/', '\\']).next().unwrap_or(s)
 }
 
 /// What runs as the terminal named stuck-watch.
@@ -507,10 +504,8 @@ pub fn running(env: &Env) -> Option<Running> {
     if argv.iter().any(|x| x.ends_with("herdr-stuck-watch.mjs")) {
         return Some(Running::LegacyNode);
     }
-    let prog = argv.iter().position(|x| {
-        let b = base_name(x).to_ascii_lowercase();
-        b == "herdr-tools" || b == "herdr-tools.exe"
-    })?;
+    // A watcher started before the rename runs under the old name: it is ours too.
+    let prog = argv.iter().position(|x| is_named(x, BIN) || is_named(x, OLD_BIN))?;
     if argv.get(prog + 1).map(String::as_str) == Some("watch") && argv.get(prog + 2).map(String::as_str) == Some("run")
     {
         return Some(Running::Tools(argv[prog].clone()));
@@ -560,7 +555,7 @@ pub fn start(s: &Settings, out: &mut dyn Out) -> i32 {
     0
 }
 
-/// `herdr-tools watch <cmd>`; returns the exit code.
+/// `hrdr watch <cmd>`; returns the exit code.
 pub fn main(cmd: &str, env: &Env, out: &mut dyn Out) -> i32 {
     let s = settings(env);
     match cmd {
@@ -599,11 +594,11 @@ pub fn main(cmd: &str, env: &Env, out: &mut dyn Out) -> i32 {
                 0
             }
             Some(Running::LegacyBash) => {
-                out.line("the old bash stuck-watch is running: run herdr-tools watch restart");
+                out.line("the old bash stuck-watch is running: run hrdr watch restart");
                 1
             }
             Some(Running::LegacyNode) => {
-                out.line("the old node stuck-watch is running: run herdr-tools watch restart");
+                out.line("the old node stuck-watch is running: run hrdr watch restart");
                 1
             }
             None => {
@@ -643,13 +638,6 @@ mod tests {
         assert_eq!(a.len(), 8);
         assert_eq!(a[6..], ["herdr: t7 may be stuck".to_string(), evil.to_string()]);
         assert!(a[..6].iter().all(|x| !x.contains("touch") && !x.contains("t7")));
-    }
-
-    #[test]
-    fn running_kinds() {
-        // Parsing only; `running` itself needs hc.
-        assert_eq!(base_name("/x/y/herdr-tools"), "herdr-tools");
-        assert_eq!(base_name("C:\\b\\herdr-tools.exe"), "herdr-tools.exe");
     }
 
     #[test]

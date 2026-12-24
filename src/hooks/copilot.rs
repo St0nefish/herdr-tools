@@ -1,4 +1,4 @@
-// hooks/copilot.rs: the herdr hooks for GitHub Copilot CLI: `herdr-tools hook copilot <event>`.
+// hooks/copilot.rs: the herdr hooks for GitHub Copilot CLI: `hrdr hook copilot <event>`.
 //
 // Copilot's agentStop payload carries no inventory of background work (Claude Code's Stop does), so this keeps a
 // ledger per hc terminal from the events that start and end work, and writes the same `bg` label the Claude plugin
@@ -14,7 +14,7 @@
 // A subagent's own turns arrive as agentStop/userPromptSubmitted with its agentId as sessionId: ignored.
 //
 // Copilot hooks block the session, so this stays fast: one lock, one `hc label`; the parent alert (several hc calls
-// and an `hc send` that can wait a minute) runs in a detached `herdr-tools hook copilot alert <key>`.
+// and an `hc send` that can wait a minute) runs in a detached `hrdr hook copilot alert <key>`.
 // Never fails the session: exit 0, no output. Env: HC_TERMINAL_ID (required), HERDR_BG_HC, HERDR_NO_CHILD_ALERT=1,
 // HERDR_BG_SHOW_COMMAND=1, HERDR_COPILOT_TTL_H, HERDR_COPILOT_CAPTURE=<file> (append every payload: debugging only,
 // payloads hold prompts and tool output), HERDR_CHILD_DONE_SYNC=1 and HERDR_BG_NOW_MS (tests).
@@ -537,7 +537,7 @@ fn alert(env: &Env, tid: &str, key: &str) {
     deliver(env, &target.parent, &target.msg, true);
 }
 
-/// `herdr-tools hook copilot <event>` (stdin: the payload), or `... alert <key>` (the detached worker).
+/// `hrdr hook copilot <event>` (stdin: the payload), or `... alert <key>` (the detached worker).
 pub fn run(env: &Env, event: &str, extra: Option<&str>, read_stdin: impl FnOnce() -> String) {
     if event == "alert" {
         if let Some(tid) = terminal_id(env) {

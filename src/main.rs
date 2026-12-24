@@ -1,15 +1,17 @@
-// herdr-tools: Herdr tooling for coding agents in one program. The Claude Code and Copilot CLI plugins call its `hook`
+// hrdr (herdr-tools): Herdr tooling for coding agents in one program. The Claude Code and Copilot CLI plugins call its `hook`
 // subcommands from PATH; `agent` talks to a session's parent and children; `watch` is the stuck-session watcher;
 // `install`, `doctor`, `self-update` and `check-upstream` set up, update and check a machine. No runtime (Node, Python,
 // bash, jq) is needed.
 mod agent;
 mod alert;
+mod dialog;
 mod doctor;
 mod env;
 mod fsx;
 mod hooks;
 mod install;
 mod label;
+mod legacy;
 mod paths;
 mod proc;
 mod selfupdate;
@@ -22,14 +24,14 @@ use std::io::Read;
 
 use env::Env;
 
-const USAGE: &str = "usage: herdr-tools <command>
+const USAGE: &str = "usage: hrdr <command>
   hook bg-report | child-done | child-blocked | session-context
                                         Claude Code hooks (payload on stdin; always exit 0; silent, except
                                         session-context, which prints the Herdr context inside herdr)
   hook copilot <event>                  Copilot CLI hooks (agentStop, subagentStart, subagentStop, notification,
                                         postToolUse, postToolUseFailure, sessionStart (also prints the Herdr context),
                                         sessionEnd, userPromptSubmitted, preToolUse)
-  agent spawn|tell|read|ls|wait|close   talk to this session's parent and children by relative name, no terminal addresses
+  agent spawn|tell|read|ls|wait|approve|deny|close   talk to this session's parent and children by relative name, no terminal addresses
   watch run|once|start|stop|restart|status|config
                                         the stuck-session watcher
   install [install|uninstall|list] [options]
@@ -73,6 +75,9 @@ fn main() {
     let env = Env::from_process();
     let cmd = args.first().map(String::as_str).unwrap_or("");
     let rest = args.get(1..).unwrap_or(&[]).to_vec();
+    if let Some(code) = legacy::start(cmd, &args) {
+        std::process::exit(code);
+    }
     let code = match cmd {
         "hook" => hook(&rest, &env),
         "agent" => agent::main(&rest, &env),
@@ -96,14 +101,14 @@ fn main() {
             let source = match rest.as_slice() {
                 [] => tools::Source::Embedded,
                 [h] if h == "--help" || h == "-h" => {
-                    crate::util::out("usage: herdr-tools check-upstream [--source <path to a herdr-tools clone>]\n  exit 0: the shipped Herdr mods our clones were cut from are unchanged (or Herdr is not here); 3: one changed");
+                    crate::util::out("usage: hrdr check-upstream [--source <path to a herdr-tools clone>]\n  exit 0: the shipped Herdr mods our clones were cut from are unchanged (or Herdr is not here); 3: one changed");
                     std::process::exit(0);
                 }
                 [flag, p] if flag == "--source" => {
                     tools::Source::Dir(std::path::absolute(p).unwrap_or_else(|_| std::path::PathBuf::from(p)))
                 }
                 _ => {
-                    crate::util::err("usage: herdr-tools check-upstream [--source <path to a herdr-tools clone>]");
+                    crate::util::err("usage: hrdr check-upstream [--source <path to a herdr-tools clone>]");
                     std::process::exit(2);
                 }
             };
@@ -111,7 +116,7 @@ fn main() {
             upstream::check(&ctx, &mut watch::Stdout)
         }
         "version" | "--version" | "-V" => {
-            crate::util::out(&format!("herdr-tools {}", tools::VERSION));
+            crate::util::out(&format!("{} {}", legacy::name(), tools::VERSION));
             0
         }
         "help" | "--help" | "-h" => {

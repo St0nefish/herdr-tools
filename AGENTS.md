@@ -1,10 +1,10 @@
 # herdr-tools
 
-One Rust binary, `herdr-tools` (`src/`): the Claude Code and Copilot CLI hook handlers, the stuck watcher, the
-installer, the doctor, the upstream check and `agent` (spawn/tell/read/ls/wait/close: a session's parent, children and
+One Rust binary, `hrdr` (`src/`): the Claude Code and Copilot CLI hook handlers, the stuck watcher, the
+installer, the doctor, the upstream check and `agent` (spawn/tell/read/ls/wait/approve/deny/close: a session's parent, children and
 peers by role, `tell parent|child <name>|peer <id>`; the `agent` skill in `plugins/herdr/skills/` and `plugins/herdr-copilot/skills/` points sessions at it). Around
 it: Herdr app mods (JavaScript, `agents-bg/`, `picker-names/`, `new-menu-keys/`, `sidebar-all/`), the pi extension (TypeScript, `pi/`), and two plugins
-that hold only manifests (plus the `agent` skill file in each) whose hooks run `herdr-tools` from PATH:
+that hold only manifests (plus the `agent` skill file in each) whose hooks run `hrdr` from PATH:
 `herdr` for Claude Code (`plugins/herdr`) and `herdr-copilot` for Copilot CLI (`plugins/herdr-copilot`). Marketplace
 `herdr-tools`, with both manifests: `.claude-plugin/marketplace.json` (Claude) and `.github/plugin/marketplace.json`
 (Copilot).
@@ -40,6 +40,10 @@ layout. Both mods are in `build.rs` ROOTS; `check-upstream` reads each folder's 
   `release.yml` never builds: it promotes the archives `master.yml` attached to that commit (`herdr-tools-sha-<commit>`)
   and `SHA256SUMS`, attests them when the repo is public, marks the release latest, then opens the roll PR that moves
   master to the next version. Maintainer setup: `docs/release-setup.md`.
+- **Names:** the command is `hrdr`; the project, repo, crate, marketplace, release archives, `HERDR_TOOLS_*` variables and
+  state/config folders are `herdr-tools`. Up to v0.6.4 the command was `herdr-tools` too, and those installs update
+  themselves with their own old code, so every archive also holds the program under that name (`src/legacy.rs`,
+  `.github/scripts/package.sh`): do not change the archive names or drop that entry.
 - **Version rule:** `Cargo.toml` is the single source; on master it names the NEXT release. Change it only with
   `scripts/set-version.sh` (it moves `Cargo.lock`, `package.json` and both plugin manifests too; `tests/manifests.rs`
   checks). The roll PR does `patch` after each release; a minor or major bump is `scripts/set-version.sh minor` by hand
@@ -51,15 +55,14 @@ layout. Both mods are in `build.rs` ROOTS; `check-upstream` reads each folder's 
   mods, and the upstream check (a warning). One suite: `cargo test --test <name>` (`agent`, `bg_report`, `child_blocked`,
   `child_done`, `copilot`, `doctor`, `install`, `installer`, `manifests`, `self_update`, `session_context`,
   `stuck_watch`); unit tests: `cargo test --bin
-  herdr-tools`. `installer` runs `install.sh` end to end against fixtures; `install.ps1` has no automated test (no
+  hrdr`. `installer` runs `install.sh` end to end against fixtures; `install.ps1` has no automated test (no
   PowerShell here): review it by hand for 5.1 and 7.
 - Dependencies: `cargo deny check` and `cargo audit` must pass; keep the list short (`serde_json`, `sha2`, `libc`). No
   HTTP client crate: `self-update` shells out to `gh`/`curl`/`tar` through `proc`.
 - Other platforms: `cargo clippy --target <triple> --all-targets -- -D warnings` for the six release targets (rustup
-  targets only, no system packages). The Windows test suites run under Wine: build with
-  `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc cargo test --target x86_64-pc-windows-gnu
-  --no-run` plus `cargo build --target x86_64-pc-windows-gnu --example stub`, then run each test `.exe` with `wine`
-  and a `WINEPREFIX` in a scratch folder.
+  targets only, no system packages). The Windows test suites: `scripts/test-windows.sh` (all, or a
+  cargo selection such as `--test agent`). It cross-builds with mingw and runs them under Wine in a Docker container.
+  **Never run `wine` on the host**, not even for a quick check: its windows and dialogs open on the user's desktop.
 - Every test must fail when the code it covers is broken: when adding one, break the code once and watch it fail.
 
 ## Code rules
@@ -85,7 +88,7 @@ layout. Both mods are in `build.rs` ROOTS; `check-upstream` reads each folder's 
 - Test a mod with `herdr-app check`; opening overlays in the user's live window interrupts them, so ask first.
 - Never switch the user's active layout or touch their settings.json/keys.json.
 - The `bg` label schema in `plugins/herdr/README.md` is a contract with `agents-bg`: change both together.
-- Clones keep their shipped base in `<folder>/upstream/` (`origin.json`); `herdr-tools check-upstream --source .` says
+- Clones keep their shipped base in `<folder>/upstream/` (`origin.json`); `hrdr check-upstream --source .` says
   when to re-merge. Never reformat a clone: keep its diff against the base minimal.
 - Licence: herdr-tools's own code is MIT (`LICENSE`); the four mod folders derive from Herdr's Apache-2.0 shipped mods
   (`LICENSE-APACHE`, `THIRD-PARTY-NOTICES.md`). A clone file that differs from its base starts with a one-line
