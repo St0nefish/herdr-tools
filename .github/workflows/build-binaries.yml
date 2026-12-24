@@ -140,13 +140,18 @@ jobs:
           cargo build --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
           for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
             mkdir -p "bins/${t}"
-            cp "target/${t}/release/herdr-tools" "bins/${t}/herdr-tools"
+            # The binary is renamed to hrdr; take whichever this tree builds.
+            bin=hrdr
+            [[ -f "target/${t}/release/${bin}" ]] || bin=herdr-tools
+            cp "target/${t}/release/${bin}" "bins/${t}/${bin}"
           done
 
       - name: Smoke test (the runner's own CPU)
         run: |
           version=$(.github/scripts/crate-meta.sh | sed -n 's/^version=//p')
-          .github/scripts/smoke-binary.sh bins/x86_64-unknown-linux-musl/herdr-tools "$version"
+          bin=bins/x86_64-unknown-linux-musl/hrdr
+          [[ -f "$bin" ]] || bin=bins/x86_64-unknown-linux-musl/herdr-tools
+          .github/scripts/smoke-binary.sh "$bin" "$version"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -216,10 +221,13 @@ jobs:
           args=()
           for t in $TARGETS; do args+=(--target "$t"); done
           cargo build --release --locked "${args[@]}"
-          exe=herdr-tools
-          [[ "$RUNNER_OS" == Windows ]] && exe=herdr-tools.exe
+          ext=""
+          [[ "$RUNNER_OS" == Windows ]] && ext=.exe
           for t in $TARGETS; do
             mkdir -p "bins/${t}"
+            # The binary is renamed to hrdr; take whichever this tree builds.
+            exe="hrdr${ext}"
+            [[ -f "target/${t}/release/${exe}" ]] || exe="herdr-tools${ext}"
             cp "target/${t}/release/${exe}" "bins/${t}/${exe}"
           done
 
@@ -227,8 +235,10 @@ jobs:
         env:
           TARGET: ${{ matrix.smoke }}
         run: |
-          exe=herdr-tools
-          [[ "$RUNNER_OS" == Windows ]] && exe=herdr-tools.exe
+          ext=""
+          [[ "$RUNNER_OS" == Windows ]] && ext=.exe
+          exe="hrdr${ext}"
+          [[ -f "bins/${TARGET}/${exe}" ]] || exe="herdr-tools${ext}"
           version=$(.github/scripts/crate-meta.sh | sed -n 's/^version=//p')
           .github/scripts/smoke-binary.sh "bins/${TARGET}/${exe}" "$version"
 
