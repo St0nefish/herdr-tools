@@ -52,7 +52,7 @@ not a command. A fresh folder first asks "Do you trust the files in this folder?
 Blocked alert. Without `HERDR_COPILOT_CAPTURE` set, in the same `lc-cp` session: ask it to run `sleep 20` as a shell
 command (covered by `--allow-tool 'shell(sleep:*)'`): `/tmp/lc-parent.log` must get no "is blocked" line. Then ask it to
 run `touch /tmp/lc-cp-probe` (no rule covers it): the screen shows "Do you want to run this command?" and the log gets one
-`Child lc-cp is blocked and needs a person: it asks permission: Run command: touch /tmp/lc-cp-probe` line. Approve once
+`Child lc-cp is blocked: it asks permission: "Run command: touch /tmp/lc-cp-probe"` line. Approve once
 with `hc keys lc-cp enter` (choice 1), remove `/tmp/lc-cp-probe`. With `HERDR_COPILOT_CAPTURE=<file>` you see why: both
 commands record a `permissionRequest` (it fires before Copilot's rules run), only the second a `notification` of type
 `permission_prompt`, a few milliseconds later.

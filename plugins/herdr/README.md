@@ -82,7 +82,7 @@ should not treat a missing refresh as proof the work is still running.
 
 ## Agent verbs: no terminal addresses
 
-`herdr-tools agent spawn|tell|read|ls|wait|close` (and the `agent` skill this plugin ships) let a session start children
+`herdr-tools agent spawn|tell|read|ls|wait|approve|deny|close` (and the `agent` skill this plugin ships) let a session start children
 and message its parent, its children or its peers. Every `tell` and `read` names the role: `tell parent <text>`,
 `tell child <name> <text>`, `tell peer <id> <text>`, `read child|peer <id>`. The caller is `$HC_TERMINAL_ID`; the
 roles are worked out from `hc get` / `hc ls --all`: the parent is the caller's `parent`, a child has the caller as its
@@ -90,7 +90,7 @@ roles are worked out from `hc get` / `hc ls --all`: the parent is the caller's `
 session and another session's child are not peers). A target that is not the role named is refused with what it really
 is and the command that fits (`t1d is a peer, not a child: use tell peer t1d`), so a brief or note that carries a wrong
 address cannot reach an unrelated session. `tell` also refuses a target with no agent status (text typed into a shell
-would run as a command), an exited session and a blocked one (`hc send` would refuse it too: it needs a person), with
+would run as a command), an exited session and a blocked one (`hc send` would refuse it too), with
 a message that says why. Every `tell` sends one line: newlines, tabs and all other control characters become spaces
 (they would act as keys in the receiver), and more than 8000 characters is refused.
 
@@ -130,6 +130,13 @@ a message that says why. Every `tell` sends one line: newlines, tabs and all oth
 - `wait <child>` wraps `hc wait` (default 110 s, under Claude Code's 120 s tool limit) and returns 0 when the child
   finished, 4 when it is blocked, 5 when it exited, 3 on timeout. `wait` with no name returns on the next news from any
   child (`hc wait --children any`).
+- `approve child <name>` / `deny child <name>` answer the permission prompt of the caller's own child: the parent makes
+  the call. They act only when hc reports the child `blocked` (and, when it says on what, on a `permission`) and the
+  bottom of its screen is a permission prompt known for its program: Claude Code's `Do you want to proceed?` (Yes ...
+  No), and Copilot's `Do you want to ...?` prompts. A question, a startup dialog, any other screen, a peer and a parent
+  are refused with no key sent. `approve` always picks the first option, the one-time `Yes`, never a "don't ask again"
+  one. The highlight is moved with the arrow keys and read back before `enter`; Copilot's deny is `esc`. The answered
+  screen is printed, marked as the child's untrusted text. Exit 0 when answered, 3 when the prompt was not seen to close.
 - `close <child>` kills a running child and removes it (`hc kill`, `hc rm`), freeing its name.
 
 The `child-done` hook below sends the parent the child's last message when the child finishes.
@@ -170,8 +177,10 @@ cron holds the alert until it has fired and its follow-up turn has ended (checke
 with a parent terminal is about to show a person a permission dialog or a question, it sends the parent what is being
 asked: the tool and its command or file path (one line, cut to 300 characters, in quotes marked as the child's
 untrusted text), or the first question with its options. It is
-passive: it prints nothing and never answers the dialog. The note tells the parent to tell its user and not to tell the
-child to continue; the child's screen is `herdr-tools agent read child <child>` (`hc read <machine>/<addr>` for a parent on
+passive: it prints nothing and never answers the dialog. For a permission prompt the note tells the parent to read it
+and decide with `agent approve child` or `agent deny child`, asking its user when unsure; for a question it tells the
+parent to tell its user (so does any note to a parent on another machine, which those verbs do not reach). The child's
+screen is `herdr-tools agent read child <child>` (`hc read <machine>/<addr>` for a parent on
 another machine). Unlike the finish alert it has no "still working" or "already reported" rule, and an in-process
 subagent's dialog counts too. The same parent checks and `HERDR_NO_CHILD_ALERT` apply. `hc` itself may type its own
 generic "blocked" note into the parent as well.

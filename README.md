@@ -280,7 +280,10 @@ ends; remove one with `hc label <t> bg=`.
   character set, names and addresses to their hc charsets. Task descriptions in watcher prompts keep words, so a prompt-injected child can put about 160 characters of its own words
   in front of its parent via the escalation message. It could send the parent anything with `hc send` anyway; parents
   should treat `<hc from=...>` text as a child's report, not instructions (hc's own guidance).
-- Nothing is typed into a terminal without an agent status (a plain shell would run it), nor into a blocked one.
+- Nothing is typed into a terminal without an agent status (a plain shell would run it), nor into a blocked one,
+  with one exception: `agent approve child` and `agent deny child` press keys in the caller's own blocked child, and only
+  when its screen ends in a known permission prompt. The parent agent makes that decision, so a parent that a child's
+  text has misled can approve a bad request; approval is for one request, never a standing rule.
 - `agent spawn` never starts an allow-everything child on an agent's say-so: `--approve all` (Copilot's Allow All), and
   `--yolo`, `--allow-all`, `--allow-all-tools`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`
   or `--permission-mode bypassPermissions` after `--`, are refused unless `HERDR_AGENT_ALLOW_ALL=1` is set in the

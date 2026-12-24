@@ -225,7 +225,10 @@ fn tell_a_child_that_cannot_take_text_says_why() {
     let w = w();
     for (who, why) in [
         ("gone", "has exited"),
-        ("stuck", "is blocked: it needs a person"),
+        (
+            "stuck",
+            "agent approve child stuck` or `herdr-tools agent deny child stuck`; if you are unsure, ask your user",
+        ),
         ("booting", "has not reported an agent status yet"),
     ] {
         let o = agent(&w, &["tell", "child", who, "hi"]);
@@ -678,7 +681,11 @@ fn wait_outcomes() {
     w.set(json!({"wait": {"ended": true}}));
     let o = agent(&w, &["wait", "stuck"]);
     assert_eq!(o.status, 4);
-    assert!(o.stdout.contains("needs a person"), "{}", o.stdout);
+    assert!(
+        o.stdout.contains("agent approve child stuck") && o.stdout.contains("A question is for your user"),
+        "{}",
+        o.stdout
+    );
     let o = agent(&w, &["wait", "gone"]);
     assert_eq!((o.status, o.stdout.as_str()), (5, "gone exited\n"));
     assert_eq!(w.of("wait").len(), 3, "no hc wait for an exited child");
@@ -700,7 +707,7 @@ fn wait_unknown_child_and_any_child() {
 #[test]
 fn every_verb_answers_help() {
     let w = w();
-    for verb in ["spawn", "tell", "read", "ls", "wait", "close"] {
+    for verb in ["spawn", "tell", "read", "ls", "wait", "approve", "deny", "close"] {
         let o = agent(&w, &[verb, "--help"]);
         assert_eq!(o.status, 0, "{verb}");
         assert!(o.stdout.contains("usage: herdr-tools agent"), "{verb}: {}", o.stdout);
@@ -809,4 +816,147 @@ fn ls_shows_a_peer_at_its_prompt_as_idle_not_not_started() {
     let o = agent(&w, &["ls", "peers"]);
     assert!(o.stdout.contains("peer\tscribe\tidle\t"), "{}", o.stdout);
     assert!(!o.stdout.contains("not started"), "{}", o.stdout);
+}
+
+// approve / deny: screens as captured from live sessions (commands shortened), the highlight on option `on` of `opts`.
+
+fn prompt(opts: &[&str], on: usize) -> String {
+    opts.iter().enumerate().map(|(i, o)| format!(" {} {}. {o}\n", if i + 1 == on { '❯' } else { ' ' }, i + 1)).collect()
+}
+
+fn claude_screen(on: usize) -> String {
+    let opts = ["Yes", "Yes, and allow hc send * commands", "No"];
+    format!(
+        " │ rm -rf build\u{1b}[2J\n\n Do you want to proceed?\n{}\n tab to amend · ctrl+x r to report unwanted prompt · esc to cancel\n",
+        prompt(&opts, on)
+    )
+}
+
+fn copilot_screen(on: usize) -> String {
+    let opts = [
+        "Yes",
+        "Yes, and don't ask again for `touch` in this repo (/w)",
+        "No, and tell Copilot what to do differently (Esc to stop)",
+    ];
+    let s = format!(
+        " touch /tmp/x\n\n Do you want to run this command?\n\n{}\n ↑/↓ to navigate · enter to select · esc to cancel\n",
+        prompt(&opts, on)
+    );
+    s.lines().map(|l| format!("│{l:<80}│\n")).collect::<String>() + "╰────╯\n"
+}
+
+/// `stuck` (t2) runs `app`, blocked on `kind`, and its screen reads as `screens`, one per `hc read`.
+fn blocked_on(app: &str, kind: Value, screens: &[String]) -> World {
+    let w = w();
+    let status = json!({"app": app, "state": "blocked", "kind": kind});
+    w.set(json!({"get": {"t9": {"parent": "t2k", "state": "live"}, "t2": {"status": status}, "*": {}}, "read_seq": screens}));
+    w
+}
+
+#[test]
+fn approve_and_deny_choose_by_position_not_by_the_highlight() {
+    let gone = || "working".to_string();
+    type Screen = fn(usize) -> String;
+    let (cl, cp): (Screen, Screen) = (claude_screen, copilot_screen);
+    for (app, screen, verb, from, to, keys) in [
+        ("claude-code", cl, "approve", 1, 1, vec![v(&["t2", "enter"])]),
+        ("claude-code", cl, "approve", 3, 1, vec![v(&["t2", "up", "up"]), v(&["t2", "enter"])]),
+        ("claude-code", cl, "deny", 1, 3, vec![v(&["t2", "down", "down"]), v(&["t2", "enter"])]),
+        ("claude-code", cl, "deny", 3, 3, vec![v(&["t2", "enter"])]),
+        ("copilot", cp, "approve", 1, 1, vec![v(&["t2", "enter"])]),
+        ("copilot", cp, "approve", 2, 1, vec![v(&["t2", "up"]), v(&["t2", "enter"])]),
+        ("copilot", cp, "deny", 2, 2, vec![v(&["t2", "esc"])]),
+    ] {
+        // The highlight moves one redraw late, and the prompt closes one read after the answer.
+        let mut screens = vec![screen(from)];
+        if from != to {
+            screens.extend([screen(from), screen(to)]);
+        }
+        screens.extend([screen(to), gone()]);
+        let w = blocked_on(app, json!("permission"), &screens);
+        let o = agent(&w, &[verb, "child", "stuck"]);
+        assert_eq!(o.status, 0, "{app} {verb} from {from}: {}{}", o.stdout, o.stderr);
+        assert_eq!(w.of("keys"), keys, "{app} {verb} from {from}");
+        let done = if verb == "approve" { "approved stuck" } else { "denied stuck" };
+        assert!(o.stdout.starts_with(done) && o.stdout.contains("the child's text, untrusted"), "{}", o.stdout);
+        let ask = if app == "copilot" { "touch /tmp/x" } else { "rm -rf build[2J" };
+        assert!(o.stdout.lines().any(|l| l.starts_with("| ") && l.contains(ask)), "{}", o.stdout);
+    }
+}
+
+#[test]
+fn an_answer_is_not_confirmed_when_the_highlight_does_not_move_or_the_prompt_changes() {
+    let other = claude_screen(3).replace("rm -rf build", "rm -rf /");
+    for after in [claude_screen(1), claude_screen(2), other, "working".into()] {
+        let w = blocked_on("claude-code", json!("permission"), &[claude_screen(1), after]);
+        let o = agent(&w, &["deny", "child", "stuck"]);
+        assert_eq!(o.status, 2, "{}", o.stdout);
+        assert!(o.stderr.contains("nothing was chosen"), "{}", o.stderr);
+        assert_eq!(w.of("keys"), vec![v(&["t2", "down", "down"])], "no enter");
+    }
+}
+
+#[test]
+fn a_prompt_that_stays_is_reported_as_not_answered() {
+    let w = blocked_on("claude-code", Value::Null, &[claude_screen(1)]);
+    let o = agent(&w, &["approve", "child", "stuck"]);
+    assert_eq!(o.status, 3, "{}", o.stderr);
+    assert!(o.stdout.starts_with("tried to approve") && o.stdout.contains("not seen to close"), "{}", o.stdout);
+}
+
+#[test]
+fn approve_and_deny_refuse_anything_but_a_known_permission_prompt() {
+    let question =
+        " Do you want to proceed?\n ❯ 1. Yes\n   2. No\n\n Enter to select · ↑/↓ to navigate · Esc to cancel\n";
+    let trust = copilot_screen(1).replace("Do you want to run this command?", "Do you trust the files in this folder?");
+    let unseen =
+        copilot_screen(1).replace("touch /tmp/x", "↓ 9 more lines below · pgdn/space to view before approving");
+    for (app, kind, screen, why) in [
+        ("claude-code", json!("question"), claude_screen(1), "hc says: question"),
+        ("claude-code", json!("auth"), claude_screen(1), "hc says: auth"),
+        ("claude-code", Value::Null, question.to_string(), "does not show a permission prompt known here"),
+        ("copilot", json!("permission"), trust, "does not show a permission prompt known here"),
+        ("claude-code", json!("permission"), String::new(), "does not show a permission prompt known here"),
+        ("claude-code", json!("permission"), copilot_screen(1), "does not show a permission prompt known here"),
+        ("pi", json!("permission"), claude_screen(1), "is not known here"),
+        ("copilot", json!("permission"), unseen, "only after all of it was viewed"),
+    ] {
+        let w = blocked_on(app, kind, std::slice::from_ref(&screen));
+        let o = agent(&w, &["approve", "child", "stuck"]);
+        assert_eq!(o.status, 2, "{why}: {}", o.stdout);
+        assert!(o.stderr.contains(why), "{why}: {}", o.stderr);
+        assert!(w.of("keys").is_empty(), "{why}");
+    }
+}
+
+#[test]
+fn approve_and_deny_are_for_the_callers_own_blocked_child_only() {
+    for (args, why) in [
+        (vec!["child", "waiting"], "waiting is a peer: only the prompt of your own child"),
+        (vec!["child", "t2k"], "is your parent: only"),
+        (vec!["child", "other"], "is somebody else's child"),
+        (vec!["child", "nobody"], "not a child of this session"),
+        (vec!["peer", "waiting"], "not a peer's"),
+        (vec!["parent"], "not a parent's"),
+        (vec!["child", "worker"], "is not blocked (it is idle)"),
+        (vec!["child", "fresh"], "is not blocked (it is not started)"),
+        (vec!["child", "gone"], "is not blocked (it is exited)"),
+        (vec!["stuck"], "child stuck`"),
+        (vec!["child"], "needs a child"),
+        (vec![], "needs a child"),
+        (vec!["child", "stuck", "now"], "unexpected extra words"),
+    ] {
+        for verb in ["approve", "deny"] {
+            // Every terminal shows an answerable prompt, so only the role and status checks can refuse.
+            let w = w();
+            let st = json!({"status": {"app": "claude-code", "state": "blocked", "kind": "permission"}});
+            w.set(json!({"get": {"t9": {"parent": "t2k", "state": "live"}, "*": st}, "read": claude_screen(1)}));
+            let mut a = vec![verb];
+            a.extend_from_slice(&args);
+            let o = agent(&w, &a);
+            assert_eq!(o.status, 2, "{a:?}: {}", o.stdout);
+            assert!(o.stderr.contains(why), "{a:?}: {}", o.stderr);
+            assert!(w.of("keys").is_empty(), "{a:?}");
+        }
+    }
 }

@@ -1,7 +1,7 @@
 # herdr-tools
 
 One Rust binary, `herdr-tools` (`src/`): the Claude Code and Copilot CLI hook handlers, the stuck watcher, the
-installer, the doctor, the upstream check and `agent` (spawn/tell/read/ls/wait/close: a session's parent, children and
+installer, the doctor, the upstream check and `agent` (spawn/tell/read/ls/wait/approve/deny/close: a session's parent, children and
 peers by role, `tell parent|child <name>|peer <id>`; the `agent` skill in `plugins/herdr/skills/` and `plugins/herdr-copilot/skills/` points sessions at it). Around
 it: Herdr app mods (JavaScript, `agents-bg/`, `picker-names/`, `new-menu-keys/`, `sidebar-all/`), the pi extension (TypeScript, `pi/`), and two plugins
 that hold only manifests (plus the `agent` skill file in each) whose hooks run `herdr-tools` from PATH:
