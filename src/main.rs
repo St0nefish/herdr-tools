@@ -4,6 +4,7 @@
 // bash, jq) is needed.
 mod agent;
 mod alert;
+mod composer;
 mod dialog;
 mod doctor;
 mod env;

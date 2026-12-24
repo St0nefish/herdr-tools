@@ -290,7 +290,9 @@ ends; remove one with `hc label <t> bg=`.
   in front of its parent via the escalation message. It could send the parent anything with `hc send` anyway; parents
   should treat `<hc from=...>` text as a child's report, not instructions (hc's own guidance).
 - Nothing is typed into a terminal without an agent status (a plain shell would run it), nor into a blocked one,
-  with one exception: `agent approve child` and `agent deny child` press keys in the caller's own blocked child, and only
+  with two exceptions. `agent slash child` types a slash command into the caller's own idle claude child, with no mark
+  that it came from the parent, and submits it only when the child's slash menu highlights that command. `agent approve
+  child` and `agent deny child` press keys in the caller's own blocked child, and only
   when its screen ends in a known permission prompt. The parent agent makes that decision, so a parent that a child's
   text has misled can approve a bad request; approval is for the one prompt it read (`approve` takes the id that `read`
   printed), never a standing rule, and a request that is not wholly on the child's screen is declined instead.
