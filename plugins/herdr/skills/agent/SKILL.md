@@ -53,7 +53,7 @@ A target that is not the role you said is refused, with what it really is and th
    hrdr agent slash child fixer "/compact"
    ```
 
-   - Claude Code children only, when idle with an empty input box. Only a command the child's slash menu knows is run.
+   - Claude Code children only, when idle with no unsent text in the input box (a greyed suggestion is fine). Only a command the child's slash menu knows is run.
    - Read the screen it prints: exit 0 means the command was submitted, not that it did what you wanted. A picker is
      closed with Esc (exit 3), so give the choice as an argument.
    - Some commands (`/model`, `/effort`) change your user's saved settings: run those only if your user asked.

@@ -97,7 +97,8 @@ const HELP_SLASH: &str = "usage: hrdr agent slash child <name> \"/command [args]
   Claude Code children only. The command starts with `/`, is one line of at most 500 characters, and uses only what
   can be typed: letters, digits, spaces and ' , - . / ; = [ \\ ] ` (a plugin command: give its name without `plugin:`).
   Refused, with nothing submitted: not your child; busy, blocked, exited, not started or not an agent; an input box
-  that holds text (unsent, or a greyed suggestion, which reads the same) or is not on the screen; an unknown command.
+  that holds unsent text or is not on the screen; an unknown command. A greyed prompt suggestion is not unsent text:
+  the command replaces it.
   A picker or dialog the command opens is printed, then closed with Esc: nothing is chosen for you.
   Exit codes: 0 submitted and the input box is back (read the screen: the command may still have failed); 2 refused;
   3 not confirmed, or it opened something that was closed; 4 the child is now blocked; 5 the child exited.";
@@ -1220,31 +1221,34 @@ fn slash(env: &Env, args: &[String]) -> Result<i32, String> {
         ));
     }
     let before = screen(env, &c.addr)?;
-    let empty = composer::parse(&before).ok_or_else(|| {
-        format!("{label} does not show its input box (a picker, a dialog or another screen), so nothing was typed. Look with `hrdr agent read child {label}`")
-    })?;
-    let holds_text = format!(
-        "{label}'s input box holds text (unsent, or a greyed suggestion, which reads the same), so nothing was submitted. Look with `hrdr agent read child {label}`"
-    );
-    if !empty.text.is_empty() {
-        return Err(holds_text);
-    }
+    let held = composer::parse(&before)
+        .ok_or_else(|| {
+            format!("{label} does not show its input box (a picker, a dialog or another screen), so nothing was typed. Look with `hrdr agent read child {label}`")
+        })?
+        .text;
     let holds = |s: &str, want: &str| composer::parse(s).is_some_and(|c| c.holds(want));
+    // A greyed suggestion and unsent text read the same, so the first key tells them apart: `/` replaces a suggestion
+    // and leaves the box holding just `/`, while unsent text stays beside it.
     let slash_key = &typed[..1];
     press(env, &c.addr, slash_key)?;
-    let (mut ok, now) = redraw(env, &c.addr, |s| holds(s, "/"))?;
+    let (mut ok, mut now) = redraw(env, &c.addr, |s| holds(s, "/"))?;
     // Claude Code's vim normal mode takes `/` as "search the history": leave it, go to insert mode, type again.
     if !ok && now.contains("Search prompts") {
         press(env, &c.addr, &["esc".into()])?;
         press(env, &c.addr, &["i".into()])?;
         press(env, &c.addr, slash_key)?;
-        ok = redraw(env, &c.addr, |s| holds(s, "/"))?.0;
+        (ok, now) = redraw(env, &c.addr, |s| holds(s, "/"))?;
     }
     // Take back what was typed, so the box is left as it was.
     let erase = |n: usize| -> Result<(), String> { press(env, &c.addr, &vec!["backspace".to_string(); n]) };
     if !ok {
-        erase(1)?;
-        return Err(holds_text);
+        // Only if the box changed: a key that did not land must not cost the unsent text a character.
+        if composer::parse(&now).is_some_and(|c| c.text != held) {
+            erase(1)?;
+        }
+        return Err(format!(
+            "{label}'s input box holds unsent text (or did not take the key), so nothing was submitted. Look with `hrdr agent read child {label}`"
+        ));
     }
     let head = name.chars().count() + 1;
     press(env, &c.addr, &typed[1..head])?;

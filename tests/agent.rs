@@ -1179,21 +1179,35 @@ fn slash_submits_nothing_the_menu_does_not_highlight_and_erases_it() {
 
 #[test]
 fn slash_refuses_a_box_that_holds_text_or_is_not_there() {
-    for (screen, why) in [
-        (tui("", "half a draft"), "holds text"),
-        ("  Effort\n  enter to save · esc to cancel\n".to_string(), "does not show its input box"),
-    ] {
-        let w = slashing("claude-code", &[screen]);
-        let o = agent(&w, &["slash", "child", "worker", "/context"]);
-        assert_eq!(o.status, 2, "{}", o.stdout);
-        assert!(o.stderr.contains(why), "{}", o.stderr);
-        assert!(pressed(&w).is_empty(), "{:?}", pressed(&w));
-    }
-    // Text that only shows once something is typed: the `/` is taken back and nothing is submitted.
-    let w = slashing("claude-code", &[tui("", ""), tui("", "draft/")]);
+    let w = slashing("claude-code", &["  Effort\n  enter to save · esc to cancel\n".to_string()]);
     let o = agent(&w, &["slash", "child", "worker", "/context"]);
     assert_eq!(o.status, 2, "{}", o.stdout);
-    assert_eq!(pressed(&w), ["/", "backspace"]);
+    assert!(o.stderr.contains("does not show its input box"), "{}", o.stderr);
+    assert!(pressed(&w).is_empty(), "{:?}", pressed(&w));
+    // Unsent text stays beside the `/`, wherever the cursor was: the `/` is taken back.
+    for (before, after) in [("half a draft", "half a draft/"), ("hi", "/hi")] {
+        let w = slashing("claude-code", &[tui("", before), tui("", after)]);
+        let o = agent(&w, &["slash", "child", "worker", "/context"]);
+        assert_eq!(o.status, 2, "{}", o.stdout);
+        assert!(o.stderr.contains("holds unsent text"), "{}", o.stderr);
+        assert_eq!(pressed(&w), ["/", "backspace"]);
+    }
+    // A key that did not land is not taken back: that would delete the text's own last character.
+    let w = slashing("claude-code", &[tui("", "half a draft")]);
+    let o = agent(&w, &["slash", "child", "worker", "/context"]);
+    assert_eq!(o.status, 2, "{}", o.stdout);
+    assert_eq!(pressed(&w), ["/"]);
+}
+
+#[test]
+fn slash_runs_over_a_greyed_suggestion() {
+    let w = slashing(
+        "claude-code",
+        &[tui("", "run the tests"), tui("", "/"), tui(&menu("/context"), "/context"), tui("", "run the tests")],
+    );
+    let o = agent(&w, &["slash", "child", "worker", "/context"]);
+    assert_eq!(o.status, 0, "{}{}", o.stdout, o.stderr);
+    assert_eq!(pressed(&w), ["/", "c o n t e x t", "enter"]);
 }
 
 #[test]
