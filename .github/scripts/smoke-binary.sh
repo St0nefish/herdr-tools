@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Smoke-tests a built herdr-tools binary on the machine it was built for, before it is packed:
-#   `version` prints "herdr-tools <version>"; `doctor --json` exits 0, 1 or 2 and prints a JSON array of
+# Smoke-tests a built hrdr binary on the machine it was built for, before it is packed:
+#   `version` prints "hrdr <version>", and "herdr-tools <version>" when run under that old name (the self-update of
+#   releases up to v0.6.4 wants that); `doctor --json` exits 0, 1 or 2 and prints a JSON array of
 #   {id, status, message, fix} with a known status; `self-update --help` exits 0.
 # Runs in a scratch HOME so it reads no real config. Usage: smoke-binary.sh <binary> <version>
 set -euo pipefail
@@ -14,11 +15,21 @@ export HOME="$scratch" USERPROFILE="$scratch" XDG_CONFIG_HOME="$scratch/.config"
 unset HC_TERMINAL_ID
 
 got=$("$bin" version | tr -d '\r')
-[[ "$got" == "herdr-tools ${version}" ]] || {
-  echo "::error::'${bin} version' printed '${got}', expected 'herdr-tools ${version}'"
+[[ "$got" == "hrdr ${version}" ]] || {
+  echo "::error::'${bin} version' printed '${got}', expected 'hrdr ${version}'"
   exit 1
 }
 echo "ok: version -> ${got}"
+
+old="${scratch}/herdr-tools"
+[[ "$bin" == *.exe ]] && old="${old}.exe"
+cp "$bin" "$old"
+got=$("$old" version | tr -d '\r')
+[[ "$got" == "herdr-tools ${version}" ]] || {
+  echo "::error::as herdr-tools, 'version' printed '${got}', expected 'herdr-tools ${version}'"
+  exit 1
+}
+echo "ok: version under the old name -> ${got}"
 
 rc=0
 json=$("$bin" doctor --json) || rc=$?

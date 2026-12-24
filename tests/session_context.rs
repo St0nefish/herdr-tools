@@ -1,4 +1,4 @@
-// `herdr-tools hook session-context` (Claude SessionStart) and the Copilot sessionStart output: the Herdr context
+// `hrdr hook session-context` (Claude SessionStart) and the Copilot sessionStart output: the Herdr context
 // goes out as one JSON object, only inside herdr, whatever the stdin.
 mod common;
 use common::*;
@@ -39,7 +39,7 @@ fn has_all_facts(c: &str, tid: &str, skill: &str) {
         "no HERDR_ENV",
         "`hc --skill`",
         "`herdr-app --skill`",
-        "`herdr-tools agent",
+        "`hrdr agent",
         "never raw `hc`",
         "ignore `herdr --skill`",
     ] {

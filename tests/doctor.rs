@@ -1,4 +1,4 @@
-// `herdr-tools doctor`: every check, exit codes, read-only.
+// `hrdr doctor`: every check, exit codes, read-only.
 mod common;
 use common::*;
 use serde_json::{json, Value};
@@ -68,12 +68,12 @@ fn every_command_answers_help_on_stdout_with_exit_0_and_a_bad_argument_with_exit
     ] {
         let r = w.run(args, "", &[]);
         assert_eq!(r.status, 0, "{args:?}: {}", r.stderr);
-        assert!(r.stdout.starts_with("usage: herdr-tools"), "{args:?}: {}", r.stdout);
+        assert!(r.stdout.starts_with("usage: hrdr"), "{args:?}: {}", r.stdout);
     }
     for args in [&["doctor", "--bogus"][..], &["watch", "bogus"], &["check-upstream", "x"], &["bogus"]] {
         let r = w.run(args, "", &[]);
         assert_eq!(r.status, 2, "{args:?}");
-        assert!(r.stderr.contains("usage: herdr-tools"), "{args:?}: {}", r.stderr);
+        assert!(r.stderr.contains("usage: hrdr"), "{args:?}: {}", r.stderr);
     }
 }
 
@@ -89,7 +89,7 @@ fn everything_good_exit_0_no_warn_or_fail() {
     assert_eq!(st(&r.checks["copilot-models"]), "skip");
     assert_eq!(st(&r.checks["mod-sidebar-all"]), "pass");
     assert_eq!(st(&r.checks["layout-all"]), "skip", "the all-in-one sidebar is optional: info, never a warning");
-    assert!(msg(&r.checks["herdr-tools"]).contains("plugin hooks run `herdr-tools` from the PATH"));
+    assert!(msg(&r.checks["hrdr"]).contains("plugin hooks run `hrdr` from the PATH"));
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn plugins_not_installed_disabled_and_wrong_version_warn_absent_cli_skips() {
     assert_eq!(st(&s["plugin-copilot"]), "warn");
     w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-tools", "version": "0.1.0", "enabled": true}], "marketplaces": []}}}));
     let m = msg(&state(&w, &[])["plugin-claude"]).to_string();
-    assert!(m.contains("0.1.0") && m.contains("this herdr-tools is"), "{m}");
+    assert!(m.contains("0.1.0") && m.contains("this hrdr is"), "{m}");
     w.set(json!({"claude": {"initial": {"plugins": [{"id": "herdr@herdr-tools", "version": env!("CARGO_PKG_VERSION"), "enabled": false}], "marketplaces": []}}}));
     assert!(msg(&state(&w, &[])["plugin-claude"]).contains("disabled"));
     let s = state(&w, &[("HERDR_TOOLS_CLAUDE", "no-such-claude"), ("HERDR_TOOLS_COPILOT", "no-such-copilot")]);
@@ -490,7 +490,7 @@ fn watcher_running_from_another_binary_warns_this_one_passes_old_ones_warn_bad_s
     w.set(running(json!(["/x/herdr-tools", "watch", "run"])));
     let s = state(&w, &[]);
     assert_eq!(st(&s["watcher"]), "warn");
-    assert!(msg(&s["watcher"]).contains("not this herdr-tools"));
+    assert!(msg(&s["watcher"]).contains("not this hrdr"));
     w.set(running(json!([BIN, "watch", "run"])));
     let s = state(&w, &[]);
     assert_eq!(st(&s["watcher"]), "pass");
@@ -590,8 +590,8 @@ fn herdr_tools_missing_from_path_fails_loudly() {
     let empty = w.root.join("empty");
     fs::create_dir_all(&empty).unwrap();
     let s = state(&w, &[("PATH", &empty.display().to_string())]);
-    assert_eq!(st(&s["herdr-tools"]), "fail");
-    assert!(msg(&s["herdr-tools"]).contains("not on PATH"));
+    assert_eq!(st(&s["hrdr"]), "fail");
+    assert!(msg(&s["hrdr"]).contains("not on PATH"));
 }
 
 #[cfg(unix)]
@@ -601,12 +601,26 @@ fn another_herdr_tools_version_first_on_path_warns() {
     let w = w();
     let fake = w.root.join("oldkit");
     fs::create_dir_all(&fake).unwrap();
-    let exe = fake.join("herdr-tools");
-    fs::write(&exe, "#!/bin/sh\necho herdr-tools 0.0.1\n").unwrap();
+    let exe = fake.join("hrdr");
+    fs::write(&exe, "#!/bin/sh\necho hrdr 0.0.1\n").unwrap();
     fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
     let s = state(&w, &[("PATH", &fake.display().to_string())]);
-    assert_eq!(st(&s["herdr-tools"]), "warn");
-    assert!(msg(&s["herdr-tools"]).contains("0.0.1"));
+    assert_eq!(st(&s["hrdr"]), "warn");
+    assert!(msg(&s["hrdr"]).contains("0.0.1"));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_old_name_on_path_warns_until_it_is_deleted() {
+    let w = w();
+    assert!(!state(&w, &[]).contains_key("old-name"));
+    let dir = w.root.join("oldname");
+    fs::create_dir_all(&dir).unwrap();
+    let old = dir.join("herdr-tools");
+    fs::copy(BIN, &old).unwrap();
+    let s = state(&w, &[("PATH", &format!("{}:{}", w.env["PATH"], dir.display()))]);
+    assert_eq!((st(&s["old-name"]), st(&s["hrdr"])), ("warn", "pass"));
+    assert!(msg(&s["old-name"]).contains(&old.display().to_string()));
 }
 
 // read-only

@@ -1,4 +1,4 @@
-// selfupdate.rs: `herdr-tools self-update` (replace this binary with a GitHub release) and the release lookup behind
+// selfupdate.rs: `hrdr self-update` (replace this binary with a GitHub release) and the release lookup behind
 // `doctor --online`. No HTTP client in the binary: downloads go through programs found on PATH, run from argument
 // vectors with timeouts (proc), in this order:
 //   HERDR_TOOLS_BASE_URL   a mirror or test folder: <base>/latest holds the tag, <base>/download/<tag>/<file> the files
@@ -13,8 +13,8 @@
 // the expected version before it replaces this one.
 //
 // Replacing a running program: Unix writes a temporary file in the same folder and renames it over (the running
-// process keeps the old inode). Windows cannot overwrite a running .exe but can rename it: herdr-tools.exe becomes
-// herdr-tools.old.exe (herdr-tools.old-<n>.exe when an older one is still running), the new file takes its name, and the
+// process keeps the old inode). Windows cannot overwrite a running .exe but can rename it: hrdr.exe becomes
+// hrdr.old.exe (hrdr.old-<n>.exe when an older one is still running), the new file takes its name, and the
 // next self-update or install removes the old ones it can.
 use serde_json::Value;
 use std::fs;
@@ -29,9 +29,9 @@ use crate::util::{err, out, sha256_hex};
 /// `self-update --check`: a newer release exists.
 pub const EXIT_NEWER: i32 = 10;
 
-pub const USAGE: &str = "usage: herdr-tools self-update [--check] [--to <version>] [--dry-run] [--yes] [--and-install]
+pub const USAGE: &str = "usage: hrdr self-update [--check] [--to <version>] [--dry-run] [--yes] [--and-install]
                              [--skip-attestation]
-  Replace this herdr-tools with the latest GitHub release, never an older one unless --to names it.
+  Replace this hrdr with the latest GitHub release, never an older one unless --to names it.
   --check             only compare: exit 0 up to date, 10 a newer release exists, 1 could not check
   --to <version>      install this release (vX.Y.Z or X.Y.Z), older or newer
   --dry-run           say what would happen; download and replace nothing
@@ -506,9 +506,9 @@ impl Drop for Scratch {
 
 fn exe_name(windows: bool) -> &'static str {
     if windows {
-        "herdr-tools.exe"
+        "hrdr.exe"
     } else {
-        "herdr-tools"
+        "hrdr"
     }
 }
 
@@ -528,21 +528,29 @@ fn unpack(env: &Env, archive: &Path, dir: &Path, windows: bool) -> Result<PathBu
     }
     let bin = dir.join(exe_name(windows));
     if !bin.is_file() {
+        if dir.join(exe_name(windows).replace(crate::legacy::BIN, crate::legacy::OLD_BIN)).is_file() {
+            return Err(format!(
+                "{} is from before herdr-tools became hrdr, and self-update cannot go back past that: use install.sh or \
+                 install.ps1 with --version to install that release as herdr-tools",
+                archive.file_name().unwrap_or_default().to_string_lossy()
+            ));
+        }
         return Err(format!("{} holds no {}", archive.display(), exe_name(windows)));
     }
     Ok(bin)
 }
 
-/// Remove what an earlier Windows update left: <stem>.old.exe and <stem>.old-<n>.exe beside `exe`. One still
+/// Remove what an earlier Windows update left: <stem>.old.exe and <stem>.old-<n>.exe beside `exe` (also under the
+/// program's old name). One still
 /// running stays (it is removed next time).
 pub fn cleanup_old(exe: &Path) {
     let (Some(dir), Some(stem)) = (exe.parent(), exe.file_stem().and_then(|s| s.to_str())) else { return };
     let Ok(rd) = fs::read_dir(dir) else { return };
-    let prefix = format!("{}.old", stem.to_ascii_lowercase());
+    let prefixes = [stem.to_ascii_lowercase(), crate::legacy::OLD_BIN.to_string()].map(|s| format!("{s}.old"));
     for e in rd.flatten() {
         let n = e.file_name().to_string_lossy().to_ascii_lowercase();
-        if n.starts_with(&prefix) && n.ends_with(".exe") {
-            let rest = &n[prefix.len()..n.len() - 4];
+        let Some(n) = n.strip_suffix(".exe") else { continue };
+        if let Some(rest) = prefixes.iter().find_map(|p| n.strip_prefix(p.as_str())) {
             if rest.is_empty() || (rest.starts_with('-') && rest[1..].bytes().all(|b| b.is_ascii_digit())) {
                 let _ = fs::remove_file(e.path());
             }
@@ -555,7 +563,7 @@ pub fn cleanup_old(exe: &Path) {
 /// use), because a running .exe cannot be overwritten; on failure the old file is put back.
 pub fn replace_exe(exe: &Path, new: &Path, windows: bool) -> Result<(), String> {
     let dir = exe.parent().ok_or_else(|| format!("{} has no folder", exe.display()))?;
-    let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or("herdr-tools").to_string();
+    let stem = exe.file_stem().and_then(|s| s.to_str()).unwrap_or(crate::legacy::BIN).to_string();
     let tmp = dir.join(format!(".{stem}.new-{}", std::process::id()));
     let _ = fs::remove_file(&tmp);
     // A new file of our own (create_new: O_EXCL, so a symlink or file planted at that name after the remove is
@@ -639,7 +647,7 @@ pub fn main(argv: &[String], env: Env) -> i32 {
     match update(&o, &env) {
         Ok(code) => code,
         Err(e) => {
-            err(&format!("herdr-tools self-update: {e}"));
+            err(&format!("hrdr self-update: {e}"));
             1
         }
     }
@@ -659,11 +667,11 @@ fn update(o: &Opts, env: &Env) -> Result<i32, String> {
     let tag = norm_tag(&rel.tag).ok_or_else(|| format!("release tag {:?} is not vX.Y.Z", rel.tag))?;
     let version = tag.trim_start_matches('v').to_string();
     let cmp = cmp_version(&version, VERSION).unwrap_or(0);
-    let here = format!("herdr-tools {VERSION} at {}", exe.display());
+    let here = format!("hrdr {VERSION} at {}", exe.display());
 
     if o.check {
         return Ok(if cmp > 0 {
-            out(&format!("{here}: release {tag} is newer (herdr-tools self-update)"));
+            out(&format!("{here}: release {tag} is newer (hrdr self-update)"));
             EXIT_NEWER
         } else {
             out(&format!("{here}: up to date (latest release {tag})"));
@@ -728,11 +736,11 @@ fn update(o: &Opts, env: &Env) -> Result<i32, String> {
     }
     let r = run(&bin.display().to_string(), &["version".into()], false, 30_000, &[]);
     let says = r.stdout.trim().to_string();
-    if r.code != 0 || says != format!("herdr-tools {version}") {
+    if r.code != 0 || says != format!("hrdr {version}") {
         return Err(format!("the downloaded binary does not run here or is not {version} (it printed {says:?}, exit {}); nothing replaced", r.code));
     }
     replace_exe(&exe, &bin, windows)?;
-    out(&format!("herdr-tools {VERSION} -> {version} at {}", exe.display()));
+    out(&format!("hrdr {VERSION} -> {version} at {}", exe.display()));
 
     let watcher = matches!(crate::watch::running(env), Some(crate::watch::Running::Tools(_)));
     if o.and_install {
@@ -743,15 +751,13 @@ fn update(o: &Opts, env: &Env) -> Result<i32, String> {
         out(&format!("Running: {} {}", exe.display(), a.join(" ")));
         let code = run_attached(&exe.display().to_string(), &a, 1_800_000);
         if code != 0 {
-            return Err(format!("`herdr-tools install --update` exited {code}; the binary itself is updated"));
+            return Err(format!("`hrdr install --update` exited {code}; the binary itself is updated"));
         }
     } else {
-        out(
-            "Next: herdr-tools install --update   (moves the installed plugins, mods and pi extension to this version)",
-        );
+        out("Next: hrdr install --update   (moves the installed plugins, mods and pi extension to this version)");
     }
     if watcher {
-        out("The stuck watcher still runs the old binary: herdr-tools watch restart");
+        out("The stuck watcher still runs the old binary: hrdr watch restart");
     }
     Ok(0)
 }
@@ -812,7 +818,7 @@ mod tests {
     #[test]
     fn unix_replace_is_a_rename_over_the_file() {
         let d = scratch("unix");
-        let exe = d.join("herdr-tools");
+        let exe = d.join("hrdr");
         let new = d.join("new");
         fs::write(&exe, "old").unwrap();
         fs::write(&new, "new").unwrap();
@@ -825,42 +831,44 @@ mod tests {
     #[test]
     fn windows_replace_moves_the_old_exe_aside_and_cleanup_removes_it() {
         let d = scratch("win");
-        let exe = d.join("herdr-tools.exe");
+        let exe = d.join("hrdr.exe");
         let new = d.join("new.exe");
         fs::write(&exe, "v1").unwrap();
         fs::write(&new, "v2").unwrap();
         replace_exe(&exe, &new, true).unwrap();
         assert_eq!(fs::read_to_string(&exe).unwrap(), "v2");
         // Not running here, so the old copy is already gone; a leftover from a crashed update is cleaned next time.
-        assert!(!d.join("herdr-tools.old.exe").exists());
+        assert!(!d.join("hrdr.old.exe").exists());
+        fs::write(d.join("hrdr.old.exe"), "x").unwrap();
+        fs::write(d.join("hrdr.old-3.exe"), "x").unwrap();
         fs::write(d.join("herdr-tools.old.exe"), "x").unwrap();
-        fs::write(d.join("herdr-tools.old-3.exe"), "x").unwrap();
-        fs::write(d.join("herdr-tools.older.exe"), "keep").unwrap();
+        fs::write(d.join("hrdr.older.exe"), "keep").unwrap();
         cleanup_old(&exe);
-        assert!(!d.join("herdr-tools.old.exe").exists());
-        assert!(!d.join("herdr-tools.old-3.exe").exists());
-        assert!(d.join("herdr-tools.older.exe").exists(), "only our own names are removed");
+        assert!(!d.join("hrdr.old.exe").exists());
+        assert!(!d.join("hrdr.old-3.exe").exists());
+        assert!(!d.join("herdr-tools.old.exe").exists(), "left by the last update under the old name");
+        assert!(d.join("hrdr.older.exe").exists(), "only our own names are removed");
     }
 
     #[cfg(unix)]
     #[test]
     fn windows_replace_skips_an_old_copy_it_cannot_remove() {
-        // Stand-in for "herdr-tools.old.exe is still running": a directory of that name cannot be removed as a file.
+        // Stand-in for "hrdr.old.exe is still running": a directory of that name cannot be removed as a file.
         let d = scratch("win-busy");
-        let exe = d.join("herdr-tools.exe");
+        let exe = d.join("hrdr.exe");
         let new = d.join("new.exe");
         fs::write(&exe, "v2").unwrap();
         fs::write(&new, "v3").unwrap();
-        fs::create_dir(d.join("herdr-tools.old.exe")).unwrap();
+        fs::create_dir(d.join("hrdr.old.exe")).unwrap();
         replace_exe(&exe, &new, true).unwrap();
         assert_eq!(fs::read_to_string(&exe).unwrap(), "v3");
-        assert!(d.join("herdr-tools.old.exe").is_dir(), "left alone");
+        assert!(d.join("hrdr.old.exe").is_dir(), "left alone");
     }
 
     #[test]
     fn a_failed_replace_leaves_the_old_binary() {
         let d = scratch("fail");
-        let exe = d.join("herdr-tools.exe");
+        let exe = d.join("hrdr.exe");
         fs::write(&exe, "v1").unwrap();
         for windows in [false, true] {
             assert!(replace_exe(&exe, &d.join("missing"), windows).is_err());

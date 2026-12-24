@@ -1,4 +1,4 @@
-// upstream.rs: `herdr-tools check-upstream`: tell when a shipped Herdr mod that one of our clones was cut from has
+// upstream.rs: `hrdr check-upstream`: tell when a shipped Herdr mod that one of our clones was cut from has
 // changed.
 //
 // Each clone keeps the exact shipped file it was cut from in <folder>/upstream/main.js, described by

@@ -1,6 +1,6 @@
 // Test harness: a scratch world per test (HOME, XDG dirs, the lock dir, a Herdr app home, a pi agent dir and
 // COPILOT_HOME under one folder in target/tmp), the stand-in programs (examples/stub.rs, linked as hc, claude,
-// copilot, herdr-app, pi and notify), and helpers to run herdr-tools with a payload and read what the stubs saw.
+// copilot, herdr-app, pi and notify), and helpers to run hrdr with a payload and read what the stubs saw.
 // Tests never touch the real terminals or the user's config: every run starts from an empty environment.
 #![allow(dead_code)]
 use serde_json::{json, Value};
@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-pub const BIN: &str = env!("CARGO_BIN_EXE_herdr-tools");
+pub const BIN: &str = env!("CARGO_BIN_EXE_hrdr");
 pub const REPO: &str = env!("CARGO_MANIFEST_DIR");
 pub const EXE: &str = std::env::consts::EXE_SUFFIX;
 
@@ -28,7 +28,7 @@ fn tmp_root() -> PathBuf {
 pub fn stubs() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
-        let profile_dir = Path::new(BIN).parent().unwrap().to_path_buf(); // target/<profile>, next to herdr-tools
+        let profile_dir = Path::new(BIN).parent().unwrap().to_path_buf(); // target/<profile>, next to hrdr
         let stub = profile_dir.join("examples").join(format!("stub{EXE}"));
         if !stub.exists() {
             // `cargo test --test x` builds no examples: build the stub now.
@@ -48,6 +48,21 @@ pub fn stubs() -> &'static Path {
             if fs::hard_link(&stub, &to).is_err() {
                 fs::copy(&stub, &to).unwrap_or_else(|e| panic!("{} -> {}: {e}", stub.display(), to.display()));
             }
+        }
+        dir
+    })
+}
+
+/// A folder with only `hrdr` in it, for PATH: the build folder may still hold a `herdr-tools` from before the rename.
+fn bin_dir() -> &'static Path {
+    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    DIR.get_or_init(|| {
+        let dir = tmp_root().join(format!("bin-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let to = dir.join(format!("hrdr{EXE}"));
+        if fs::hard_link(BIN, &to).is_err() {
+            fs::copy(BIN, &to).unwrap();
         }
         dir
     })
@@ -99,11 +114,10 @@ impl World {
         let conf_file = root.join("stub.json");
         let log_file = root.join("log.jsonl");
         let s = |p: &Path| p.display().to_string();
-        let bin_dir = Path::new(BIN).parent().unwrap();
         let sep = if cfg!(windows) { ";" } else { ":" };
         let mut env: EnvMap = BTreeMap::new();
         for (k, v) in [
-            ("PATH", format!("{}{sep}{}", s(stubs()), s(bin_dir))),
+            ("PATH", format!("{}{sep}{}", s(stubs()), s(bin_dir()))),
             ("HOME", s(&dirs["home"])),
             ("USERPROFILE", s(&dirs["home"])),
             ("XDG_STATE_HOME", s(&dirs["state"])),
@@ -227,11 +241,11 @@ impl World {
         c
     }
 
-    /// Run herdr-tools with these arguments, stdin and environment; wait for it (60 s at most).
+    /// Run hrdr with these arguments, stdin and environment; wait for it (60 s at most).
     pub fn run_env(&self, args: &[&str], input: &str, env: &EnvMap) -> Out {
         let mut c = self.command(args, env);
         c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = c.spawn().expect("start herdr-tools");
+        let mut child = c.spawn().expect("start hrdr");
         let mut si = child.stdin.take().unwrap();
         let input = input.to_string();
         let w = std::thread::spawn(move || {
@@ -246,13 +260,13 @@ impl World {
         self.run_env(args, input, &self.env_with(extra))
     }
 
-    /// Start herdr-tools without waiting (overlap tests).
+    /// Start hrdr without waiting (overlap tests).
     pub fn spawn(&self, args: &[&str], input: &str, env: &EnvMap) -> std::thread::JoinHandle<Out> {
         let mut c = self.command(args, env);
         let input = input.to_string();
         std::thread::spawn(move || {
             c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-            let mut child = c.spawn().expect("start herdr-tools");
+            let mut child = c.spawn().expect("start hrdr");
             let mut si = child.stdin.take().unwrap();
             let _ = si.write_all(input.as_bytes());
             drop(si);

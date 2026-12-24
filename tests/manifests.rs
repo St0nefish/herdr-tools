@@ -1,4 +1,4 @@
-// The plugins hold no code: their hooks run `herdr-tools` from PATH. Versions agree with the crate; every JSON file the
+// The plugins hold no code: their hooks run `hrdr` from PATH. Versions agree with the crate; every JSON file the
 // repo ships parses; nothing in the plugins is a symlink.
 mod common;
 use common::*;
@@ -27,7 +27,7 @@ fn claude_hooks_run_herdr_tools_in_exec_form() {
         for g in groups.as_array().unwrap() {
             for h in g["hooks"].as_array().unwrap() {
                 assert_eq!(h["type"], "command");
-                assert_eq!(h["command"], "herdr-tools", "{event}: no shell, no interpreter, found on PATH");
+                assert_eq!(h["command"], "hrdr", "{event}: no shell, no interpreter, found on PATH");
                 let args: Vec<&str> = h["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
                 assert_eq!(args[0], "hook");
                 assert!(["bg-report", "child-done", "child-blocked", "session-context"].contains(&args[1]), "{args:?}");
@@ -78,8 +78,8 @@ fn copilot_hooks_run_herdr_tools_for_each_event_on_both_shells() {
                 "permissionRequest" | "preToolUse" => (" || true", "; exit 0"),
                 _ => ("", ""),
             };
-            assert_eq!(h["bash"], format!("herdr-tools hook copilot {event}{bash}"));
-            assert_eq!(h["powershell"], format!("herdr-tools hook copilot {event}{ps}"));
+            assert_eq!(h["bash"], format!("hrdr hook copilot {event}{bash}"));
+            assert_eq!(h["powershell"], format!("hrdr hook copilot {event}{ps}"));
             assert!(h["timeoutSec"].as_u64().unwrap() <= 5);
         }
     }
@@ -113,7 +113,7 @@ fn plugin_and_package_versions_match_the_crate() {
         assert_eq!(read_json(repo(f))["version"], v, "{f}");
     }
     let r = World::new("mf").run(&["version"], "", &[]);
-    assert_eq!(r.stdout.trim(), format!("herdr-tools {v}"));
+    assert_eq!(r.stdout.trim(), format!("hrdr {v}"));
 }
 
 #[test]

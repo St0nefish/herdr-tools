@@ -1,5 +1,5 @@
 // build.rs: embed the files the installer and check-upstream need (the four Herdr mods, the picker key, the pi
-// extension, the shipped-mod bases in <folder>/upstream/) into the binary, so a downloaded herdr-tools can install
+// extension, the shipped-mod bases in <folder>/upstream/) into the binary, so a downloaded hrdr can install
 // them without a clone. Generated files Herdr writes into a mod folder (see `is_generated`) are left out.
 use std::fs;
 use std::path::{Path, PathBuf};

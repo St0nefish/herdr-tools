@@ -1,6 +1,6 @@
-# herdr-tools installer for Windows (PowerShell 5.1 and 7): downloads herdr-tools.exe for this machine from a GitHub
+# herdr-tools installer for Windows (PowerShell 5.1 and 7): downloads hrdr.exe for this machine from a GitHub
 # release, checks it against the release's SHA256SUMS, puts it in %LOCALAPPDATA%\herdr-tools\bin, then sets up the
-# plugins and mods with `herdr-tools install` (it shows its plan and asks first). Re-run it to upgrade.
+# plugins and mods with `hrdr install` (it shows its plan and asks first). Re-run it to upgrade.
 #
 #   irm https://raw.githubusercontent.com/St0nefish/herdr-tools/master/install.ps1 | iex
 #   & ([scriptblock]::Create((irm https://raw.githubusercontent.com/St0nefish/herdr-tools/master/install.ps1))) -Yes -AddToPath
@@ -11,12 +11,12 @@
 #
 # `irm | iex` cannot pass arguments: use the environment variables, or the scriptblock form above.
 #   -Version <vX.Y.Z>      HERDR_TOOLS_VERSION        a release (default: the latest)
-#   -InstallDir <dir>      HERDR_TOOLS_INSTALL_DIR    where herdr-tools.exe goes (default %LOCALAPPDATA%\herdr-tools\bin)
-#   -NoInstall             HERDR_TOOLS_NO_INSTALL=1   the binary only; do not run `herdr-tools install`
-#   -Components <a,b>      HERDR_TOOLS_COMPONENTS     passed to `herdr-tools install --only`
+#   -InstallDir <dir>      HERDR_TOOLS_INSTALL_DIR    where hrdr.exe goes (default %LOCALAPPDATA%\herdr-tools\bin)
+#   -NoInstall             HERDR_TOOLS_NO_INSTALL=1   the binary only; do not run `hrdr install`
+#   -Components <a,b>      HERDR_TOOLS_COMPONENTS     passed to `hrdr install --only`
 #   -Yes                   HERDR_TOOLS_YES=1          install the components without asking
 #   -AddToPath             HERDR_TOOLS_ADD_TO_PATH=1  add the folder to your USER Path (never the machine Path)
-#   anything else          passed to `herdr-tools install` (e.g. --dry-run, --force, --source <path>)
+#   anything else          passed to `hrdr install` (e.g. --dry-run, --force, --source <path>)
 # The Path is changed only with -AddToPath. Without -Yes and without an interactive console, it shows the plan and
 # prints the command to run.
 #
@@ -132,7 +132,7 @@
     $api = if ($env:HERDR_TOOLS_API_URL) { $env:HERDR_TOOLS_API_URL.TrimEnd('/') } else { 'https://api.github.com' }
     $web = if ($env:HERDR_TOOLS_GITHUB_URL) { $env:HERDR_TOOLS_GITHUB_URL.TrimEnd('/') } else { 'https://github.com' }
 
-    # Our options are taken out (either -Name or --name); everything else goes to `herdr-tools install`, in order.
+    # Our options are taken out (either -Name or --name); everything else goes to `hrdr install`, in order.
     $pass = New-Object System.Collections.Generic.List[string]
     # The caller's arguments arrive as one array (see the last lines), never re-parsed as parameters.
     $argv = @($args[0] | Where-Object { $null -ne $_ } | ForEach-Object { "$_" })
@@ -164,7 +164,7 @@
         { $_ -in 'yes', 'y' } { $yes = $true; continue }
         { $_ -in 'addtopath', 'add-to-path' } { $addToPath = $true; continue }
         { $_ -in 'help', 'h', '?' } {
-          Write-Host 'usage: install.ps1 [-Version vX.Y.Z] [-InstallDir <dir>] [-NoInstall] [-Components a,b] [-Yes] [-AddToPath] [herdr-tools install options]'
+          Write-Host 'usage: install.ps1 [-Version vX.Y.Z] [-InstallDir <dir>] [-NoInstall] [-Components a,b] [-Yes] [-AddToPath] [hrdr install options]'
           Write-Host '       (irm | iex: set HERDR_TOOLS_VERSION, HERDR_TOOLS_INSTALL_DIR, HERDR_TOOLS_NO_INSTALL=1, HERDR_TOOLS_COMPONENTS, HERDR_TOOLS_YES=1, HERDR_TOOLS_ADD_TO_PATH=1)'
           $global:LASTEXITCODE = 0
           return
@@ -270,29 +270,46 @@
 
     $x = Join-Path $tmp 'x'
     Expand-Archive -LiteralPath (Join-Path $tmp $asset) -DestinationPath $x -Force
-    $newExe = Join-Path $x 'herdr-tools.exe'
-    if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) { Fail "$asset holds no herdr-tools.exe" }
+    # The program is hrdr; releases up to v0.6.4 have it as herdr-tools (later archives hold both, see package.sh).
+    $prog = 'hrdr'
+    if (-not (Test-Path -LiteralPath (Join-Path $x 'hrdr.exe') -PathType Leaf)) { $prog = 'herdr-tools' }
+    $newExe = Join-Path $x "$prog.exe"
+    if (-not (Test-Path -LiteralPath $newExe -PathType Leaf)) { Fail "$asset holds no hrdr.exe" }
     $says = ((Invoke-Native $newExe @('version')).Out -join '').Trim()
-    if ($says -ne "herdr-tools $version") { Fail "the downloaded herdr-tools.exe does not run here or is not $version (it said '$says'); nothing installed" }
+    if ($says -ne "$prog $version") { Fail "the downloaded $prog.exe does not run here or is not $version (it said '$says'); nothing installed" }
 
     New-Item -ItemType Directory -Force -Path $dir | Out-Null
-    $exe = Join-Path $dir 'herdr-tools.exe'
+    $exe = Join-Path $dir "$prog.exe"
     $before = ''
     if (Test-Path -LiteralPath $exe -PathType Leaf) { $before = ((Invoke-Native $exe @('version')).Out -join '').Trim() }
-    # Leftovers of earlier updates; one that is still running stays (and its name is skipped below).
-    Get-ChildItem -LiteralPath $dir -Filter 'herdr-tools.old*.exe' -ErrorAction SilentlyContinue | ForEach-Object {
-      try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch { }
+    # An install from before the rename: an upgrade too. Its file stays, sessions that run now still call it.
+    $oldName = $null
+    if ($prog -eq 'hrdr') {
+      $oldName = Join-Path $dir 'herdr-tools.exe'
+      if (-not (Test-Path -LiteralPath $oldName -PathType Leaf)) {
+        $c = Get-Command herdr-tools -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        $oldName = if ($c) { $c.Source } else { $null }
+      }
+      if (-not $before -and $oldName) { $before = ((Invoke-Native $oldName @('version')).Out -join '').Trim() }
+    } elseif (Test-Path -LiteralPath (Join-Path $dir 'hrdr.exe') -PathType Leaf) {
+      Say "warning: $version is from before herdr-tools became hrdr: it is installed as $exe, and hrdr.exe beside it stays"
     }
-    $staged = Join-Path $dir 'herdr-tools.new.exe'
+    # Leftovers of earlier updates; one that is still running stays (and its name is skipped below).
+    foreach ($f in 'hrdr.old*.exe', 'herdr-tools.old*.exe') {
+      Get-ChildItem -LiteralPath $dir -Filter $f -ErrorAction SilentlyContinue | ForEach-Object {
+        try { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction Stop } catch { }
+      }
+    }
+    $staged = Join-Path $dir "$prog.new.exe"
     Copy-Item -LiteralPath $newExe -Destination $staged -Force
     $old = $null
     if (Test-Path -LiteralPath $exe) {
-      # A running herdr-tools.exe (the watcher) cannot be overwritten, but it can be renamed out of the way.
+      # A running .exe (the watcher) cannot be overwritten, but it can be renamed out of the way.
       foreach ($n in 0..9) {
-        $p = Join-Path $dir $(if ($n -eq 0) { 'herdr-tools.old.exe' } else { "herdr-tools.old-$n.exe" })
+        $p = Join-Path $dir $(if ($n -eq 0) { "$prog.old.exe" } else { "$prog.old-$n.exe" })
         if (-not (Test-Path -LiteralPath $p)) { $old = $p; break }
       }
-      if (-not $old) { Fail "ten older copies of herdr-tools.exe in $dir are still running; stop them and retry" }
+      if (-not $old) { Fail "ten older copies of $prog.exe in $dir are still running; stop them and retry" }
       Move-Item -LiteralPath $exe -Destination $old -Force
     }
     try {
@@ -302,9 +319,10 @@
       throw
     }
     if ($old) { try { Remove-Item -LiteralPath $old -Force -ErrorAction Stop } catch { } }
-    if (-not $before) { Say "installed herdr-tools $version at $exe" }
-    elseif ($before -eq "herdr-tools $version") { Say "herdr-tools $version was already at $exe (reinstalled)" }
-    else { Say "updated $($before -replace '^herdr-tools ', '') -> $version at $exe" }
+    if (-not $before) { Say "installed $prog $version at $exe" }
+    elseif ($before -eq "$prog $version") { Say "$prog $version was already at $exe (reinstalled)" }
+    else { Say "updated $($before -replace '^\S+ ', '') -> $version at $exe" }
+    if ($oldName) { Say "herdr-tools is now called hrdr. $oldName stays for sessions that still run it: restart your agents, then delete it" }
 
     # PATH: the user Path only, and only when asked. Read raw so %VARIABLES% in it survive the rewrite.
     $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment', $true)
@@ -322,7 +340,7 @@
         $env:Path = $env:Path.TrimEnd(';') + ';' + $dir
         Say "added $dir to your user Path. Open a new terminal (and restart your agents) to pick it up."
       } else {
-        Say "$dir is not on your user Path. The agents' hooks run herdr-tools from Path: re-run with -AddToPath"
+        Say "$dir is not on your user Path. The agents' hooks run $prog from Path: re-run with -AddToPath"
         Say "(or HERDR_TOOLS_ADD_TO_PATH=1), or add it in Settings > System > About > Advanced system settings >"
         Say "Environment Variables > User variables > Path; then restart your terminals and agents."
       }
@@ -330,14 +348,14 @@
     } finally {
       $key.Close()
     }
-    $first = Get-Command herdr-tools -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $first = Get-Command $prog -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($first -and ($first.Source -ine $exe)) { Say "warning: Path finds $($first.Source) before $exe; remove it or put $dir first" }
 
     Remove-Item -Recurse -Force -LiteralPath $tmp -ErrorAction SilentlyContinue
     $tmp = $null
 
     if ($noInstall) {
-      Say 'binary only (-NoInstall). Set up the plugins and mods later with: herdr-tools install'
+      Say "binary only (-NoInstall). Set up the plugins and mods later with: $prog install"
     } else {
       $ia = New-Object System.Collections.Generic.List[string]
       if ($components) { $ia.Add('--only'); $ia.Add($components) }
@@ -346,13 +364,13 @@
       $ia = $ia.ToArray()
       $dry = $ia -contains '--dry-run'
       $interactive = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
-      # herdr-tools's own warnings on stderr must not stop this script (5.1 turns captured stderr into errors).
+      # hrdr's own warnings on stderr must not stop this script (5.1 turns captured stderr into errors).
       $ErrorActionPreference = 'Continue'
       if ($yes) {
         & $exe install --yes @ia
         $code = $LASTEXITCODE
       } elseif ($dry -or $interactive) {
-        # herdr-tools install shows its plan and asks on the console.
+        # hrdr install shows its plan and asks on the console.
         & $exe install @ia
         $code = $LASTEXITCODE
       } else {

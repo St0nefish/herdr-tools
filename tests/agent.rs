@@ -1,4 +1,4 @@
-// `herdr-tools agent`: messaging by relative name, with the stub hc. A target outside this session's tree is refused.
+// `hrdr agent`: messaging by relative name, with the stub hc. A target outside this session's tree is refused.
 mod common;
 use common::*;
 use serde_json::{json, Value};
@@ -167,7 +167,7 @@ fn tell_peer_marks_the_message_and_says_who_got_it() {
     assert_eq!(o.stdout, "sent to peer t1d (space-a / 2, cwd /w/a)\n");
     assert_eq!(
         w.of("send"),
-        vec![v(&["t1d", "--", "[From peer t9 (herdr-tools / 1), not your user. Reply: herdr-tools agent tell peer t9 \"<text>\"] need the report"])]
+        vec![v(&["t1d", "--", "[From peer t9 (herdr-tools / 1), not your user. Reply: hrdr agent tell peer t9 \"<text>\"] need the report"])]
     );
     // By name; a peer sitting at its prompt before its first turn is reachable (a person's own session).
     assert_eq!(agent(&w, &["tell", "peer", "scribe", "hi"]).status, 0);
@@ -225,10 +225,7 @@ fn tell_a_child_that_cannot_take_text_says_why() {
     let w = w();
     for (who, why) in [
         ("gone", "has exited"),
-        (
-            "stuck",
-            "agent approve child stuck` or `herdr-tools agent deny child stuck`; if you are unsure, ask your user",
-        ),
+        ("stuck", "agent approve child stuck` or `hrdr agent deny child stuck`; if you are unsure, ask your user"),
         ("booting", "has not reported an agent status yet"),
     ] {
         let o = agent(&w, &["tell", "child", who, "hi"]);
@@ -326,7 +323,7 @@ fn spawn_another_program_and_dash_leading_values() {
     assert_eq!(o.status, 0);
     assert!(o.stdout.contains("agent tell parent"), "{}", o.stdout);
     let r = &w.of("run")[1];
-    assert!(r[5].contains("herdr-tools agent tell parent"), "{r:?}");
+    assert!(r[5].contains("hrdr agent tell parent"), "{r:?}");
 }
 
 #[test]
@@ -710,7 +707,7 @@ fn every_verb_answers_help() {
     for verb in ["spawn", "tell", "read", "ls", "wait", "approve", "deny", "close"] {
         let o = agent(&w, &[verb, "--help"]);
         assert_eq!(o.status, 0, "{verb}");
-        assert!(o.stdout.contains("usage: herdr-tools agent"), "{verb}: {}", o.stdout);
+        assert!(o.stdout.contains("usage: hrdr agent"), "{verb}: {}", o.stdout);
     }
     assert!(w.calls().is_empty(), "help needs no hc");
 }

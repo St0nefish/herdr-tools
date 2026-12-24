@@ -27,6 +27,6 @@ pub fn session_context(tid: &str, skill: &str) -> String {
          For the window's spaces and tabs, run `herdr-app --skill`.\n\
          The old `herdr` TUI and its HERDR_* integration are gone: ignore `herdr --skill` and `herdr agent` output.\n\
          For other Claude/agent sessions (your parent, children, peers) use the `{skill}` skill \
-         (`herdr-tools agent tell|read|ls|spawn|wait|close`), never raw `hc`."
+         (`hrdr agent tell|read|ls|spawn|wait|approve|deny|close`), never raw `hc`."
     )
 }

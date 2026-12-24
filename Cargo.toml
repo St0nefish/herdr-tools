@@ -12,7 +12,7 @@ repository = "https://github.com/St0nefish/herdr-tools"
 homepage = "https://github.com/St0nefish/herdr-tools"
 
 [[bin]]
-name = "herdr-tools"
+name = "hrdr"
 path = "src/main.rs"
 
 [dependencies]

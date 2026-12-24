@@ -36,8 +36,8 @@ switch (process.argv[3]) {
   case "race": await emit("agent_start"); await sleep(5); await emit("agent_settled"); break;
   case "reported": await emit("agent_start"); await bash("hc send t2k \"done: see /tmp/x\""); await emit("agent_settled"); break;
   case "reported-other": await emit("agent_start"); await bash("hc send t2kx hi; hc read t2k"); await emit("agent_settled"); break;
-  case "tell-parent": await emit("agent_start"); await bash("cd x && herdr-tools agent tell parent \"done\""); await emit("agent_settled"); break;
-  case "tell-worker": await emit("agent_start"); await bash("herdr-tools agent tell child worker hi"); await emit("agent_settled"); break;
+  case "tell-parent": await emit("agent_start"); await bash("cd x && hrdr agent tell parent \"done\""); await emit("agent_settled"); break;
+  case "tell-worker": await emit("agent_start"); await bash("hrdr agent tell child worker hi"); await emit("agent_settled"); break;
   // MSGS: JSON arrays, one per agent_end (the messages pi sends); then one settle.
   case "ends": await emit("agent_start"); for (const m of JSON.parse(process.env.MSGS)) await emit("agent_end", { messages: m }); await emit("agent_settled"); break;
   case "repeat-start": await emit("agent_start"); await sleep(20); await emit("agent_start"); await sleep(25); await emit("agent_settled"); break;

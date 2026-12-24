@@ -14,8 +14,8 @@ plugin switched off for that session with `--settings`), and find the freshly bu
 ./test.sh                                   # ALL CHECKS PASSED; note any upstream DRIFT line
 cargo build --release
 export TOOLS="$PWD/target/release"            # the children get PATH="$TOOLS:$PATH"
-"$TOOLS/herdr-tools" install --dry-run          # plan names the right folders, changes nothing
-"$TOOLS/herdr-tools" doctor
+"$TOOLS/hrdr" install --dry-run          # plan names the right folders, changes nothing
+"$TOOLS/hrdr" doctor
 ```
 
 ## 2. A stand-in parent
@@ -75,9 +75,9 @@ hc get lc-cl --json | jq -r .labels.bg      # one shell task
 The label shows the sleep while it runs and is gone after the session wakes and stops; `/tmp/lc-parent.log` gets one
 alert from `lc-cl`. With `agents-bg` in your layout the sidebar shows the waiting ring and a `sleep` row meanwhile.
 Compare a Stop payload with `tests/fixtures/claude-code-*-stop-tasks.json` if anything looks off; a renamed or missing
-`background_tasks`/`session_crons` field shows up in `herdr-tools doctor` as drift.
+`background_tasks`/`session_crons` field shows up in `hrdr doctor` as drift.
 
-The `SessionStart` hook (`herdr-tools hook session-context`): in that session ask "what is your herdr terminal address
+The `SessionStart` hook (`hrdr hook session-context`): in that session ask "what is your herdr terminal address
 and which skill do you use to message other sessions?": the model must answer `$HC_TERMINAL_ID` and `herdr:agent`
 without having read anything. Verified live for each start source: a fresh start, `--resume`, `/clear` and after
 `/compact` (the context was there each time), and outside herdr (no `HC_TERMINAL_ID`) the session showed no extra
@@ -101,9 +101,9 @@ now=$(($(date +%s) * 1000))
 hc label lc-child "bg={\"v\":1,\"at\":$now,\"tasks\":[{\"id\":\"x\",\"type\":\"shell\",\"desc\":\"lc\",\"since\":$((now-3600000))}],\"crons\":[]}"
 addr=$(hc get lc-child --json | jq -r .address)
 export HERDR_STUCK_STATE=/tmp/lc-stuck.json HERDR_STUCK_ONLY=$addr HERDR_STUCK_NOTIFY_CMD=none HERDR_STUCK_MAX_POKES=1 HERDR_STUCK_EVERY_MIN=0
-"$TOOLS/herdr-tools" watch once    # a stuck-check in /tmp/lc-child.log
-"$TOOLS/herdr-tools" watch once    # escalation: a line in /tmp/lc-parent.log, label stuck on lc-child
-hc label lc-child bg= && "$TOOLS/herdr-tools" watch once   # stuck label removed
+"$TOOLS/hrdr" watch once    # a stuck-check in /tmp/lc-child.log
+"$TOOLS/hrdr" watch once    # escalation: a line in /tmp/lc-parent.log, label stuck on lc-child
+hc label lc-child bg= && "$TOOLS/hrdr" watch once   # stuck label removed
 ```
 
 ## 6b. All-in-one sidebar (opt-in; skip if you do not use it)
@@ -114,9 +114,9 @@ make the run `up-to-date` and test nothing. Here the clone is `lc-all`, cut from
 
 ```bash
 herdr-app do layout.clone '{"name":"main","as":"lc-src"}' && herdr-app do layout.switch '{"name":"main"}'   # a throwaway source
-"$TOOLS/herdr-tools" install --only mod-sidebar-all --all-layout lc-src --yes   # makes layouts/lc-src-all.json
+"$TOOLS/hrdr" install --only mod-sidebar-all --all-layout lc-src --yes   # makes layouts/lc-src-all.json
 herdr-app check ~/.config/herdr-app/mods/sidebar-all
-"$TOOLS/herdr-tools" doctor | grep layout-all                                  # PASS: a layout uses sidebar-all
+"$TOOLS/hrdr" doctor | grep layout-all                                  # PASS: a layout uses sidebar-all
 ```
 
 Check, in this order: the window switched to `lc-src-all` and the file has one `sidebar-all` block under `sidebar-lists`

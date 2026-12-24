@@ -1,7 +1,7 @@
 #!/bin/sh
-# herdr-tools installer for Linux and macOS: downloads the herdr-tools binary for this machine from a GitHub release,
+# herdr-tools installer for Linux and macOS: downloads the `hrdr` binary for this machine from a GitHub release,
 # checks it against the release's SHA256SUMS, puts it in ~/.local/bin, then sets up the plugins and mods with
-# `herdr-tools install` (it shows its plan and asks first). Re-run it to upgrade.
+# `hrdr install` (it shows its plan and asks first). Re-run it to upgrade.
 #
 #   curl -fsSL https://raw.githubusercontent.com/St0nefish/herdr-tools/master/install.sh | sh
 #   sh -c "$(curl -fsSL https://raw.githubusercontent.com/St0nefish/herdr-tools/master/install.sh)"
@@ -13,11 +13,11 @@
 # Options (or the environment variable beside each):
 #   --version <vX.Y.Z>        HERDR_TOOLS_VERSION       a release (default: the latest)
 #   --install-dir <dir>       HERDR_TOOLS_INSTALL_DIR   where the binary goes (default: ~/.local/bin)
-#   --no-install              HERDR_TOOLS_NO_INSTALL=1  the binary only; do not run `herdr-tools install`
-#   --components <a,b>        HERDR_TOOLS_COMPONENTS    passed to `herdr-tools install --only`
+#   --no-install              HERDR_TOOLS_NO_INSTALL=1  the binary only; do not run `hrdr install`
+#   --components <a,b>        HERDR_TOOLS_COMPONENTS    passed to `hrdr install --only`
 #   --yes                     HERDR_TOOLS_YES=1         install the components without asking
 #   --add-to-path             HERDR_TOOLS_ADD_TO_PATH=1 append the folder to PATH in your shell's startup file
-#   anything else             passed to `herdr-tools install` (e.g. --dry-run, --force, --source <path>)
+#   anything else             passed to `hrdr install` (e.g. --dry-run, --force, --source <path>)
 # Without --add-to-path nothing outside the install folder is changed: when the folder is not on PATH it says what to
 # add. Without --yes and without a terminal to ask on (no /dev/tty), it shows the plan and prints the command to run.
 #
@@ -45,15 +45,15 @@ quote() {
 
 usage() {
   cat <<'EOF'
-usage: install.sh [options] [herdr-tools install options]
+usage: install.sh [options] [hrdr install options]
   (piped: curl -fsSL <url>/install.sh | sh -s -- [options])
   --version <vX.Y.Z>    a release (default: the latest)               HERDR_TOOLS_VERSION
   --install-dir <dir>   where the binary goes (default ~/.local/bin)   HERDR_TOOLS_INSTALL_DIR
-  --no-install          the binary only, no `herdr-tools install`        HERDR_TOOLS_NO_INSTALL=1
-  --components <a,b>    `herdr-tools install --only a,b`                 HERDR_TOOLS_COMPONENTS
+  --no-install          the binary only, no `hrdr install`               HERDR_TOOLS_NO_INSTALL=1
+  --components <a,b>    `hrdr install --only a,b`                        HERDR_TOOLS_COMPONENTS
   --yes                 install the components without asking          HERDR_TOOLS_YES=1
   --add-to-path         add the folder to PATH in your shell's rc file HERDR_TOOLS_ADD_TO_PATH=1
-  anything else goes to `herdr-tools install` (--dry-run, --force, --source <path>, ...)
+  anything else goes to `hrdr install` (--dry-run, --force, --source <path>, ...)
 EOF
 }
 
@@ -217,7 +217,7 @@ add_to_path() {
 }
 
 path_hint() {
-  say "$1 is not on your PATH. The agents' hooks run herdr-tools from PATH: add this line to your shell's startup file"
+  say "$1 is not on your PATH. The agents' hooks run $name from PATH: add this line to your shell's startup file"
   say "(~/.zshrc, ~/.bashrc or ~/.profile; ~/.zprofile on macOS), then restart your terminals and agents:"
   # shellcheck disable=SC2016 # $PATH is printed for the user to paste, not expanded
   printf '    export PATH="%s:$PATH"\n' "$1"
@@ -238,7 +238,7 @@ main() {
   gh_web=${HERDR_TOOLS_GITHUB_URL:-https://github.com}
   tty=${HERDR_TOOLS_TTY:-/dev/tty}
 
-  # Our options are taken out; everything else is kept, in order, for `herdr-tools install`.
+  # Our options are taken out; everything else is kept, in order, for `hrdr install`.
   n=$#
   while [ "$n" -gt 0 ]; do
     a=$1
@@ -332,29 +332,44 @@ main() {
 
   mkdir "$tmp/x"
   tar -xzf "$tmp/$asset" -C "$tmp/x" || die "could not unpack $asset"
-  [ -f "$tmp/x/herdr-tools" ] || die "$asset holds no herdr-tools"
-  chmod 755 "$tmp/x/herdr-tools"
-  says=$("$tmp/x/herdr-tools" version 2>/dev/null || true)
-  [ "$says" = "herdr-tools $version" ] || die "the downloaded herdr-tools does not run here or is not $version (it said '$says'); nothing installed"
+  # The program is hrdr; releases up to v0.6.4 have it as herdr-tools (later archives hold both, see package.sh).
+  name=hrdr
+  [ -f "$tmp/x/hrdr" ] || name=herdr-tools
+  [ -f "$tmp/x/$name" ] || die "$asset holds no hrdr"
+  chmod 755 "$tmp/x/$name"
+  says=$("$tmp/x/$name" version 2>/dev/null || true)
+  [ "$says" = "$name $version" ] || die "the downloaded $name does not run here or is not $version (it said '$says'); nothing installed"
 
   mkdir -p "$dir" || die "cannot create $dir"
-  bin=$dir/herdr-tools
+  bin=$dir/$name
   before=
   if [ -x "$bin" ]; then before=$("$bin" version 2>/dev/null || true); fi
+  # An install from before the rename: an upgrade too. Its file stays, sessions that run now still call it.
+  old=
+  if [ "$name" = hrdr ]; then
+    old=$dir/herdr-tools
+    [ -x "$old" ] || old=$(command -v herdr-tools 2>/dev/null || true)
+    if [ -z "$before" ] && [ -n "$old" ]; then before=$("$old" version 2>/dev/null || true); fi
+  elif [ -x "$dir/hrdr" ]; then
+    say "warning: $version is from before herdr-tools became hrdr: it is installed as $bin, and $dir/hrdr stays"
+  fi
   # Replace by rename: a running watcher keeps its old copy until it is restarted.
-  cp "$tmp/x/herdr-tools" "$dir/.herdr-tools.new.$$" || die "cannot write in $dir"
-  chmod 755 "$dir/.herdr-tools.new.$$"
-  mv -f "$dir/.herdr-tools.new.$$" "$bin" || die "cannot replace $bin"
+  cp "$tmp/x/$name" "$dir/.hrdr.new.$$" || die "cannot write in $dir"
+  chmod 755 "$dir/.hrdr.new.$$"
+  mv -f "$dir/.hrdr.new.$$" "$bin" || die "cannot replace $bin"
   if [ -z "$before" ]; then
-    say "installed herdr-tools $version at $bin"
-  elif [ "$before" = "herdr-tools $version" ]; then
-    say "herdr-tools $version was already at $bin (reinstalled)"
+    say "installed $name $version at $bin"
+  elif [ "$before" = "$name $version" ]; then
+    say "$name $version was already at $bin (reinstalled)"
   else
-    say "updated ${before#herdr-tools } -> $version at $bin"
+    say "updated ${before##* } -> $version at $bin"
+  fi
+  if [ -n "$old" ]; then
+    say "herdr-tools is now called hrdr. $old stays for sessions that still run it: restart your agents, then delete it"
   fi
 
   if on_path "$dir"; then
-    first=$(command -v herdr-tools 2>/dev/null || true)
+    first=$(command -v "$name" 2>/dev/null || true)
     if [ -n "$first" ] && [ "$first" != "$bin" ]; then
       say "warning: PATH finds $first before $bin; remove it or put $dir first"
     fi
@@ -368,10 +383,10 @@ main() {
   trap - EXIT INT TERM
 
   if [ "$no_install" = 1 ]; then
-    say "binary only (--no-install). Set up the plugins and mods later with: herdr-tools install"
+    say "binary only (--no-install). Set up the plugins and mods later with: $name install"
     exit 0
   fi
-  # `herdr-tools install` arguments: --only, the passed-through options, --update on an upgrade.
+  # `hrdr install` arguments: --only, the passed-through options, --update on an upgrade.
   if [ -n "$components" ]; then set -- --only "$components" "$@"; fi
   if [ -n "$before" ]; then set -- "$@" --update; fi
   dry=

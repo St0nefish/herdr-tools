@@ -1,4 +1,4 @@
-// `herdr-tools install`: plans, idempotence, uninstall by record, conflicts, the layout clone, the pi extension, the
+// `hrdr install`: plans, idempotence, uninstall by record, conflicts, the layout clone, the pi extension, the
 // watcher and list, against stub CLIs in a scratch world. (The Windows program rules are unit tests in src/proc.rs.)
 mod common;
 use common::*;
@@ -135,7 +135,7 @@ fn default_selection_never_includes_the_watcher_only_watcher_does() {
     assert!(record(&w)["components"].get("watcher").is_none());
     assert!(w.of("run").is_empty());
     let d = inst(&w, &["--only", "watcher", "--dry-run"], &[]);
-    assert!(d.stdout.contains("[watcher] run: herdr-tools watch start"), "{}", d.stdout);
+    assert!(d.stdout.contains("[watcher] run: hrdr watch start"), "{}", d.stdout);
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn help_prints_usage() {
     let w = w();
     let r = inst(&w, &["--help"], &[]);
     assert_eq!(r.status, 0);
-    assert!(r.stdout.starts_with("usage: herdr-tools install"));
+    assert!(r.stdout.starts_with("usage: hrdr install"));
     assert!(r.stdout.contains("--all-layout <n>") && r.stdout.contains("mod-sidebar-all"), "{}", r.stdout);
 }
 
@@ -875,11 +875,7 @@ fn sidebar_all_update_of_a_recorded_copy_whose_repo_copy_changed_is_copied_only_
 fn all_layout_hint_names_the_manual_route_and_the_flag_and_touches_nothing() {
     let w = aw();
     let r = inst(&w, &["--yes", "--only", "mod-sidebar-all"], &[]);
-    assert!(
-        r.stdout.contains("herdr-tools install --only mod-sidebar-all --all-layout <your layout> --yes"),
-        "{}",
-        r.stdout
-    );
+    assert!(r.stdout.contains("hrdr install --only mod-sidebar-all --all-layout <your layout> --yes"), "{}", r.stdout);
     // The jq patch is not embedded in the binary and `jq -f f file > file` would truncate: neither is suggested.
     assert!(!r.stdout.contains("layout.patch.jq") && !r.stdout.contains("jq -f"), "{}", r.stdout);
     assert!(do_calls(&w).is_empty());

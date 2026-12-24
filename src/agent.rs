@@ -1,4 +1,4 @@
-// agent.rs: `herdr-tools agent <verb>`, session-to-session messaging in relative terms. A session reaches its
+// agent.rs: `hrdr agent <verb>`, session-to-session messaging in relative terms. A session reaches its
 // `parent`, a `child` of its own by name, or a `peer` (another top-level agent session, taken from `ls`). The role is
 // part of every command and checked against hc, so a target that is not what the caller said is refused with what it
 // really is. The address of the caller comes from $HC_TERMINAL_ID. This replaces handing sessions raw `hc`: a brief
@@ -12,7 +12,7 @@ use crate::hooks::terminal_id;
 use crate::proc::{hc, hc_json, RunResult};
 use crate::util::{err, flat, out, safe_addr, truthy};
 
-const USAGE: &str = "usage: herdr-tools agent <verb>
+const USAGE: &str = "usage: hrdr agent <verb>
   spawn <name> \"<brief>\" [--cwd <dir>] [--ask \"<question>\"] [--brief-file <file>] [-- <program> [args...]]
                           start a child agent under this session (program defaults to claude). A long or multi-line brief goes to a
                           file the child reads (--brief-file <file>; `-` reads stdin). Its last message is typed into your prompt when it ends its turn
@@ -35,7 +35,7 @@ from a note or a brief. Each verb takes --help.
 Exit codes: 0 ok / finished; 2 usage error or refused; 3 wait timed out or answer not confirmed; 4 child is blocked
 (a permission prompt or a question); 5 child exited.";
 
-const HELP_SPAWN: &str = "usage: herdr-tools agent spawn <name> \"<brief>\" [--cwd <dir>] [--ask \"<question>\"] [--brief-file <file>] [--model m] [--approve smart|all|manual] [--allow rule] [--deny rule] [--no-defaults] [-- <program> [args...]]
+const HELP_SPAWN: &str = "usage: hrdr agent spawn <name> \"<brief>\" [--cwd <dir>] [--ask \"<question>\"] [--brief-file <file>] [--model m] [--approve smart|all|manual] [--allow rule] [--deny rule] [--no-defaults] [-- <program> [args...]]
   <name>: lowercase letters, digits, - and _ (1-32), not `parent`, not already used by a live session.
   <brief>: one quoted argument with the whole task; the child has none of your context. Long, multi-line, or one that
            starts with `--`: use --brief-file <file> (or `--brief-file -` with the text piped in).
@@ -49,10 +49,10 @@ const HELP_SPAWN: &str = "usage: herdr-tools agent spawn <name> \"<brief>\" [--c
   Allow-everything is refused unless your user started herdr with HERDR_AGENT_ALLOW_ALL=1: --approve all, and
   --yolo, --allow-all, --allow-all-tools, --dangerously-skip-permissions or --permission-mode bypassPermissions
   after `--`.
-  Example: herdr-tools agent spawn fixer \"Fix the failing test in src/x.rs.\" --cwd /path/to/repo";
-const HELP_TELL: &str = "usage: herdr-tools agent tell parent <text...>
-       herdr-tools agent tell child <name> <text...>
-       herdr-tools agent tell peer <id> <text...>
+  Example: hrdr agent spawn fixer \"Fix the failing test in src/x.rs.\" --cwd /path/to/repo";
+const HELP_TELL: &str = "usage: hrdr agent tell parent <text...>
+       hrdr agent tell child <name> <text...>
+       hrdr agent tell peer <id> <text...>
   Sends the text (all remaining words, quote it if it has special characters) as ONE line: newlines, tabs and other
   control characters become spaces (they would act as keys in the receiver), and more than 8000 characters is
   refused (write a file and send its path). The role must be true: a child is one
@@ -60,21 +60,21 @@ const HELP_TELL: &str = "usage: herdr-tools agent tell parent <text...>
   is refused with what it really is, as is a session that is not an agent (text would run as a command), one that has
   exited, and one that is blocked (answer a child's permission prompt with `approve child` or `deny child`). A peer
   sees your message marked as from a peer, not from its user.";
-const HELP_READ: &str = "usage: herdr-tools agent read child <name>
-       herdr-tools agent read peer <id>
+const HELP_READ: &str = "usage: hrdr agent read child <name>
+       hrdr agent read peer <id>
   Prints that session's screen and its last 200 lines of history.";
-const HELP_LS: &str = "usage: herdr-tools agent ls [parent|children|peers]
+const HELP_LS: &str = "usage: hrdr agent ls [parent|children|peers]
   One line per session, tab separated: role (parent, child, peer), id, status, where (space / tab), cwd. The id is
   what `tell` and `read` take. Status is one of idle, working, done, blocked, error, starting, not started, exited.
   Peers are the other live top-level agent sessions (no parent, not you, not above you); shells are left out.";
-const HELP_WAIT: &str = "usage: herdr-tools agent wait [<child>] [--timeout <seconds>]
+const HELP_WAIT: &str = "usage: hrdr agent wait [<child>] [--timeout <seconds>]
   With a name: return when that child finishes (exit 0), is blocked on a permission prompt or a question (4), or
   exited (5); 3 if it is still working after the timeout (default 110 s, under the usual 120 s tool limit; just call it again). With no name: return on the
   next news from any of your children and list their status.
   When a child finishes you also get its last message in your prompt, so you rarely need to wait: do other work or end
   your turn instead.";
-const HELP_ANSWER: &str = "usage: herdr-tools agent approve child <name>
-       herdr-tools agent deny child <name>
+const HELP_ANSWER: &str = "usage: hrdr agent approve child <name>
+       hrdr agent deny child <name>
   Answers the permission prompt your own child is showing. Read it first (`read child <name>`), then decide; if you are
   unsure, ask your user. approve is a yes to this one request, never \"don't ask again\"; deny declines it (then say
   what to do instead with `tell child`). Prints the prompt it answered.
@@ -82,7 +82,7 @@ const HELP_ANSWER: &str = "usage: herdr-tools agent approve child <name>
   your user), a startup dialog, and any screen that is not a known Claude Code or Copilot permission prompt.
   Exit codes: 0 answered; 2 refused; 3 keys sent but the prompt was not seen to close.";
 const HELP_CLOSE: &str =
-    "usage: herdr-tools agent close <child>   end a child (if running) and remove it, so its name can be used again";
+    "usage: hrdr agent close <child>   end a child (if running) and remove it, so its name can be used again";
 
 /// Footer for a child whose program reports back by itself (claude, copilot, pi have Stop-style hooks).
 const FOOTER_AUTO: &str =
@@ -92,7 +92,7 @@ parent, end your turn with the question; the reply arrives as a new message. Do 
 brief says so.";
 /// Footer for any other program: it has no hook, so it must report itself.
 const FOOTER_MANUAL: &str =
-    "You were started by a parent agent session. When you finish, report once with: herdr-tools agent \
+    "You were started by a parent agent session. When you finish, report once with: hrdr agent \
 tell parent \"<your result>\" (say `parent`, never an address). Do not start other agents unless this brief says so.";
 
 struct Me {
@@ -290,7 +290,7 @@ fn wrong_role(all: &[Term], me: &Me, who: &str, wanted: &str, verb: &str) -> Str
         let kind = if wanted == "peer" { "peers" } else { "children" };
         let list =
             if known.is_empty() { format!("you have no {kind}") } else { format!("your {kind}: {}", known.join(", ")) };
-        let hint = if wanted == "peer" { " (see `herdr-tools agent ls peers`)" } else { "" };
+        let hint = if wanted == "peer" { " (see `hrdr agent ls peers`)" } else { "" };
         return format!("{who:?} is not a {wanted} of this session ({list}){hint}");
     };
     let role = role_of(all, me, t);
@@ -316,9 +316,7 @@ fn child_named<'a>(kids: &'a [Term], who: &str) -> Result<&'a Term, String> {
     found.ok_or_else(|| {
         let known: Vec<&str> = kids.iter().map(Term::label).collect();
         if known.is_empty() {
-            format!(
-                "{who:?} is not a child of this session (you have no children; start one with `herdr-tools agent spawn`)"
-            )
+            format!("{who:?} is not a child of this session (you have no children; start one with `hrdr agent spawn`)")
         } else {
             format!("{who:?} is not a child of this session (your children: {})", known.join(", "))
         }
@@ -568,7 +566,7 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
             }
             o if o.starts_with("--") => {
                 return Err(format!(
-                    "unknown option {o:?} (see: herdr-tools agent spawn --help). A brief that starts with -- must go in --brief-file"
+                    "unknown option {o:?} (see: hrdr agent spawn --help). A brief that starts with -- must go in --brief-file"
                 ))
             }
             _ => {
@@ -668,7 +666,7 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
     if sent.is_some() {
         // hc's own reason names `hc send <address>`: say it in our terms instead.
         out(&format!(
-            "started child {name}, but its brief was NOT delivered: it never reported ready (it may be showing a dialog, such as a trust prompt). Look with `herdr-tools agent read child {name}`; once it is ready send the task with `herdr-tools agent tell child {name} \"<brief>\"`, or `close {name}` and spawn again."
+            "started child {name}, but its brief was NOT delivered: it never reported ready (it may be showing a dialog, such as a trust prompt). Look with `hrdr agent read child {name}`; once it is ready send the task with `hrdr agent tell child {name} \"<brief>\"`, or `close {name}` and spawn again."
         ));
         return Ok(3);
     }
@@ -676,7 +674,7 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
     if copilot {
         if let Some((c, why)) = stuck_at_start(env, &me.id, name, dialog_answer) {
             out(&format!(
-                "started child {name}, but it has not started its first turn: {why}. Look with `herdr-tools agent read child {}`.",
+                "started child {name}, but it has not started its first turn: {why}. Look with `hrdr agent read child {}`.",
                 c.label()
             ));
             return Ok(3);
@@ -696,7 +694,7 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
 /// What a parent does about its own blocked child.
 fn blocked_child(label: &str) -> String {
     format!(
-        "{label} is blocked on a permission prompt or a question. Look with `herdr-tools agent read child {label}`. A permission prompt is yours to decide: `herdr-tools agent approve child {label}` or `herdr-tools agent deny child {label}`; if you are unsure, ask your user. A question is for your user: tell them, do not answer it yourself"
+        "{label} is blocked on a permission prompt or a question. Look with `hrdr agent read child {label}`. A permission prompt is yours to decide: `hrdr agent approve child {label}` or `hrdr agent deny child {label}`; if you are unsure, ask your user. A question is for your user: tell them, do not answer it yourself"
     )
 }
 
@@ -798,7 +796,7 @@ fn tell(env: &Env, args: &[String]) -> Result<i32, String> {
                 let place = flat(mine.map(|m| m.place.as_str()).unwrap_or(""), 120);
                 let from = if place.is_empty() { me.id.clone() } else { format!("{} ({place})", me.id) };
                 let msg = format!(
-                    "[From peer {from}, not your user. Reply: herdr-tools agent tell peer {} \"<text>\"] {}",
+                    "[From peer {from}, not your user. Reply: hrdr agent tell peer {} \"<text>\"] {}",
                     me.id,
                     message(&args[2..])?
                 );
@@ -959,7 +957,7 @@ fn answer(env: &Env, verb: &str, args: &[String]) -> Result<i32, String> {
     let kind = field("kind"); // permission, question or auth; empty when the program did not say
     if !matches!(kind.as_str(), "" | "permission") {
         return Err(format!(
-            "{label} is blocked, but not on a permission prompt (hc says: {kind}): tell your user (see `herdr-tools agent read child {label}`)"
+            "{label} is blocked, but not on a permission prompt (hc says: {kind}): tell your user (see `hrdr agent read child {label}`)"
         ));
     }
     let app = App::from_status(&field("app")).ok_or_else(|| {
@@ -971,7 +969,7 @@ fn answer(env: &Env, verb: &str, args: &[String]) -> Result<i32, String> {
     }
     let d = dialog::parse(app, &r.stdout).ok_or_else(|| {
         format!(
-            "{label} does not show a permission prompt known here (a question, a startup dialog or another screen), so no key was sent. Look with `herdr-tools agent read child {label}` and tell your user"
+            "{label} does not show a permission prompt known here (a question, a startup dialog or another screen), so no key was sent. Look with `hrdr agent read child {label}` and tell your user"
         )
     })?;
     if approve && d.must_scroll {
@@ -998,7 +996,7 @@ fn answer(env: &Env, verb: &str, args: &[String]) -> Result<i32, String> {
             press(&vec![key; want.abs_diff(d.marked)])?;
             if !await_screen(env, app, &c.addr, |now| now.is_some_and(|n| n.marked == want && n.same(&d))) {
                 return Err(format!(
-                    "could not select the answer in {label}'s prompt (it changed, or someone else is using it): nothing was chosen. Look with `herdr-tools agent read child {label}`"
+                    "could not select the answer in {label}'s prompt (it changed, or someone else is using it): nothing was chosen. Look with `hrdr agent read child {label}`"
                 ));
             }
         }
@@ -1020,12 +1018,12 @@ fn answer(env: &Env, verb: &str, args: &[String]) -> Result<i32, String> {
     }
     if !gone {
         out(&format!(
-            "The keys were sent, but the prompt was not seen to close: look with `herdr-tools agent read child {label}`."
+            "The keys were sent, but the prompt was not seen to close: look with `hrdr agent read child {label}`."
         ));
         return Ok(3);
     }
     if !approve {
-        out(&format!("Say what to do instead with `herdr-tools agent tell child {label} \"<text>\"`."));
+        out(&format!("Say what to do instead with `hrdr agent tell child {label} \"<text>\"`."));
     }
     Ok(0)
 }
@@ -1123,7 +1121,7 @@ fn wait(env: &Env, args: &[String]) -> Result<i32, String> {
         }
         (_, Some(c)) if c.not_started() => {
             out(&format!(
-                "{label} has not started its first turn: it may be showing a startup dialog (Copilot's folder-trust prompt reports idle). Look with `herdr-tools agent read child {label}`; a person has to answer such a dialog"
+                "{label} has not started its first turn: it may be showing a startup dialog (Copilot's folder-trust prompt reports idle). Look with `hrdr agent read child {label}`; a person has to answer such a dialog"
             ));
             Ok(3)
         }
@@ -1137,12 +1135,12 @@ fn wait(env: &Env, args: &[String]) -> Result<i32, String> {
             Ok(3)
         }
         (_, Some(c)) if c.status == "error" => {
-            out(&format!("{label} hit an error: read it with `herdr-tools agent read child {label}`"));
+            out(&format!("{label} hit an error: read it with `hrdr agent read child {label}`"));
             Ok(5)
         }
         _ => {
             out(&format!(
-                "{label} finished: its last message is in your prompt; more with `herdr-tools agent read child {label}`"
+                "{label} finished: its last message is in your prompt; more with `hrdr agent read child {label}`"
             ));
             Ok(0)
         }
@@ -1185,7 +1183,7 @@ pub fn main(args: &[String], env: &Env) -> i32 {
     match r {
         Ok(c) => c,
         Err(e) => {
-            err(&format!("herdr-tools agent: {e}"));
+            err(&format!("hrdr agent: {e}"));
             2
         }
     }
