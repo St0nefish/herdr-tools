@@ -16,6 +16,8 @@
 // without them does not show the top. Copilot's dialogs begin with the box's top edge (captured); its source puts
 // "↓ 9 more lines below · pgdn/space to view before approving" above the question, or a "pgup/pgdn ..." key hint.
 
+use crate::util::sha256_hex;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum App {
     Claude,
@@ -37,6 +39,8 @@ impl App {
 pub struct Dialog {
     /// Everything on the screen above the question (the request itself, and whatever was there before it).
     above: Vec<String>,
+    /// Where the prompt starts in `above`; None when its first line is not on the screen.
+    top: Option<usize>,
     question: String,
     /// Option labels in order; the first is always the one-time "Yes", the last always "No".
     options: Vec<String>,
@@ -63,9 +67,17 @@ impl Dialog {
             && (n > 0 || a.len() == b.len())
             && a[a.len() - n..] == b[b.len() - n..]
     }
-    /// The non-blank lines above the question, without the countdown (up to four lines when it wraps).
+    /// Names what this prompt asks, so that an answer can say which prompt it was decided on: the request, the question
+    /// and the options, as `same` compares them.
+    pub fn id(&self) -> String {
+        let parts = [self.fixed().join("\n"), self.question.clone(), self.options.join("\n")];
+        sha256_hex(parts.join("\0").as_bytes())[..12].to_string()
+    }
+    /// The prompt's non-blank lines above the question, without the countdown (up to four lines when it wraps). What
+    /// stands above the prompt is left out when its first line shows: the transcript there blinks and counts seconds.
     fn fixed(&self) -> Vec<&str> {
-        let mut v: Vec<&str> = self.above.iter().map(String::as_str).filter(|l| !l.trim().is_empty()).collect();
+        let own = &self.above[self.top.unwrap_or(0)..];
+        let mut v: Vec<&str> = own.iter().map(String::as_str).filter(|l| !l.trim().is_empty()).collect();
         let from = v.len().saturating_sub(4);
         if let Some(i) = v[from..].iter().position(|l| l.starts_with(" ⚠ Claude Code will automatically block")) {
             v.truncate(from + i);
@@ -123,16 +135,17 @@ fn scroll_note(app: App, line: &str) -> bool {
         }
 }
 
-/// The first line of the prompt is on the screen. Request text cannot pass for it: both programs indent or frame it.
-fn top_shown(app: App, above: &[&str]) -> bool {
+/// The first line of the prompt, when it is on the screen: the last one that looks like it, as the transcript above may
+/// hold others. Request text cannot pass for it: both programs indent or frame it.
+fn prompt_top(app: App, above: &[&str]) -> Option<usize> {
     match app {
-        App::Claude => above.windows(2).any(|w| {
+        App::Claude => above.windows(2).rposition(|w| {
             w[0].chars().count() >= 10
                 && w[0].chars().all(|c| c == '─')
                 && w[1].starts_with(' ')
                 && !w[1].trim().is_empty()
         }),
-        App::Copilot => above.iter().any(|l| l.starts_with('╭')),
+        App::Copilot => above.iter().rposition(|l| l.starts_with('╭')),
     }
 }
 
@@ -193,14 +206,15 @@ pub fn parse(app: App, screen: &str) -> Option<Dialog> {
         return None;
     }
     let above: Vec<String> = lines[..top].iter().map(|l| l.to_string()).collect();
-    let hidden = !top_shown(app, &raw[..top])
+    let first = prompt_top(app, &raw[..top]);
+    let hidden = first.is_none()
         || lines[end..hints].iter().any(|l| !l.trim().is_empty()) // Claude Code's note: nothing else is let through
         || lines[hints].split(" · ").any(|k| scroll_hint(app, k))
         || (app == App::Copilot && above.iter().rev().find(|l| !l.trim().is_empty()).is_some_and(|l| scroll_note(app, l)));
     // Control characters could redraw the parent's own terminal.
     let plain = |l: &&str| l.trim_end().chars().filter(|c| !c.is_control()).collect::<String>();
     let text = raw[..end].iter().map(plain).skip_while(|l| l.trim().is_empty()).collect();
-    Some(Dialog { above, question, options, marked: marked?, hidden, text })
+    Some(Dialog { above, top: first, question, options, marked: marked?, hidden, text })
 }
 
 #[cfg(test)]
@@ -314,5 +328,43 @@ mod tests {
             .collect();
         assert!(a.same(&parse(App::Claude, &slid).unwrap()));
         assert!(!a.same(&parse(App::Claude, &CLAUDE_TALL.replace("Dangerous", "Other")).unwrap()));
+    }
+
+    /// The transcript above a prompt, holding an earlier rule and box, at two moments of its animation.
+    const BEFORE: [&str; 2] = [
+        "────────────\n Old title\n╭───────────╮\n│ old │\n╰───────────╯\n● Calling x…\n· Crafting… (27s · 1k tokens)\n",
+        "────────────\n Old title\n╭───────────╮\n│ old │\n╰───────────╯\n  Calling x…\n✻ Crafting… (28s · 1k tokens)\n",
+    ];
+
+    #[test]
+    fn the_transcript_above_the_prompt_does_not_count() {
+        for (app, s, from) in [(App::Claude, CLAUDE, "--delete old"), (App::Copilot, COPILOT, "lc-cp-probe")] {
+            let [a, b] = BEFORE.map(|t| parse(app, &format!("{t}{s}")).unwrap());
+            assert!(a.same(&b) && a.id() == b.id(), "{s}");
+            assert!(a.same(&parse(app, s).unwrap()) && a.id() == parse(app, s).unwrap().id(), "{s}");
+            let other = parse(app, &format!("{}{}", BEFORE[0], s.replace(from, "other"))).unwrap();
+            assert!(!a.same(&other) && a.id() != other.id(), "{s}");
+        }
+        // With no top on the screen every line may be the request's.
+        let [a, b] =
+            BEFORE.map(|t| parse(App::Claude, &format!("{}{CLAUDE_TALL}", &t[t.find('╰').unwrap()..])).unwrap());
+        assert!(!a.same(&b));
+    }
+
+    #[test]
+    fn the_id_covers_request_question_and_options_but_not_countdown_or_highlight() {
+        let id = |app, s: &str| parse(app, s).unwrap_or_else(|| panic!("{s}")).id();
+        let a = id(App::Claude, CLAUDE3);
+        assert!(a.len() == 12 && a.bytes().all(|b| b.is_ascii_hexdigit()), "{a}");
+        let counted = CLAUDE3.replace(
+            "\n Do you want",
+            " ⚠ Claude Code will automatically block this request in 1:58, to avoid holding up\n an unattended session\n Do you want",
+        );
+        assert_ne!(counted, CLAUDE3);
+        assert_eq!(id(App::Claude, &counted), a);
+        assert_eq!(id(App::Claude, &CLAUDE3.replace(" ❯ 1.", "   1.").replace("   3.", " ❯ 3.")), a);
+        assert_ne!(id(App::Claude, &CLAUDE3.replace("gh release", "gh repo")), a);
+        assert_ne!(id(App::Claude, &CLAUDE3.replace("hc send", "hc kill")), a);
+        assert_ne!(id(App::Copilot, &COPILOT.replace("run this", "stop this")), id(App::Copilot, COPILOT));
     }
 }

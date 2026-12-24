@@ -27,7 +27,8 @@ const USAGE: &str = "usage: hrdr agent <verb>
                           your parent, children and peers: role, id, status, where, cwd
   wait [<child>] [--timeout <seconds>]
                           wait for a child (or, with no name, the next news from any child); default 110 s
-  approve child <name>    answer a child's permission prompt with a one-time yes (read it first)
+  approve child <name> <id>
+                          answer a child's permission prompt with a one-time yes (`read child` prints the prompt's id)
   deny child <name>       decline a child's permission prompt
   close <child>           end a child and free its name
 Say the role every time: `parent`, `child <name>` or `peer <id>`. A peer's id comes from a fresh `ls peers`, never
@@ -62,7 +63,8 @@ const HELP_TELL: &str = "usage: hrdr agent tell parent <text...>
   sees your message marked as from a peer, not from its user.";
 const HELP_READ: &str = "usage: hrdr agent read child <name>
        hrdr agent read peer <id>
-  Prints that session's screen and its last 200 lines of history.";
+  Prints that session's screen and its last 200 lines of history. When a child shows a permission prompt, the last line
+  is the prompt's id, which `approve child <name> <id>` needs.";
 const HELP_LS: &str = "usage: hrdr agent ls [parent|children|peers]
   One line per session, tab separated: role (parent, child, peer), id, status, where (space / tab), cwd. The id is
   what `tell` and `read` take. Status is one of idle, working, done, blocked, error, starting, not started, exited.
@@ -73,11 +75,13 @@ const HELP_WAIT: &str = "usage: hrdr agent wait [<child>] [--timeout <seconds>]
   next news from any of your children and list their status.
   When a child finishes you also get its last message in your prompt, so you rarely need to wait: do other work or end
   your turn instead.";
-const HELP_ANSWER: &str = "usage: hrdr agent approve child <name>
+const HELP_ANSWER: &str = "usage: hrdr agent approve child <name> <id>
        hrdr agent deny child <name>
   Answers the permission prompt your own child is showing. Read it first (`read child <name>`), then decide; if you are
   unsure, ask your user. approve is a yes to this one request, never \"don't ask again\"; deny declines it (then say
   what to do instead with `tell child`). Prints the prompt it answered.
+  <id> is the last line `read child <name>` prints: approve answers only the prompt you read. Without it, or when the
+  child shows another prompt by now, nothing is sent (exit 2): read again. deny needs no id.
   approve declines a request that is not wholly on the child's screen (\"N more lines\") and tells the child to use
   shorter commands: exit 2.
   Refused, with nothing chosen: a session that is not your child, a child that is not blocked, a question (that is for
@@ -696,7 +700,7 @@ fn spawn(env: &Env, args: &[String]) -> Result<i32, String> {
 /// What a parent does about its own blocked child.
 fn blocked_child(label: &str) -> String {
     format!(
-        "{label} is blocked on a permission prompt or a question. Look with `hrdr agent read child {label}`. A permission prompt is yours to decide: `hrdr agent approve child {label}` or `hrdr agent deny child {label}`; if you are unsure, ask your user. A question is for your user: tell them, do not answer it yourself"
+        "{label} is blocked on a permission prompt or a question. Look with `hrdr agent read child {label}`. A permission prompt is yours to decide: `hrdr agent approve child {label} <id>` (the read prints the id) or `hrdr agent deny child {label}`; if approve refuses or you are unsure, ask your user. A question is for your user: tell them, do not answer it yourself"
     )
 }
 
@@ -831,6 +835,11 @@ fn tell(env: &Env, args: &[String]) -> Result<i32, String> {
     Ok(0)
 }
 
+/// The one `hc read` that prompt ids are made from, by `read` and `approve` alike: an id covers the lines it returns.
+fn read_with_history(addr: &str) -> [&str; 4] {
+    ["read", addr, "--lines", "200"]
+}
+
 fn read(env: &Env, args: &[String]) -> Result<i32, String> {
     const FORMS: &str = "read child <name> | read peer <id>";
     let role = args.first().map(String::as_str).unwrap_or("");
@@ -849,11 +858,17 @@ fn read(env: &Env, args: &[String]) -> Result<i32, String> {
     let Some(t) = find(&all, who).filter(|t| role_of(&all, &me, t) == want) else {
         return Err(wrong_role(&all, &me, who, role, "read"));
     };
-    let r = hc(env, &["read", &t.addr, "--lines", "200"], 15000);
+    let r = hc(env, &read_with_history(&t.addr), 15000);
     if r.code != 0 {
         return Err(hc_err("hc read", &r));
     }
     out(r.stdout.trim_end());
+    // From the very text printed, not a second look: `approve` must mean the prompt the caller has read.
+    if want == Role::Child {
+        if let Some(d) = [App::Claude, App::Copilot].into_iter().find_map(|a| dialog::parse(a, &r.stdout)) {
+            out(&format!("prompt id: {}", d.id()));
+        }
+    }
     Ok(0)
 }
 
@@ -947,13 +962,15 @@ fn await_screen(env: &Env, app: App, addr: &str, ok: impl Fn(Option<&Dialog>) ->
     false
 }
 
-/// `approve child <name>` / `deny child <name>`: answer the permission prompt of the caller's own child with keys. The
+/// `approve child <name> <id>` / `deny child <name>`: answer the permission prompt of the caller's own child with keys. The
 /// highlight is moved to the wanted option and read back before Enter, so neither where it was nor a missed key can pick
 /// another one. Copilot's deny is Esc instead: its "No" is a text field that would send whatever was typed there.
 /// `approve` never says yes to a request that is not wholly on the screen: it declines and tells the child (exit 2).
+/// It needs the id `read` printed, so a prompt that came up since is never approved unread; deny is safe without. The id
+/// is of the prompt with its history, as `read` sees it; whether it is wholly on the screen, only the screen can say.
 fn answer(env: &Env, verb: &str, args: &[String]) -> Result<i32, String> {
     let approve = verb == "approve";
-    let form = format!("{verb} child <name>");
+    let form = format!("{verb} child <name>{}", if approve { " <id>" } else { "" });
     let who = match args {
         [role, who, ..] if role == "child" => who,
         [role, ..] if role == "peer" || role == "parent" => {
@@ -962,7 +979,7 @@ fn answer(env: &Env, verb: &str, args: &[String]) -> Result<i32, String> {
         [who] if who != "child" => return Err(format!("{verb} needs the role: {form} (say `{verb} child {who}`)")),
         _ => return Err(format!("{verb} needs a child: {form}")),
     };
-    no_extra(verb, args, 2)?;
+    no_extra(verb, args, if approve { 3 } else { 2 })?;
     let me = me(env)?;
     let all = terminals(env)?;
     let Some(c) = find(&all, who).filter(|t| role_of(&all, &me, t) == Role::Child) else {
@@ -990,15 +1007,33 @@ fn answer(env: &Env, verb: &str, args: &[String]) -> Result<i32, String> {
     let app = App::from_status(&field("app")).ok_or_else(|| {
         format!("{label} runs {:?}, whose permission prompt is not known here: tell your user", field("app"))
     })?;
-    let r = hc(env, &["read", &c.addr], 15000);
-    if r.code != 0 {
-        return Err(hc_err("hc read", &r));
-    }
-    let d = dialog::parse(app, &r.stdout).ok_or_else(|| {
-        format!(
+    let look = |args: &[&str]| -> Result<Dialog, String> {
+        let r = hc(env, args, 15000);
+        if r.code != 0 {
+            return Err(hc_err("hc read", &r));
+        }
+        dialog::parse(app, &r.stdout).ok_or_else(|| format!(
             "{label} does not show a permission prompt known here (a question, a startup dialog or another screen), so no key was sent. Look with `hrdr agent read child {label}` and tell your user"
-        )
-    })?;
+        ))
+    };
+    let again = |why: &str| {
+        format!("{why}: nothing was sent. Read it again with `hrdr agent read child {label}`, then `approve child {label} <id>` with the id it prints")
+    };
+    const OTHER: &str = "that is not the id of the prompt on the screen now";
+    let whole = if approve { Some(look(&read_with_history(&c.addr))?) } else { None };
+    if let Some(w) = &whole {
+        match args.get(2) {
+            None => return Err(again("approve needs the prompt's id")),
+            Some(id) if *id != w.id() => return Err(again(OTHER)),
+            _ => {}
+        }
+    }
+    let d = look(&["read", &c.addr])?;
+    // The same prompt still: exactly it when the screen shows all of it (no line that was not read), else as far as
+    // the screen goes.
+    if whole.is_some_and(|w| if d.hidden { !d.same(&w) } else { d.id() != w.id() }) {
+        return Err(again(OTHER));
+    }
     let too_long = approve && d.hidden;
     let approve = approve && !too_long;
     let press = |keys: &[&str]| -> Result<(), String> {

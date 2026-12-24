@@ -749,7 +749,7 @@ fn update(o: &Opts, env: &Env) -> Result<i32, String> {
             a.push("--yes".into());
         }
         out(&format!("Running: {} {}", exe.display(), a.join(" ")));
-        let code = run_attached(&exe.display().to_string(), &a, 1_800_000);
+        let code = run_attached(&exe.display().to_string(), &a, 1_800_000, &[]);
         if code != 0 {
             return Err(format!("`hrdr install --update` exited {code}; the binary itself is updated"));
         }

@@ -8,7 +8,9 @@
 //         ls:    <object | raw string>   (absent: `hc ls` fails)
 //         ls_seq: [<object>, ...]        (answers `hc ls` one per call, the last repeats; $STUB_CONF.lsn counts)
 //         wait, read, run: <object | raw string> printed by `hc wait` / `hc read` / `hc run` (absent: nothing)
-//         read_seq: ["text", ...]        (answers `hc read` one per call, the last repeats; $STUB_CONF.readn counts)
+//         read_seq: ["text", ...]        (answers `hc read` one per call, the last repeats; $STUB_CONF.readn counts;
+//                                         with --lines it shows the current one again and does not count)
+//         read_lines: "text"             (answers `hc read ... --lines <n>`: history plus screen)
 //         err:   {"run": "text"}         (stderr text when that subcommand is made to fail)
 //         fail:  {"send": true, ...}     (that subcommand exits 1)
 //         hang:  {"send": true, ...}     (that subcommand hangs: writes its pid to $STUB_CONF.hang.pid, exits after
@@ -122,10 +124,15 @@ fn hc(args: &[String]) -> i32 {
             }
         }
         // wait / read: print the configured answer (`wait`: an object or raw string; `read`: text).
+        "read" if conf["read_lines"].is_string() && args.iter().any(|a| a == "--lines") => {
+            out(conf["read_lines"].as_str().unwrap_or(""));
+        }
         "read" if conf["read_seq"].is_array() => {
             let counter = format!("{}.readn", env("STUB_CONF"));
             let n: usize = fs::read_to_string(&counter).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
-            let _ = fs::write(&counter, (n + 1).to_string());
+            if !args.iter().any(|a| a == "--lines") {
+                let _ = fs::write(&counter, (n + 1).to_string());
+            }
             let seq = conf["read_seq"].as_array().unwrap();
             out(seq[n.min(seq.len() - 1)].as_str().unwrap_or(""));
         }

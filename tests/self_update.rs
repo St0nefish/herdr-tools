@@ -11,6 +11,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -135,14 +136,37 @@ impl Fixture {
     }
 
     fn run(&self, args: &[&str], env: &EnvMap) -> Out {
+        wait_timeout(self.spawn(args, env), std::time::Duration::from_secs(60))
+    }
+
+    /// `run`, but everything it started is killed after `secs`: for a bug that would start processes without end.
+    fn run_bounded(&self, args: &[&str], env: &EnvMap, secs: u64) -> Out {
+        let child = self.spawn(args, env);
+        let group = child.id() as i32;
+        let (done, wait) = std::sync::mpsc::channel::<()>();
+        let guard = std::thread::spawn(move || {
+            if wait.recv_timeout(std::time::Duration::from_secs(secs)).is_err() {
+                // SAFETY: plain kill(2) on the process group `spawn` made; its leader is not reaped before `done`
+                // unless it has already ended.
+                unsafe { libc::kill(-group, libc::SIGKILL) };
+            }
+        });
+        let o = wait_timeout(child, std::time::Duration::from_secs(secs + 30));
+        let _ = done.send(());
+        guard.join().unwrap();
+        o
+    }
+
+    /// Start the program as the leader of its own process group.
+    fn spawn(&self, args: &[&str], env: &EnvMap) -> std::process::Child {
         let mut c = Command::new(&self.exe);
         c.args(args).env_clear().envs(env).current_dir(&self.root);
         c.stdin(std::process::Stdio::null());
-        c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).process_group(0);
         // A test thread that forks while another one still has a file it just wrote open makes exec fail with
         // ETXTBSY for a moment (the child holds the write descriptor until its own exec): try again.
         let mut tries = 0;
-        let child = loop {
+        loop {
             match c.spawn() {
                 Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
                     tries += 1;
@@ -150,8 +174,7 @@ impl Fixture {
                 }
                 r => break r.unwrap(),
             }
-        };
-        wait_timeout(child, std::time::Duration::from_secs(60))
+        }
     }
 
     fn version(&self) -> String {
@@ -567,11 +590,48 @@ fn under_the_old_name_install_continues_as_hrdr() {
     script("#!/bin/sh\necho 'hrdr 0.0.1'\n");
     f.run(&args, &env);
     assert_eq!(fs::read(&hrdr).unwrap(), fs::read(BIN).unwrap());
+    // The installers put a release from before the rename under both names: that one is ours too.
+    script("#!/bin/sh\necho 'herdr-tools 0.6.4'\n");
+    let r = f.run(&args, &env);
+    assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
+    assert_eq!(fs::read(&hrdr).unwrap(), fs::read(BIN).unwrap());
     script("#!/bin/sh\necho 'other 1.0.0'\n");
     let r = f.run(&args, &env);
     assert_eq!(r.status, 1, "{}{}", r.stdout, r.stderr);
     assert!(r.stderr.contains("is not this program"), "{}", r.stderr);
     assert!(fs::read_to_string(&hrdr).unwrap().contains("other"));
+}
+
+#[test]
+fn a_link_named_hrdr_to_the_old_name_is_replaced_not_run_for_ever() {
+    let Some(mut f) = Fixture::new("su-old-link") else { return };
+    let hrdr = under_the_old_name(&mut f);
+    let env = f.env(&[]);
+    for args in [&["install", "--only", "watcher", "--yes"][..], &["self-update"], &["watch", "start"]] {
+        let _ = fs::remove_file(&hrdr);
+        std::os::unix::fs::symlink("herdr-tools", &hrdr).unwrap();
+        let r = f.run_bounded(args, &env, 10);
+        assert!(r.stderr.contains("herdr-tools is now called hrdr"), "{args:?}: {}{}", r.stdout, r.stderr);
+        assert!(!r.stderr.contains("again: remove it"), "{args:?}: {}", r.stderr);
+        assert!(fs::symlink_metadata(&hrdr).unwrap().is_file(), "{args:?}: a file of its own, not a link");
+        for p in [&hrdr, &f.exe] {
+            assert_eq!(fs::read(p).unwrap(), fs::read(BIN).unwrap(), "{args:?}: {}", p.display());
+        }
+        if args[0] == "install" {
+            assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
+        }
+    }
+}
+
+#[test]
+fn a_command_that_was_handed_over_is_never_handed_over_again() {
+    let Some(mut f) = Fixture::new("su-old-twice") else { return };
+    let hrdr = under_the_old_name(&mut f);
+    let env = f.env(&[("HERDR_TOOLS_HANDED_OVER", "1")]);
+    let r = f.run_bounded(&["install", "--only", "watcher", "--yes"], &env, 10);
+    assert_eq!(r.status, 1, "{}{}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("runs herdr-tools again"), "{}", r.stderr);
+    assert!(!hrdr.exists() && f.world.of("run").is_empty());
 }
 
 #[test]

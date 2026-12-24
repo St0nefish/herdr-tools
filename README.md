@@ -250,7 +250,8 @@ ends; remove one with `hc label <t> bg=`.
   `herdr-tools install --update --yes` (or re-run the one-liner). That puts `hrdr` beside it and moves the plugins to hooks
   that run `hrdr`. Do both: hooks that run `hrdr` do nothing while it is missing. The old file stays, because sessions
   started before the update still call it. Then, by hand: restart your agents, `hrdr watch restart` if the watcher runs,
-  change permission rules and scripts that name `herdr-tools` (for example `Bash(herdr-tools agent:*)`), and delete the old
+  change permission rules and scripts that name `herdr-tools` (for example `Bash(herdr-tools agent:*)`; as
+  `Bash(hrdr agent:*)` it also covers the new `agent approve`), and delete the old
   file (`hrdr doctor` warns while it is on the PATH). The repo, marketplace, plugins, release archives, `HERDR_TOOLS_*`
   variables and the state and config folders keep their names. `self-update --to` cannot go back past the rename; the
   one-liner with `--version` can.
@@ -291,8 +292,8 @@ ends; remove one with `hc label <t> bg=`.
 - Nothing is typed into a terminal without an agent status (a plain shell would run it), nor into a blocked one,
   with one exception: `agent approve child` and `agent deny child` press keys in the caller's own blocked child, and only
   when its screen ends in a known permission prompt. The parent agent makes that decision, so a parent that a child's
-  text has misled can approve a bad request; approval is for one request, never a standing rule, and
-  a request that is not wholly on the child's screen is declined instead of approved.
+  text has misled can approve a bad request; approval is for the one prompt it read (`approve` takes the id that `read`
+  printed), never a standing rule, and a request that is not wholly on the child's screen is declined instead.
 - `agent spawn` never starts an allow-everything child on an agent's say-so: `--approve all` (Copilot's Allow All), and
   `--yolo`, `--allow-all`, `--allow-all-tools`, `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions`
   or `--permission-mode bypassPermissions` after `--`, are refused unless `HERDR_AGENT_ALLOW_ALL=1` is set in the

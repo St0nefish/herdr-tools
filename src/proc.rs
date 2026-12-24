@@ -351,9 +351,10 @@ pub fn run_input(
 /// The one exception to "stdin is never shared": run a program in the foreground on this terminal (stdin, stdout and
 /// stderr inherited), for a step the user asked to see and answer (`self-update --and-install`). Killed after
 /// `timeout_ms`; returns its exit code (-1 when it could not start, was killed or died from a signal).
-pub fn run_attached(file: &str, args: &[String], timeout_ms: u64) -> i32 {
+pub fn run_attached(file: &str, args: &[String], timeout_ms: u64, extra: &[(&str, &str)]) -> i32 {
     let mut cmd = Command::new(file);
     cmd.args(args).stdin(Stdio::inherit()).stdout(Stdio::inherit()).stderr(Stdio::inherit());
+    cmd.envs(extra.iter().copied());
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(_) => return -1,

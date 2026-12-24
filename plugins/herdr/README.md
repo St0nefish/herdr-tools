@@ -130,13 +130,16 @@ a message that says why. Every `tell` sends one line: newlines, tabs and all oth
 - `wait <child>` wraps `hc wait` (default 110 s, under Claude Code's 120 s tool limit) and returns 0 when the child
   finished, 4 when it is blocked, 5 when it exited, 3 on timeout. `wait` with no name returns on the next news from any
   child (`hc wait --children any`).
-- `approve child <name>` / `deny child <name>` answer the permission prompt of the caller's own child: the parent makes
+- `approve child <name> <id>` / `deny child <name>` answer the permission prompt of the caller's own child: the parent makes
   the call. They act only when hc reports the child `blocked` (and, when it says on what, on a `permission`) and the
   bottom of its screen is a permission prompt known for its program: Claude Code's `Do you want to proceed?` (Yes ...
   No), and Copilot's `Do you want to ...?` prompts. A question, a startup dialog, any other screen, a peer and a parent
   are refused with no key sent. `approve` always picks the first option, the one-time `Yes`, never a "don't ask again"
   one. The highlight is moved with the arrow keys and read back before `enter`; Copilot's deny is `esc`. The answered
   screen is printed, marked as the child's untrusted text. Exit 0 when answered, 3 when the prompt was not seen to close.
+  `approve` needs the id that `read child <name>` prints as its last line when the screen is such a prompt (a short
+  hash of the request, question and options): without it, or when the prompt on the screen has another, nothing is sent
+  and it exits 2. `deny` needs none.
   `approve` never accepts a request the parent cannot see in full: when the screen says so (Claude Code's `↑ 203 more
   lines`, Copilot's `pgup/pgdn` notes) or does not show the top of the prompt, it declines it as `deny` does, sends the
   child `Denied: too long to review. Use shorter commands.` once it is no longer blocked, and exits 2. If that message
@@ -182,7 +185,7 @@ with a parent terminal is about to show a person a permission dialog or a questi
 asked: the tool and its command or file path (one line, cut to 300 characters, in quotes marked as the child's
 untrusted text), or the first question with its options. It is
 passive: it prints nothing and never answers the dialog. For a permission prompt the note tells the parent to read it
-and decide with `agent approve child` or `agent deny child`, asking its user when unsure; for a question it tells the
+and decide with `agent approve child` or `agent deny child`, asking its user when approve refuses or it is unsure; for a question it tells the
 parent to tell its user (so does any note to a parent on another machine, which those verbs do not reach). The child's
 screen is `hrdr agent read child <child>` (`hc read <machine>/<addr>` for a parent on
 another machine). Unlike the finish alert it has no "still working" or "already reported" rule, and an in-process

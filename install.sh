@@ -350,8 +350,14 @@ main() {
     old=$dir/herdr-tools
     [ -x "$old" ] || old=$(command -v herdr-tools 2>/dev/null || true)
     if [ -z "$before" ] && [ -n "$old" ]; then before=$("$old" version 2>/dev/null || true); fi
-  elif [ -x "$dir/hrdr" ]; then
+  elif [ -e "$dir/hrdr" ] || [ -L "$dir/hrdr" ]; then
     say "warning: $version is from before herdr-tools became hrdr: it is installed as $bin, and $dir/hrdr stays"
+  else
+    # The plugins come from master, and their hooks run hrdr: without that name they would all do nothing.
+    cp "$tmp/x/$name" "$dir/.hrdr.new.$$" || die "cannot write in $dir"
+    chmod 755 "$dir/.hrdr.new.$$"
+    mv -f "$dir/.hrdr.new.$$" "$dir/hrdr" || die "cannot write $dir/hrdr"
+    say "$version is from before herdr-tools became hrdr: also installed as $dir/hrdr, the name the plugins' hooks run"
   fi
   # Replace by rename: a running watcher keeps its old copy until it is restarted.
   cp "$tmp/x/$name" "$dir/.hrdr.new.$$" || die "cannot write in $dir"

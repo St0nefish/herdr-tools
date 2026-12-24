@@ -293,6 +293,11 @@
       if (-not $before -and $oldName) { $before = ((Invoke-Native $oldName @('version')).Out -join '').Trim() }
     } elseif (Test-Path -LiteralPath (Join-Path $dir 'hrdr.exe') -PathType Leaf) {
       Say "warning: $version is from before herdr-tools became hrdr: it is installed as $exe, and hrdr.exe beside it stays"
+    } else {
+      # The plugins come from master, and their hooks run hrdr: without that name they would all do nothing.
+      $also = Join-Path $dir 'hrdr.exe'
+      Copy-Item -LiteralPath $newExe -Destination $also
+      Say "$version is from before herdr-tools became hrdr: also installed as $also, the name the plugins' hooks run"
     }
     # Leftovers of earlier updates; one that is still running stays (and its name is skipped below).
     foreach ($f in 'hrdr.old*.exe', 'herdr-tools.old*.exe') {

@@ -14,6 +14,10 @@ use crate::util::err;
 pub const BIN: &str = "hrdr";
 pub const OLD_BIN: &str = "herdr-tools";
 
+/// Set for the one process a command is handed over to, which must not hand it on again. It goes no further: `start`
+/// takes it out of the environment first thing.
+const HANDED_OVER: &str = "HERDR_TOOLS_HANDED_OVER";
+
 /// Does this path name the program by `bin` (with or without .exe, any case)?
 pub fn is_named(path: &str, bin: &str) -> bool {
     let b = path.rsplit(['/', '\\']).next().unwrap_or(path).to_ascii_lowercase();
@@ -38,17 +42,17 @@ fn beside(old: &Path) -> PathBuf {
 }
 
 /// Make sure `hrdr` beside `old` is there and not older than this program; its path. A file of that name that is not
-/// ours is left alone (an error).
+/// ours is left alone (an error). One that answers `herdr-tools <version>` is ours but always replaced: it is a release
+/// from before the rename (install.sh and install.ps1 put it under both names), or a link to `old`, which would hand
+/// over to itself for ever. replace_exe puts a new file in the place of a link and leaves what it points to alone.
 fn ensure_current(old: &Path) -> Result<PathBuf, String> {
     let new = beside(old);
     if new.exists() {
         let r = run(&new.display().to_string(), &["version".into()], false, 10_000, &[]);
-        let theirs = r.stdout.trim().strip_prefix("hrdr ").map(str::to_string);
-        let Some(theirs) = theirs else {
-            return Err(format!("{} is not this program; it was left alone", new.display()));
-        };
-        if cmp_version(VERSION, &theirs).unwrap_or(0) <= 0 {
-            return Ok(new);
+        match r.stdout.trim().split_once(' ') {
+            Some((BIN, theirs)) if cmp_version(VERSION, theirs).unwrap_or(0) <= 0 => return Ok(new),
+            Some((BIN | OLD_BIN, _)) => {}
+            _ => return Err(format!("{} is not this program; it was left alone", new.display())),
         }
     }
     replace_exe(&new, old, cfg!(windows))?;
@@ -64,7 +68,7 @@ fn ensure_current(old: &Path) -> Result<PathBuf, String> {
 fn hands_over(cmd: &str, rest: &[String]) -> bool {
     let has = |names: &[&str]| rest.iter().any(|a| names.contains(&a.as_str()));
     match cmd {
-        "install" => !has(&["--dry-run", "--help", "-h", "uninstall", "list", "doctor"]),
+        "install" => !has(&["--dry-run", "--help", "-h", "uninstall", "--uninstall", "list", "--list", "doctor"]),
         "self-update" => !has(&["--check", "--dry-run", "--help", "-h"]),
         "watch" => matches!(rest.first().map(String::as_str), Some("start" | "restart")),
         _ => false,
@@ -75,10 +79,16 @@ fn hands_over(cmd: &str, rest: &[String]) -> bool {
 /// code)); a hook or `agent` call only puts a missing `hrdr` in place, silently, and goes on. Read-only commands
 /// change nothing.
 pub fn start(cmd: &str, args: &[String]) -> Option<i32> {
+    let handed_over = std::env::var_os(HANDED_OVER).is_some();
+    std::env::remove_var(HANDED_OVER); // no other thread runs yet
     let old = old_exe()?;
     if hands_over(cmd, args.get(1..).unwrap_or(&[])) {
+        if handed_over {
+            err(&format!("{} runs {OLD_BIN} again: remove it and retry", beside(&old).display()));
+            return Some(1);
+        }
         return match ensure_current(&old) {
-            Ok(new) => Some(run_attached(&new.display().to_string(), args, 1_800_000)),
+            Ok(new) => Some(run_attached(&new.display().to_string(), args, 1_800_000, &[(HANDED_OVER, "1")])),
             Err(e) => {
                 err(&format!("{OLD_BIN} is now called {BIN}, but it could not be put in place: {e}"));
                 Some(1)
@@ -117,6 +127,8 @@ mod tests {
         for (c, a) in [
             ("install", &["--update", "--dry-run"][..]),
             ("install", &["uninstall"]),
+            ("install", &["--uninstall", "--yes"]),
+            ("install", &["--list"]),
             ("self-update", &["--check"]),
             ("watch", &["run"]),
             ("watch", &["stop"]),

@@ -225,7 +225,7 @@ fn tell_a_child_that_cannot_take_text_says_why() {
     let w = w();
     for (who, why) in [
         ("gone", "has exited"),
-        ("stuck", "agent approve child stuck` or `hrdr agent deny child stuck`; if you are unsure, ask your user"),
+        ("stuck", "agent deny child stuck`; if approve refuses or you are unsure, ask your user"),
         ("booting", "has not reported an agent status yet"),
     ] {
         let o = agent(&w, &["tell", "child", who, "hi"]);
@@ -842,7 +842,16 @@ fn copilot_screen(on: usize) -> String {
     format!("╭────╮\n{}╰────╯\n", s.lines().map(|l| format!("│{l:<80}│\n")).collect::<String>())
 }
 
-/// `stuck` (t2) runs `app`, blocked on `kind`, and its screen reads as `screens`, one per `hc read`.
+/// The id `read child stuck` prints for `screen`, from a world of its own.
+fn id_of(screen: &str) -> String {
+    let w = w();
+    w.set(json!({ "read": screen }));
+    let o = agent(&w, &["read", "child", "stuck"]);
+    let id = o.stdout.lines().last().and_then(|l| l.strip_prefix("prompt id: "));
+    id.unwrap_or_else(|| panic!("no id: {}", o.stdout)).to_string()
+}
+
+/// `stuck` (t2) runs `app`, blocked on `kind`, and its screen reads as `screens`, one per `hc read` of the screen.
 fn blocked_on(app: &str, kind: Value, screens: &[String]) -> World {
     let w = w();
     let status = json!({"app": app, "state": "blocked", "kind": kind});
@@ -871,7 +880,12 @@ fn approve_and_deny_choose_by_position_not_by_the_highlight() {
         }
         screens.extend([screen(to), gone()]);
         let w = blocked_on(app, json!("permission"), &screens);
-        let o = agent(&w, &[verb, "child", "stuck"]);
+        let id = id_of(&screens[0]);
+        let mut a = vec![verb, "child", "stuck"];
+        if verb == "approve" {
+            a.push(&id);
+        }
+        let o = agent(&w, &a);
         assert_eq!(o.status, 0, "{app} {verb} from {from}: {}{}", o.stdout, o.stderr);
         assert_eq!(w.of("keys"), keys, "{app} {verb} from {from}");
         let done = if verb == "approve" { "approved stuck" } else { "denied stuck" };
@@ -896,7 +910,7 @@ fn an_answer_is_not_confirmed_when_the_highlight_does_not_move_or_the_prompt_cha
 #[test]
 fn a_prompt_that_stays_is_reported_as_not_answered() {
     let w = blocked_on("claude-code", Value::Null, &[claude_screen(1)]);
-    let o = agent(&w, &["approve", "child", "stuck"]);
+    let o = agent(&w, &["approve", "child", "stuck", &id_of(&claude_screen(1))]);
     assert_eq!(o.status, 3, "{}", o.stderr);
     assert!(o.stdout.starts_with("tried to approve") && o.stdout.contains("not seen to close"), "{}", o.stdout);
 }
@@ -938,7 +952,7 @@ fn approve_and_deny_are_for_the_callers_own_blocked_child_only() {
         (vec!["stuck"], "child stuck`"),
         (vec!["child"], "needs a child"),
         (vec![], "needs a child"),
-        (vec!["child", "stuck", "now"], "unexpected extra words"),
+        (vec!["child", "stuck", "now", "please"], "unexpected extra words"),
     ] {
         for verb in ["approve", "deny"] {
             // Every terminal shows an answerable prompt, so only the role and status checks can refuse.
@@ -953,6 +967,35 @@ fn approve_and_deny_are_for_the_callers_own_blocked_child_only() {
             assert!(w.of("keys").is_empty(), "{a:?}");
         }
     }
+}
+
+#[test]
+fn approve_answers_only_the_prompt_whose_id_was_read() {
+    let (first, second) = (claude_screen(1), claude_screen(1).replace("rm -rf build", "rm -rf /"));
+    let id = id_of(&first);
+    // Another prompt came up since the read, it may be a tall one; no id; not an id.
+    for (screen, id, why) in [
+        (second.clone(), Some(id.as_str()), "not the id of the prompt on the screen now"),
+        (tall(1).replace("build", "/"), Some(id.as_str()), "not the id of the prompt on the screen now"),
+        (first.clone(), None, "needs the prompt's id"),
+        (first.clone(), Some("yes"), "not the id of the prompt on the screen now"),
+    ] {
+        let w = blocked_on("claude-code", json!("permission"), std::slice::from_ref(&screen));
+        let mut a = vec!["approve", "child", "stuck"];
+        a.extend(id);
+        let o = agent(&w, &a);
+        assert_eq!(o.status, 2, "{}", o.stdout);
+        assert!(o.stderr.contains(why) && o.stderr.contains("hrdr agent read child stuck"), "{}", o.stderr);
+        assert!(!o.stderr.contains(&id_of(&screen)), "the way to the id is reading: {}", o.stderr);
+        assert!(w.of("keys").is_empty() && w.of("send").is_empty(), "{why}");
+    }
+    assert_ne!(id, id_of(&second));
+    // Only a child's known prompt gets an id.
+    let w = w();
+    w.set(json!({ "read": first }));
+    assert!(!agent(&w, &["read", "peer", "waiting"]).stdout.contains("prompt id"));
+    w.set(json!({"read": "working"}));
+    assert_eq!(agent(&w, &["read", "child", "stuck"]).stdout, "working\n");
 }
 
 // approve on a request that is not wholly on the screen: declined, and the child is told.
@@ -988,7 +1031,7 @@ fn approve_declines_what_it_cannot_see_in_full_and_tells_the_child() {
         let w = blocked_on(app, json!("permission"), &screens);
         // hc still says blocked at first: the message waits for it.
         stuck_until(&w, 3, json!("idle"));
-        let o = agent(&w, &["approve", "child", "stuck"]);
+        let o = agent(&w, &["approve", "child", "stuck", &id_of(&screens[0])]);
         assert_eq!(o.status, 2, "{app}: {}{}", o.stdout, o.stderr);
         assert_eq!(w.of("keys"), keys, "{app}");
         assert_eq!(w.of("send"), vec![v(&["t2", "--", TOO_LONG])], "{app}");
@@ -996,6 +1039,50 @@ fn approve_declines_what_it_cannot_see_in_full_and_tells_the_child() {
         assert!(o.stdout.starts_with("not approved: part of stuck's request"), "{}", o.stdout);
         assert!(o.stdout.contains("\ndenied stuck's") && o.stdout.contains("\nTold stuck: "), "{}", o.stdout);
     }
+}
+
+#[test]
+fn a_prompt_taller_than_the_screen_has_one_id_for_read_and_approve() {
+    // `--lines 200` returns the history too, so all of the prompt; the screen alone starts inside the request.
+    let long = |on| claude_screen(on).replace(" │ rm -rf build", " │ cd /tmp\n │ make clean\n │ rm -rf build");
+    let cut = |on| long(on).split_once(" │ cd /tmp\n").unwrap().1.to_string();
+    let world = |screens: &[String]| {
+        let w = blocked_on("claude-code", json!("permission"), screens);
+        w.set(json!({"read_lines": format!("earlier output\n{}", long(1))}));
+        stuck_until(&w, 2, json!("idle"));
+        w
+    };
+    let w = world(&[cut(1), cut(3), "working".into()]);
+    let read = agent(&w, &["read", "child", "stuck"]);
+    let id = read.stdout.lines().last().and_then(|l| l.strip_prefix("prompt id: ")).unwrap().to_string();
+    let o = agent(&w, &["approve", "child", "stuck", &id]);
+    // The id is right, but part of the request is not on the screen: declined, not "read it again".
+    assert_eq!(o.status, 2, "{}{}", o.stdout, o.stderr);
+    assert!(o.stdout.starts_with("not approved: part of stuck's request"), "{}{}", o.stdout, o.stderr);
+    assert_eq!(w.of("keys"), vec![v(&["t2", "down", "down"]), v(&["t2", "enter"])]);
+    assert_eq!(w.of("send"), vec![v(&["t2", "--", TOO_LONG])]);
+
+    // Wholly on the screen, below history: approved.
+    let w = world(&[long(1), long(1), "working".into()]);
+    let o = agent(&w, &["approve", "child", "stuck", &id]);
+    assert_eq!(o.status, 0, "{}{}", o.stdout, o.stderr);
+    assert_eq!(w.of("keys"), vec![v(&["t2", "enter"])]);
+
+    // Another prompt on the screen by the time it is looked at, whole or cut: nothing is sent.
+    let other = |s: String| s.replace("rm -rf build", "rm -rf /");
+    for screen in [other(long(1)), other(cut(1)), long(1).replace(" │ cd /tmp\n", "")] {
+        let w = world(&[screen]);
+        let o = agent(&w, &["approve", "child", "stuck", &id]);
+        assert_eq!(o.status, 2, "{}", o.stdout);
+        assert!(o.stderr.contains("not the id of the prompt on the screen now"), "{}", o.stderr);
+        assert!(w.of("keys").is_empty() && w.of("send").is_empty());
+    }
+    // The id read was of the lower part only, and the screen now shows more than was read: not approved either.
+    let w = world(&[long(1)]);
+    w.set(json!({ "read_lines": cut(1) }));
+    let o = agent(&w, &["approve", "child", "stuck", &id_of(&cut(1))]);
+    assert_eq!(o.status, 2, "{}", o.stdout);
+    assert!(o.stderr.contains("not the id of the prompt on the screen now") && w.of("keys").is_empty(), "{}", o.stderr);
 }
 
 #[test]
@@ -1015,7 +1102,7 @@ fn a_child_that_cannot_be_told_is_reported_with_the_command() {
         let w = blocked_on("claude-code", json!("permission"), &[tall(3), "working".into()]);
         stuck_until(&w, 1, then);
         w.set(json!({"fail": {"send": fail}}));
-        let o = agent(&w, &["approve", "child", "stuck"]);
+        let o = agent(&w, &["approve", "child", "stuck", &id_of(&tall(3))]);
         assert_eq!(o.status, 2, "{}", o.stderr);
         assert_eq!(w.of("send").len(), usize::from(fail));
         assert!(o.stdout.contains("was NOT told") && o.stdout.contains(why) && o.stdout.contains(&cmd), "{}", o.stdout);
@@ -1023,7 +1110,7 @@ fn a_child_that_cannot_be_told_is_reported_with_the_command() {
     // The decline was not seen to close: nothing is sent.
     let w = blocked_on("claude-code", json!("permission"), &[tall(3)]);
     stuck_until(&w, 1, json!("idle"));
-    let o = agent(&w, &["approve", "child", "stuck"]);
+    let o = agent(&w, &["approve", "child", "stuck", &id_of(&tall(3))]);
     assert_eq!(o.status, 3, "{}", o.stderr);
     assert!(w.of("send").is_empty() && o.stdout.contains(&cmd), "{}", o.stdout);
 }

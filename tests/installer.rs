@@ -415,12 +415,22 @@ fn an_install_from_before_the_rename_is_upgraded_and_its_file_stays() {
 }
 
 #[test]
-fn a_release_from_before_the_rename_still_installs_as_herdr_tools() {
-    // The script on master serves every release, and between the merge and the next release the latest one is older.
+fn a_release_from_before_the_rename_is_installed_under_both_names() {
+    // The script on master serves every release, and between the merge and the next release the latest one is older;
+    // the plugins it sets up come from master too, and their hooks run hrdr.
     let Some(t) = T::new("ins-prerename") else { return };
     t.publish_as("herdr-tools", "0.6.4", "herdr-tools 0.6.4", true);
     let r = t.run(&["--yes"], &[]);
     assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
-    assert!(t.bin().with_file_name("herdr-tools").is_file() && !t.bin().exists());
+    let old = t.bin().with_file_name("herdr-tools");
+    assert_eq!(fs::read(&old).unwrap(), fs::read(t.bin()).unwrap());
+    assert_eq!(fs::metadata(t.bin()).unwrap().permissions().mode() & 0o777, 0o755);
+    assert_eq!(fs::read_dir(old.parent().unwrap()).unwrap().count(), 2, "nothing else is left there");
     assert_eq!(t.calls(), "args:install --yes\nstdin:\n");
+
+    // An hrdr that is there already stays.
+    script(&t.bin(), "echo 'hrdr 9.0.0'\n");
+    let r = t.run(&["--no-install"], &[]);
+    assert_eq!(r.status, 0, "{}{}", r.stdout, r.stderr);
+    assert!(fs::read_to_string(t.bin()).unwrap().contains("9.0.0") && r.stdout.contains("hrdr stays"), "{}", r.stdout);
 }
