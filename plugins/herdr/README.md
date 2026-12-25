@@ -82,7 +82,7 @@ should not treat a missing refresh as proof the work is still running.
 
 ## Agent verbs: no terminal addresses
 
-`hrdr agent spawn|tell|read|ls|wait|approve|deny|close` (and the `agent` skill this plugin ships) let a session start children
+`hrdr agent spawn|tell|read|ls|wait|approve|deny|slash|close` (and the `agent` skill this plugin ships) let a session start children
 and message its parent, its children or its peers. Every `tell` and `read` names the role: `tell parent <text>`,
 `tell child <name> <text>`, `tell peer <id> <text>`, `read child|peer <id>`. The caller is `$HC_TERMINAL_ID`; the
 roles are worked out from `hc get` / `hc ls --all`: the parent is the caller's `parent`, a child has the caller as its
@@ -144,6 +144,18 @@ a message that says why. Every `tell` sends one line: newlines, tabs and all oth
   lines`, Copilot's `pgup/pgdn` notes) or does not show the top of the prompt, it declines it as `deny` does, sends the
   child `Denied: too long to review. Use shorter commands.` once it is no longer blocked, and exits 2. If that message
   cannot be sent it prints the `tell child` command.
+- `slash child <name> "/command [args]"` runs a slash command in the caller's own child: `tell` prefixes its text (and
+  so does `hc send` from a parent), so a command sent that way is only chat. It types the command with `hc keys`, and
+  presses Enter only when the input box holds exactly what was typed and the child's slash menu highlights that command
+  (by name, alias or `plugin:name`), so unknown `/text` never reaches the child's model. It acts only on a Claude Code
+  child that is `idle` or `done` with no unsent text. A greyed prompt suggestion reads the same as typed text in
+  `hc read`, so the first key tells them apart: after `/`, a suggestion is gone and unsent text is still there (then the
+  `/` is taken back and it is refused). Claude Code's vim normal mode is left with `i`. Copilot and pi children are refused: their
+  input boxes are not known here. `hc keys` has no key for most shifted punctuation (`: _ ? ! " ( )` and others) or
+  non-ASCII, so such a command is refused (give a plugin command without its `plugin:` part). The screen is printed
+  afterwards, marked as the child's untrusted text. A picker or panel (which reports `idle`) is closed with Esc, so a
+  later `tell` cannot choose in it. Exit 0 submitted and the box is back, 2 refused, 3 not confirmed or something was
+  closed, 4 blocked, 5 exited. Some commands change the user's saved settings (`/model`, `/effort`).
 - `close <child>` kills a running child and removes it (`hc kill`, `hc rm`), freeing its name.
 
 The `child-done` hook below sends the parent the child's last message when the child finishes.

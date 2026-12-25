@@ -47,7 +47,19 @@ A target that is not the role you said is refused, with what it really is and th
 3. If you must wait: `hrdr agent wait fixer` (returns when it finishes, is blocked, or exits; add
    `--timeout 100` to change the default 110 s). `hrdr agent wait` with no name returns on the next news from any child.
 
-4. Other verbs: `ls` (your parent, children and peers, one line each: role, id, status, where, cwd), `read child fixer`
+4. To run a slash command in a child (`tell` would deliver it as chat text):
+
+   ```sh
+   hrdr agent slash child fixer "/compact"
+   ```
+
+   - Claude Code children only, when idle with no unsent text in the input box (a greyed suggestion is fine). Only a command the child's slash menu knows is run.
+   - Read the screen it prints: exit 0 means the command was submitted, not that it did what you wanted. A picker is
+     closed with Esc (exit 3), so give the choice as an argument.
+   - Some commands (`/model`, `/effort`) change your user's saved settings: run those only if your user asked.
+   - For a plugin command leave off the `plugin:` part. `_ : ? ! " ( )` and non-ASCII cannot be typed.
+
+5. Other verbs: `ls` (your parent, children and peers, one line each: role, id, status, where, cwd), `read child fixer`
    (its screen), `tell child fixer "<text>"` (send it a message), `close fixer` (end it and free its name; do this when
    you are done with a child).
 

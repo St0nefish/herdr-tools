@@ -704,7 +704,7 @@ fn wait_unknown_child_and_any_child() {
 #[test]
 fn every_verb_answers_help() {
     let w = w();
-    for verb in ["spawn", "tell", "read", "ls", "wait", "approve", "deny", "close"] {
+    for verb in ["spawn", "tell", "read", "ls", "wait", "approve", "deny", "slash", "close"] {
         let o = agent(&w, &[verb, "--help"]);
         assert_eq!(o.status, 0, "{verb}");
         assert!(o.stdout.contains("usage: hrdr agent"), "{verb}: {}", o.stdout);
@@ -1113,4 +1113,176 @@ fn a_child_that_cannot_be_told_is_reported_with_the_command() {
     let o = agent(&w, &["approve", "child", "stuck", &id_of(&tall(3))]);
     assert_eq!(o.status, 3, "{}", o.stderr);
     assert!(w.of("send").is_empty() && o.stdout.contains(&cmd), "{}", o.stdout);
+}
+
+// slash
+
+const RULE: &str = "────────────────────";
+
+/// A claude screen whose input box holds `boxed`, under a slash menu (`menu`, one line per entry) when not empty.
+fn tui(menu: &str, boxed: &str) -> String {
+    format!("● OK\n\n{menu}{RULE}\n❯\u{a0}{boxed}\n{RULE}\n  -- INSERT -- ⏵⏵ auto mode on\n")
+}
+
+fn menu(command: &str) -> String {
+    format!("  ❯ {command}            Does it\n")
+}
+
+/// t5 "worker" is an idle child running `app`; its screen is `screens`, one per read.
+fn slashing(app: &str, screens: &[String]) -> World {
+    let w = w();
+    w.set(json!({"ls": terms(), "read_seq": screens,
+        "get": {"t9": {"parent": "t2k", "state": "live"}, "t5": {"status": {"app": app, "state": "idle"}}, "*": {}}}));
+    w
+}
+
+/// The keys pressed, one string per `hc keys` call.
+fn pressed(w: &World) -> Vec<String> {
+    w.of("keys")
+        .iter()
+        .map(|c| {
+            assert_eq!(c[0], "t5", "{c:?}");
+            c[1..].join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn slash_types_the_command_checks_the_menu_and_presses_enter() {
+    let w = slashing(
+        "claude-code",
+        &[
+            tui("", ""),
+            tui("", "/"),
+            tui(&menu("/compact"), "/compact"),
+            tui("", "/compact Keep it"),
+            "● Compacted\n".to_string() + &tui("", ""),
+        ],
+    );
+    let o = agent(&w, &["slash", "child", "worker", "/compact Keep it"]);
+    assert_eq!(o.status, 0, "{}{}", o.stdout, o.stderr);
+    assert_eq!(pressed(&w), ["/", "c o m p a c t", "space shift+k e e p space i t", "enter"]);
+    assert!(o.stdout.contains("| ● Compacted") && o.stdout.contains("only what the screen above says"), "{}", o.stdout);
+    assert!(w.of("send").is_empty(), "no prefixed text: {:?}", w.of("send"));
+}
+
+#[test]
+fn slash_submits_nothing_the_menu_does_not_highlight_and_erases_it() {
+    for shown in [tui("  No commands match \"/co\"\n", "/co"), tui(&menu("/copy"), "/co")] {
+        let w = slashing("claude-code", &[tui("", ""), tui("", "/"), shown]);
+        let o = agent(&w, &["slash", "child", "worker", "/co", "now"]);
+        assert_eq!(o.status, 2, "{}", o.stdout);
+        assert!(o.stderr.contains("does not highlight a command named /co"), "{}", o.stderr);
+        assert_eq!(pressed(&w), ["/", "c o", "backspace backspace backspace"]);
+    }
+}
+
+#[test]
+fn slash_refuses_a_box_that_holds_text_or_is_not_there() {
+    let w = slashing("claude-code", &["  Effort\n  enter to save · esc to cancel\n".to_string()]);
+    let o = agent(&w, &["slash", "child", "worker", "/context"]);
+    assert_eq!(o.status, 2, "{}", o.stdout);
+    assert!(o.stderr.contains("does not show its input box"), "{}", o.stderr);
+    assert!(pressed(&w).is_empty(), "{:?}", pressed(&w));
+    // Unsent text stays beside the `/`, wherever the cursor was: the `/` is taken back.
+    for (before, after) in [("half a draft", "half a draft/"), ("hi", "/hi")] {
+        let w = slashing("claude-code", &[tui("", before), tui("", after)]);
+        let o = agent(&w, &["slash", "child", "worker", "/context"]);
+        assert_eq!(o.status, 2, "{}", o.stdout);
+        assert!(o.stderr.contains("holds unsent text"), "{}", o.stderr);
+        assert_eq!(pressed(&w), ["/", "backspace"]);
+    }
+    // A key that did not land is not taken back: that would delete the text's own last character.
+    let w = slashing("claude-code", &[tui("", "half a draft")]);
+    let o = agent(&w, &["slash", "child", "worker", "/context"]);
+    assert_eq!(o.status, 2, "{}", o.stdout);
+    assert_eq!(pressed(&w), ["/"]);
+}
+
+#[test]
+fn slash_runs_over_a_greyed_suggestion() {
+    let w = slashing(
+        "claude-code",
+        &[tui("", "run the tests"), tui("", "/"), tui(&menu("/context"), "/context"), tui("", "run the tests")],
+    );
+    let o = agent(&w, &["slash", "child", "worker", "/context"]);
+    assert_eq!(o.status, 0, "{}{}", o.stdout, o.stderr);
+    assert_eq!(pressed(&w), ["/", "c o n t e x t", "enter"]);
+}
+
+#[test]
+fn slash_does_not_submit_arguments_the_box_does_not_show() {
+    let w = slashing("claude-code", &[tui("", ""), tui("", "/"), tui(&menu("/btw"), "/btw"), tui("", "/btw hi there")]);
+    let o = agent(&w, &["slash", "child", "worker", "/btw hi"]);
+    assert_eq!(o.status, 2, "{}", o.stdout);
+    assert!(o.stderr.contains("did not show the command as typed"), "{}", o.stderr);
+    assert!(!pressed(&w).iter().any(|k| k == "enter"), "{:?}", pressed(&w));
+}
+
+#[test]
+fn slash_leaves_vim_normal_mode_when_the_first_key_opens_the_history_search() {
+    let search = format!("{RULE}\n  Search prompts · everywhere\n  esc to cancel\n");
+    let mut screens = vec![tui("", "")];
+    screens.extend(std::iter::repeat_n(search, 15));
+    screens.extend([tui("", "/"), tui(&menu("/context"), "/context"), tui("", "")]);
+    let w = slashing("claude-code", &screens);
+    let o = agent(&w, &["slash", "child", "worker", "/context"]);
+    assert_eq!(o.status, 0, "{}{}", o.stdout, o.stderr);
+    assert_eq!(pressed(&w), ["/", "esc", "i", "/", "c o n t e x t", "enter"]);
+}
+
+#[test]
+fn slash_closes_a_picker_and_does_not_call_it_success() {
+    let picker = "  Effort\n  enter to save · esc to cancel\n".to_string();
+    let w = slashing(
+        "claude-code",
+        &[tui("", ""), tui("", "/"), tui(&menu("/effort"), "/effort"), picker.clone(), picker, tui("", "")],
+    );
+    let o = agent(&w, &["slash", "child", "worker", "/effort"]);
+    assert_eq!(o.status, 3, "{}{}", o.stdout, o.stderr);
+    assert!(o.stdout.contains("|   Effort") && o.stdout.contains("closed with Esc"), "{}", o.stdout);
+    assert_eq!(pressed(&w).last().map(String::as_str), Some("esc"));
+}
+
+#[test]
+fn slash_reports_a_command_still_in_the_box() {
+    let w = slashing("claude-code", &[tui("", ""), tui("", "/"), tui(&menu("/context"), "/context")]);
+    let o = agent(&w, &["slash", "child", "worker", "/context"]);
+    assert_eq!(o.status, 3, "{}{}", o.stdout, o.stderr);
+    assert!(o.stdout.contains("NOT seen to be submitted"), "{}", o.stdout);
+}
+
+#[test]
+fn slash_is_for_an_idle_claude_child_of_the_callers_own() {
+    for (args, why) in [
+        (vec!["child", "other", "/context"], "is somebody else's child"),
+        (vec!["child", "t2k", "/context"], "is your parent, not a child"),
+        (vec!["peer", "t1d", "/context"], "only in your own child, not a peer"),
+        (vec!["parent", "x", "/context"], "only in your own child, not a parent"),
+        (vec!["child", "gone", "/context"], "has exited"),
+        (vec!["child", "booting", "/context"], "has not reported an agent status"),
+        (vec!["child", "stuck", "/context"], "is blocked"),
+        (vec!["child", "fresh", "/context"], "has not started its first turn"),
+        (vec!["child", "t6", "/context"], "is working"),
+        (vec!["child", "worker"], "needs a child and a command"),
+        (vec!["child", "worker", "context"], "must start with `/`"),
+        (vec!["child", "worker", "//x"], "must start with `/`"),
+        (vec!["child", "worker", "/a\nb"], "one line"),
+        (vec!["child", "worker", "/ x"], "no command name"),
+        (vec!["child", "worker", "/session:end"], "without `plugin:`"),
+        (vec!["child", "worker", "/btw why?"], "'?' cannot be typed"),
+    ] {
+        let w = slashing("claude-code", &[tui("", "")]);
+        let o = agent(&w, &[&["slash"][..], &args[..]].concat());
+        assert_eq!(o.status, 2, "{args:?}: {}", o.stdout);
+        assert!(o.stderr.contains(why), "{args:?}: {}", o.stderr);
+        assert!(pressed(&w).is_empty(), "{args:?}: {:?}", pressed(&w));
+    }
+    for app in ["copilot", "pi"] {
+        let w = slashing(app, &[tui("", "")]);
+        let o = agent(&w, &["slash", "child", "worker", "/context"]);
+        assert_eq!(o.status, 2, "{app}: {}", o.stdout);
+        assert!(o.stderr.contains("claude children only"), "{}", o.stderr);
+        assert!(pressed(&w).is_empty());
+    }
 }
